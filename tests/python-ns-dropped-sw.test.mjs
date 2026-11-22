@@ -14,7 +14,7 @@ const { IDBFactory, IDBKeyRange } = require("fake-indexeddb");
 globalThis.indexedDB = new IDBFactory();
 globalThis.IDBKeyRange = IDBKeyRange;
 const store = {};
-const area = { get: async (k) => (typeof k === "string" ? (k in store ? { [k]: store[k] } : {}) : { ...(k ?? {}) }), set: async (o) => { Object.assign(store, o); }, remove: async () => {}, getKeys: async () => [] };
+const area = { get: async (k) => (typeof k === "string" ? (k in store ? { [k]: store[k] } : {}) : k == null ? { ...store } : Object.fromEntries(Object.entries(k).map(([n, d]) => [n, n in store ? store[n] : d]))), set: async (o) => { Object.assign(store, o); }, remove: async () => {}, getKeys: async () => [] };
 globalThis.chrome = {
     runtime: { id: "test", getURL: (p) => `chrome-extension://test/${p}`, onMessage: { addListener() {} }, sendMessage: () => Promise.resolve(undefined), lastError: undefined },
     storage: { local: area, sync: area, session: area, onChanged: { addListener() {} } },
@@ -79,4 +79,22 @@ test("an unknown list stays unknown through the handler: no names, no total", as
 test("a page can start neither `PY_NS_DROPPED` nor reach it through the relay", async () => {
     const { readFileSync } = await import("node:fs");
     assert.doesNotMatch(readFileSync(new URL("../src/page-relay.ts", import.meta.url), "utf8"), /PY_NS_DROPPED/);
+});
+
+// --- the scrub ---
+
+test("a name that carries the saved API key is stored through the scrub, never as it was", async () => {
+    await seed("h9");
+    store.apiKey = "sk-ns-dropped-secret-0123456789";
+    try {
+        assert.equal(pythonNamespaceDropped({ ...GOOD, run: "h9", names: ["ok", "sk-ns-dropped-secret-0123456789"], total: 2 }, OFFSCREEN), true);
+        await sessionStore.flush();
+        await new Promise((r) => setTimeout(r, 50));
+        await sessionStore.flush();
+        const rec = await recordOf("h9");
+        assert.ok(rec, "the record is written");
+        assert.equal(rec.names.length, 2);
+        assert.equal(rec.names[0], "ok");
+        assert.ok(!JSON.stringify(rec).includes("sk-ns-dropped-secret-0123456789"), JSON.stringify(rec));
+    } finally { delete store.apiKey; }
 });

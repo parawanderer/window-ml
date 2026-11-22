@@ -31,7 +31,7 @@ import { NO_RECEIVER, restoreContentScripts } from "./sw-page-restore";
 import { isExtensionSender } from "./sw-site-access";
 import { fileChunks } from "./sw-file-chunks";
 import { fetchLLM, streamLLM, streamAgentTurn, getConfig, listAvailableModels, modelCapabilities, modelCapabilitiesBatch, residentContextLength } from "./sw-llm";
-import { forModel, forModelMessages, forTurn, redactedNote, forRow, forRowText } from "./sw-scrub";
+import { forModel, forModelMessages, forTurn, redactedNote, forRow, forRowText, forStored } from "./sw-scrub";
 import { workerMl } from "./worker-ml";
 import { ocrRequest } from "../ml/ml-vision";
 import { planImages } from "../image-gate";
@@ -1216,7 +1216,8 @@ export const NS_DROP_REASONS: ReadonlySet<string> = new Set([
  * PY_NS_DROPPED: the offscreen document dropped a run's Python namespace (`dropNamespace`, offscreen.ts). Written to the
  * session's record only for the offscreen document itself (no tab, this extension's page), and only for a well-formed
  * one: a run id string, a finite `at`, a known `reason`, `names` strings (at most 50) and a non-negative integer `total`.
- * The run id is the session hash. Names only, never values (docs/spec/ASYNC_CALLS.md, "A run whose tab closed", point 6).
+ * The run id is the session hash. Names only, never values, and through the scrub (`forStored`) (docs/spec/ASYNC_CALLS.md,
+ * "A run whose tab closed", point 6).
  * @param message the message
  * @param sender who sent it
  * @returns true when a record was handed to the store
@@ -1228,7 +1229,12 @@ export function pythonNamespaceDropped(message: any, sender: chrome.runtime.Mess
     if (names !== undefined && (!Array.isArray(names) || names.length > NS_DROPPED_NAMES_MAX || names.some((n) => typeof n !== "string"))) return false;
     if (total !== undefined && (typeof total !== "number" || !Number.isInteger(total) || total < 0)) return false;
     if (!sessionStore) return false;
-    void sessionStore.noteNsDropped(run, { at, reason, ...(names ? { names } : {}), ...(total !== undefined ? { total } : {}) }).catch(() => { /* a store that is gone: the note lives on in the run's next cell */ });
+    const store = sessionStore;
+    // A name is the cell's own text, which can carry anything the cell was given: stored through the scrub, as every stored value is.
+    void (async () => {
+        const clean = names ? await forStored(names as string[]) : undefined;
+        await store.noteNsDropped(run, { at, reason, ...(clean ? { names: clean } : {}), ...(total !== undefined ? { total } : {}) });
+    })().catch(() => { /* a store that is gone: the note lives on in the run's next cell */ });
     return true;
 }
 
