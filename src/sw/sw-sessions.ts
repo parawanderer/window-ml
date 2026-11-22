@@ -19,7 +19,7 @@ import { tabReadyFailure } from "./tab-ready";
 import { browserInfo, withinMs } from "../util";
 import { SessionIndex, type IngestSource } from "../session/session-index";
 import { SESSIONS_PORT, SessionServer } from "../session/session-server";
-import { STORE_MAX_SESSIONS, SessionStore, indexedDbBackend, type SessionHistory, type WriteFailure } from "../session/session-store";
+import { NS_DROPPED_NAMES_MAX, STORE_MAX_SESSIONS, SessionStore, indexedDbBackend, type SessionHistory, type WriteFailure } from "../session/session-store";
 import { AGENT_START_PAGE, DEFAULT_CONFIG, modelFilterAllows } from "../contract/contract-config";
 import type { NeutralMessage } from "../contract/contract-chat";
 import { cleanTitle, titleMessages } from "../session/session-title";
@@ -644,7 +644,7 @@ export const sessionStore = (() => {
             onEvicted: (e) => {
                 // Deleted, or moved to the archive: its run policies go with it (POLICIES.md, "Scopes"). An archived
                 // session that comes back starts with none. `kept` (the move failed) leaves them.
-                if (e.outcome === "deleted" || e.outcome === "archived") { forgetRunPolicies(e.hash, e.outcome); deletePythonRun(e.hash); void endTasks(e.hash, e.outcome); }   // and its Python namespace and its detached tasks
+                if (e.outcome === "deleted" || e.outcome === "archived") { forgetRunPolicies(e.hash, e.outcome); deletePythonRun(e.hash, e.outcome); void endTasks(e.hash, e.outcome); }   // and its Python namespace and its detached tasks
                 if (e.outcome === "deleted") void forgetAgentFiles(e.hash);   // the files its runs wrote: an archived session keeps them
                 recordHousekeeping({
                     subsystem: "sessions", kind: e.outcome === "kept" ? "archive-failed" : "evict", reason: e.reason, key: e.hash, bytes: e.bytes,
@@ -1205,6 +1205,31 @@ export function ingestSessionEvent(event: unknown, source: IngestSource): string
 /** The sender tab's URL and title, as the browser reports them. */
 export function senderPage(tab: chrome.tabs.Tab | undefined): IngestSource["page"] {
     return tab?.url ? { url: tab.url, ...(tab.title ? { title: tab.title } : {}) } : undefined;
+}
+
+/** The reasons a `PY_NS_DROPPED` record may carry: the offscreen document's kill and reap reasons, then the release's. */
+export const NS_DROP_REASONS: ReadonlySet<string> = new Set([
+    "timeout", "start-timeout", "stopped", "library-removed", "install-deadline", "kernel-death", "crashed", "idle", "idle-between-turns", "tab-closed", "person",
+]);
+
+/**
+ * PY_NS_DROPPED: the offscreen document dropped a run's Python namespace (`dropNamespace`, offscreen.ts). Written to the
+ * session's record only for the offscreen document itself (no tab, this extension's page), and only for a well-formed
+ * one: a run id string, a finite `at`, a known `reason`, `names` strings (at most 50) and a non-negative integer `total`.
+ * The run id is the session hash. Names only, never values (docs/spec/ASYNC_CALLS.md, "A run whose tab closed", point 6).
+ * @param message the message
+ * @param sender who sent it
+ * @returns true when a record was handed to the store
+ */
+export function pythonNamespaceDropped(message: any, sender: chrome.runtime.MessageSender | undefined): boolean {
+    if (!sender || sender.id !== chrome.runtime.id || sender.tab || !isOffscreenSender(sender)) return false;
+    const { run, at, reason, names, total } = message ?? {};
+    if (typeof run !== "string" || !run || typeof at !== "number" || !Number.isFinite(at) || typeof reason !== "string" || !NS_DROP_REASONS.has(reason)) return false;
+    if (names !== undefined && (!Array.isArray(names) || names.length > NS_DROPPED_NAMES_MAX || names.some((n) => typeof n !== "string"))) return false;
+    if (total !== undefined && (typeof total !== "number" || !Number.isInteger(total) || total < 0)) return false;
+    if (!sessionStore) return false;
+    void sessionStore.noteNsDropped(run, { at, reason, ...(names ? { names } : {}), ...(total !== undefined ? { total } : {}) }).catch(() => { /* a store that is gone: the note lives on in the run's next cell */ });
+    return true;
 }
 
 /** Serve an `ml-sessions` port, if an extension page opened it. A content script's sender URL is its page's, so this
