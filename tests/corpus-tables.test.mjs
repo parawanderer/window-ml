@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { CORPUS_VERSION, INLINE_TABLES, TABLES, TASKS, corpusRight, readings } from "../examples/corpus/tables.mjs";
+import { CORPUS_VERSION, FORM_TASKS, INLINE_TABLES, TABLES, TASKS, corpusRight, prices, readings } from "../examples/corpus/tables.mjs";
 import { FILE_INLINE_MAX, sentWhole } from "../src/attached-files.ts";
 
 const sha = (s) => createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -30,6 +30,7 @@ test("corpus tables: each table's bytes are pinned, so the bench and the replay 
         "orders-sample.csv": "4912f22fe22af6e0",
         "survey-sample.csv": "32e2e409bbc101da",
         "roster-sample.csv": "44a613a1e3747a45",
+        "org.csv": "f2795ec26b0f90d6",
     });
 });
 
@@ -100,6 +101,26 @@ test("corpus tasks: the region revenue answer is what the CSV's own text sums to
     const [region, amount] = TASKS.find((t) => t.id === "groupby-region-revenue").answer();
     assert.equal(Math.max(...cents.values()), Math.round(amount.n * 100));
     assert.equal([...cents].find(([, v]) => v === Math.max(...cents.values()))[0], region);
+});
+
+test("forms stratum: six tasks apart from the 32, each inviting one unbounded form, tables only at /files, one answer each", () => {
+    assert.equal(FORM_TASKS.length, 6);
+    assert.equal(new Set([...TASKS, ...FORM_TASKS].map((t) => t.id)).size, 38, "no id shared with the 32");
+    for (const t of FORM_TASKS) {
+        assert.equal(t.stratum, "forms", t.id);
+        assert.ok(["while", "recursion", "class", "generator"].includes(t.invites), t.id);
+        for (const f of t.files) assert.ok(TABLES[f] && t.prompt.includes(f), `${t.id}: ${f}`);
+        assert.deepEqual(sentWhole(sent(t.files)), t.files.map(() => false), `${t.id}'s tables are read from /files`);
+        assert.doesNotMatch(t.prompt, /pandas|python|dataframe|while|recurs|class|generator|yield/i, `${t.id} names no form`);
+        assert.ok(t.answer().length > 0, t.id);
+    }
+});
+
+test("forms stratum: the doubling count is far from its boundary, so float order cannot move it", () => {
+    const [weeks] = FORM_TASKS.find((t) => t.id === "forms-double-weeks").answer();
+    const close = prices().filter((p) => p.ticker === "KRLN").at(-1).cents / 100;
+    assert.ok(close * 1.015 ** (weeks.n - 1) < 10000 * (1 - 1e-6));
+    assert.ok(close * 1.015 ** weeks.n > 10000 * (1 + 1e-6));
 });
 
 test("corpusRight: a reply stating the facts in its own format is right; a near miss or a missing fact is not", () => {

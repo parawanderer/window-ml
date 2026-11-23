@@ -15,10 +15,10 @@ import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { TASKS, CORPUS_VERSION } from "../../../examples/corpus/tables.mjs";
+import { FORM_TASKS, TASKS, CORPUS_VERSION } from "../../../examples/corpus/tables.mjs";
 
 const sha = (s) => createHash("sha256").update(s).digest("hex").slice(0, 16);
-const STRATUM = new Map(TASKS.map((t) => [`corpus-${t.id}`, t.stratum ?? "files"]));
+const STRATUM = new Map([...TASKS, ...FORM_TASKS].map((t) => [`corpus-${t.id}`, t.stratum ?? "files"]));
 
 /** Every python_exec step in an exported run, in the order the run took them. */
 function cellsOf(runJson) {

@@ -177,6 +177,18 @@ export const roster = once(function roster() {
 });
 const ROSTER_COLS = ["employee_id", "name", "dept", "location", "salary", "hire_date", "manager_id"];
 
+/** An org chart of 1,500 people as a tree: E0001 has no manager, and everyone else reports to someone hired before them,
+ *  mostly to someone recent, so chains run deep (the forms stratum's hierarchy task). */
+export const org = once(function org() {
+    const r = rng(1111);
+    return Array.from({ length: 1500 }, (_, i) => {
+        const id = `E${pad(i + 1, 4)}`;
+        if (i === 0) return { employee_id: id, manager_id: null, name: `${r.pick(FIRST)} ${r.pick(LAST)}`, title: "chief executive" };
+        const boss = Math.max(0, i - 1 - Math.floor(r.next() ** 3 * Math.min(i, 400)));
+        return { employee_id: id, manager_id: `E${pad(boss + 1, 4)}`, name: `${r.pick(FIRST)} ${r.pick(LAST)}`, title: r.pick(["analyst", "engineer", "lead", "manager", "associate", "specialist"]) };
+    });
+});
+
 /** The first and second quarters' orders as two exports with one schema; the last 30 of the first appear again at the top
  *  of the second. */
 const quarterly = once(function quarterly() {
@@ -239,6 +251,7 @@ export const TABLES = {
     "orders-sample.csv": () => csv(ORDER_COLS, smallOrders().map(orderRow)),
     "survey-sample.csv": () => csv(["respondent", "region", "q1", "q2", "q3", "q4", "q5", "q6"], smallSurvey()),
     "roster-sample.csv": () => csv(ROSTER_COLS, smallRoster()),
+    "org.csv": () => csv(["employee_id", "manager_id", "name", "title"], org()),
 };
 
 /** The tables a run is sent whole: the inline stratum's. */
@@ -345,6 +358,63 @@ export const TASKS = [
         answer: () => { const { q1, q2 } = quarterly(); const all = new Map([...q1, ...q2].map((o) => [o.order_id, o])); return [num(all.size), euros([...all.values()].reduce((a, o) => a + revenue(o), 0))]; } },
     { id: "multi-three-tables", files: ["orders.csv", "customers.csv", "products.csv"], prompt: "Using the attached orders.csv, customers.csv and products.csv: what revenue (units × unit_price) did enterprise customers bring in for tools-category products in the second quarter of 2026?",
         answer: () => { const seg = new Map(customers().map((c) => [c.customer_id, c.segment])), cat = new Map(products().map((p) => [p.product_id, p.category])); return [euros(orders().filter((o) => seg.get(o.customer_id) === "enterprise" && cat.get(o.product_id) === "tools" && o.order_date >= "2026-04-01" && o.order_date < "2026-07-01").reduce((a, o) => a + revenue(o), 0))]; } },
+];
+
+/** Each person's depth below the root of org.csv (the root is 0). */
+const orgDepths = () => { const d = new Map(); for (const p of org()) d.set(p.employee_id, p.manager_id ? d.get(p.manager_id) + 1 : 0); return d; };
+
+/** Daily shipping under a cap: orders queue in order_date then order_id order; each day ships at most `cap` units, oldest
+ *  first, an order's units split across days if need be. Each day's backlog after shipping. */
+function backlog(cap) {
+    const byDay = sumBy(orders(), (o) => o.order_date, (o) => o.units);
+    let waiting = 0;
+    const out = [];
+    for (let d = 0; d < 365; d++) {
+        const day = isoDay(Y2026 + d * DAY);
+        waiting += byDay.get(day) ?? 0;
+        waiting -= Math.min(cap, waiting);
+        out.push([day, waiting]);
+    }
+    return out;
+}
+
+/** Each store's running balance in cents: every order's revenue added in date then order_id order, and a fee taken at the
+ *  start of every month from February on, before that month's orders. True when the balance ever goes below zero. */
+function storeGoesNegative(feeCents) {
+    const by = new Map();
+    for (const o of [...orders()].sort((a, b) => a.order_date.localeCompare(b.order_date) || a.order_id.localeCompare(b.order_id))) (by.get(o.store_id) ?? by.set(o.store_id, []).get(o.store_id)).push(o);
+    let n = 0;
+    for (let s = 1; s <= 100; s++) {
+        const list = by.get(`S${pad(s, 3)}`) ?? [];
+        let bal = 0, neg = false, k = 0;
+        for (let m = 1; m <= 12; m++) {
+            if (m > 1) { bal -= feeCents; if (bal < 0) neg = true; }
+            const month = `2026-${pad(m, 2)}`;
+            while (k < list.length && list[k].order_date.startsWith(month)) bal += revenue(list[k++]);
+        }
+        if (neg) n++;
+    }
+    return n;
+}
+
+/**
+ * The forms stratum: six tasks chosen to INVITE an unbounded form (`while`, recursion, a `class`, a generator) where a
+ * bounded one also works, so the cells say what a model reaches for given such work. Reported apart from TASKS and never
+ * pooled with them: the share says nothing about how often such work occurs. Same tables, same seeds, exact answers.
+ */
+export const FORM_TASKS = [
+    { id: "forms-double-weeks", stratum: "forms", invites: "while", files: ["prices.csv"], prompt: "From the attached prices.csv, take ticker KRLN's last close. If it then grew by exactly 1.5% every week, compounding, after how many whole weeks would it first reach 10,000.00 or more?",
+        answer: () => { let w = 0, x = prices().filter((p) => p.ticker === "KRLN").at(-1).cents / 100; while (x < 10000) { x *= 1.015; w++; } return [num(w)]; } },
+    { id: "forms-org-depth", stratum: "forms", invites: "recursion", files: ["org.csv"], prompt: "org.csv (attached) is an org chart: each person's manager_id names their manager, and E0001 has none. How many levels deep is the longest reporting chain below E0001, and how many people does E0002 have under them, directly or indirectly?",
+        answer: () => { const d = orgDepths(); const under = new Map(); for (const p of [...org()].reverse()) if (p.manager_id) under.set(p.manager_id, (under.get(p.manager_id) ?? 0) + 1 + (under.get(p.employee_id) ?? 0)); return [num(Math.max(...d.values())), num(under.get("E0002") ?? 0)]; } },
+    { id: "forms-store-balance", stratum: "forms", invites: "class", files: ["orders.csv"], prompt: "Using the attached orders.csv, keep a running balance for each store: start at 0, add each order's revenue (units × unit_price) in date order, and take a fee of 450.00 at the start of every month from February on, before that month's orders. How many of the stores' balances ever go below zero?",
+        answer: () => [num(storeGoesNegative(45000))] },
+    { id: "forms-chunk-max", stratum: "forms", invites: "generator", files: ["readings.csv"], prompt: "Read the attached readings.csv in chunks of 500 rows, in file order, and find each chunk's highest value. Numbering the chunks from 1, which chunk has the lowest of those highest values, and what is it?",
+        answer: () => { const v = readings().map((x) => (x.value == null ? -Infinity : Number(x.value))); const m = new Map(); for (let i = 0; i < v.length; i += 500) m.set(i / 500 + 1, -Math.max(...v.slice(i, i + 500))); const [k, x] = top(m); return [num(k), num(-x, 1)]; } },
+    { id: "forms-ship-backlog", stratum: "forms", invites: "while", files: ["orders.csv"], prompt: "Orders in the attached orders.csv wait in a queue from their order_date, oldest first. Each day the warehouse ships at most 30 units from the front of the queue, splitting an order across days if it must. Over 2026, on which day is the backlog left after shipping largest, and how many units is it?",
+        answer: () => { const [k, v] = top(new Map(backlog(30))); return [k, num(v)]; } },
+    { id: "forms-cumulative-threshold", stratum: "forms", invites: "while", files: ["orders.csv"], prompt: "Going through the attached orders.csv in order_id order, after how many orders does the running total of revenue (units × unit_price) first exceed 250,000.00?",
+        answer: () => { let c = 0, n = 0; for (const o of orders()) { c += revenue(o); n++; if (c > 25_000_000) break; } return [num(n)]; } },
 ];
 
 /** The numbers written in a reply, thousands separators taken out. */
