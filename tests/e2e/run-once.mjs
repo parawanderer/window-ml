@@ -483,6 +483,8 @@ export const FACTORY_TOOLS = [["fetch_url", "fetchTool"], ["click", "clickTool"]
  *   is then ruled by `shLeaseDecide` and nothing else: `approve`, `hold` and `decide` are ignored, since an unattended yes
  *   to an ml.sh ask would hand the model any file the user can read. Needs a UI `surface` (ml.sh exists only in a run the
  *   worker built). The result's `shell` says where it ran and what was stored.
+ * @param {{ name: string, type: string, text: string }[] | null} [cfg.files] attached to the first message, as from the
+ *   HUD (`__mlStartUserRunForTest`'s `files`, the HUD's own attach path). Needs a UI `surface`.
  * @returns {Promise<{events, session, runMd, runJson, images, result, error, runMs, stepCount, approvals, transcript, finalUrl, startUrl, backendLabel, models, seedBoundaryStep, seedMs, captured, stream}>}
  *   `stream` is whether the run asked to stream; its `agent-stream` events say whether it did. `seedMs` is how long a
  *   seeded run's scripted first turn took (0 unseeded); `runMs` includes it.
@@ -494,7 +496,7 @@ export async function runOnce(cfg = {}) {
         backend = null, script = DEFAULT_SCRIPT, warm = true, warmAll = false,
         dist = null, artDir = null, approve = "auto", capture = "failure",
         focusSidebar = true, hold = false, synthetic = true, sharedWatches = [], watchNotes = {}, nextTurn = null, decide = null, surface = null, keep = null, window: windowMode = null, havePrice = null,
-        timeoutMs = followup ? 240000 : 120000, shell = null,
+        timeoutMs = followup ? 240000 : 120000, shell = null, files = null,
         log = () => {}, onEvent = null,
     } = cfg;
 
@@ -509,6 +511,7 @@ export async function runOnce(cfg = {}) {
     const wmlhost = shell ? wmlhostBinary() : null;
     if (shell && !wmlhost) throw new Error("runOnce: `shell` needs a built wmlhost (E2E_WMLHOST, or `cargo build --release` in a sibling window-ml-host)");
     if (shell && !surface) throw new Error("runOnce: `shell` needs a UI `surface`: ml.sh exists only in a run the worker built");
+    if (files && !surface) throw new Error("runOnce: `files` needs a UI `surface`: a console run has no session files");
     const profile = shell ? tempProfile() : "", workspace = shell ? tempWorkspace() : null;
     for (const [name, text] of Object.entries(shell?.files ?? {})) writeFileSync(path.join(/** @type {string} */ (workspace), name), text);
     const ext = await launchExtension({ dist, headful: !!(hold || cfg.headful || windowMode), incognito: !!cfg.incognito, ...(shell ? { userDataDir: profile } : {}) });
@@ -750,7 +753,7 @@ export async function runOnce(cfg = {}) {
                     // approvalRouting "both": the gates stay in the UI and are ALSO ruled on through __mlApprovals, as a
                     // console run's are here. Only the SW-realm test hook can ask for it.
                     ({ hash: uiHash } = await ext.sw.evaluate(({ tabId, req }) => globalThis.__mlStartUserRunForTest(tabId, req, { approvalRouting: "both" }),
-                        { tabId, req: { task: t, surface, hud: "quiet", ...(stream ? { stream: true } : {}) } }));
+                        { tabId, req: { task: t, surface, hud: "quiet", ...(stream ? { stream: true } : {}), ...(files ? { files } : {}) } }));
                 } else {
                     const outcome = await ext.sw.evaluate(({ h, t, surface }) => globalThis.__mlUserRunActionForTest(h, "send", { text: t, surface }), { h: uiHash, t, surface });
                     if (outcome !== "turn") log(`  (the message started no new turn: ${outcome})`);
