@@ -3,7 +3,8 @@
 // cell its code beside its live outcome (inside the read-only dialect or asked; the refusal when asked, from the step's
 // own events, since the export keeps it only on a step still awaiting approval; whether it raised) and its class under
 // ruling 102 (docs/plan/repl/README.md): `classA` is a cell inside the dialect with no earlier cell of its run outside
-// it. That reads one worker per run, the bench's case; a run whose worker was reaped and restarted between cells would
+// it. A call whose arguments were refused before its code ran (`outcome: "not run"`, though the step is recorded
+// `sandbox`) is neither inside nor outside, and leaves the class as it was. That reads one worker per run, the bench's case; a run whose worker was reaped and restarted between cells would
 // return to class A, which the export does not show.
 //
 //   node tests/e2e/bench/corpus-extract.mjs <sweep dir> [out.jsonl]     (default <sweep dir>/corpus.jsonl)
@@ -40,6 +41,19 @@ const outcomeOf = (approval) => (approval === "sandbox" ? "inside" : approval ==
 /** A hash of a value as the export holds it, or null when it is absent. */
 const hashOf = (v) => (v == null ? null : sha(typeof v === "string" ? v : JSON.stringify(v)));
 
+/** The run's attached files as its /files mount holds them (`/files/attached/<id>/<name>`), read from the framing the
+ *  model was sent (`<file name="…" … pointer="@file:<id>">`, whole or outlined). */
+function filesOf(runText) {
+    const out = [];
+    for (const m of runText.matchAll(/<file name=\\"([^"\\]+)\\"[^>]*? pointer=\\"@file:([0-9a-f]+)\\"/g))
+        if (!out.some((f) => f.id === m[2])) out.push({ name: m[1], id: m[2] });
+    return out;
+}
+
+/** Did the cell run at all? A call whose arguments were refused before any code ran (a `tables` source that is not a
+ *  selector, URL or pointer) comes back as the tool's own error, with the step still recorded `sandbox`. */
+const ranOf = (result) => !/^Error: (ml\.)?pythonExec\b/.test(String(result ?? ""));
+
 /** Each step's refusal (`askWhy`), by its seq, from the step events the run streamed: the event that put it before the
  *  gate carries it, and the step's later events and its export do not. */
 function asksBySeq(events) {
@@ -55,7 +69,9 @@ export async function extract(sweepDir) {
         const names = await readdir(dir, { withFileTypes: true }).catch(() => []);
         if (names.some((n) => n.name === "run.json")) {
             const cell = JSON.parse(await readFile(path.join(dir, "cell.json"), "utf8").catch(() => "{}"));
-            const run = JSON.parse(await readFile(path.join(dir, "run.json"), "utf8"));
+            const runText = await readFile(path.join(dir, "run.json"), "utf8");
+            const run = JSON.parse(runText);
+            const files = filesOf(runText);
             const events = JSON.parse(await readFile(path.join(dir, "events.json"), "utf8").catch(() => "[]"));
             const config = run.session?.config ?? {};
             const system = hashOf(config.system), tools = hashOf(config.tools);
@@ -63,15 +79,17 @@ export async function extract(sweepDir) {
             let left = false;   // a cell of this run has run outside the dialect: its worker left class A
             cellsOf(run).forEach((st, i) => {
                 const err = st.renderOut?.error ?? null;
-                const outcome = outcomeOf(st.approval);
+                const ran = ranOf(st.result);
+                const outcome = ran ? outcomeOf(st.approval) : "not run";
                 const classA = outcome === "inside" && !left;
-                if (outcome !== "inside") left = true;
+                if (outcome !== "inside" && outcome !== "not run") left = true;
                 rows.push({
                     corpus: CORPUS_VERSION, build: run.generator?.build?.shortCommit ?? null, run: cell.hash ?? null, task: cell.taskId ?? null, stratum: STRATUM.get(cell.taskId) ?? null,
                     model: cell.combo?.model ?? null, repeat: cell.repeat ?? null, system, tools,
                     right: cell.measurement?.succeeded ?? null, cell: i, step: st.seq ?? st.step,
                     outcome, classA, approval: st.approval ?? null, askWhy: st.askWhy ?? asks.get(String(st.seq ?? st.step)) ?? null,
                     raised: err != null, error: err, code: st.arguments.code, tables: st.arguments.tables ?? null,
+                    ran, files, result: st.result ?? null, think: config.think ?? null, dir: path.relative(sweepDir, dir),
                 });
             });
             return;
