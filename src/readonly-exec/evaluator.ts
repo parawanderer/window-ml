@@ -4,7 +4,7 @@
 import type { CurrentSnapshot } from "../agent/current-context";
 import { isEmbedding } from "../ml/embedding";   // by brand, as a table is; embedding.ts imports nothing
 import { isTable, isStoredTable, isFrozenTablePart, isEditableTable, READ_ONLY_TABLE } from "../table/table-brand";   // a table facade is recognised by BRAND, and the brand module is itself dependency-free
-import { NotInDialect, ResourceStop, Stopped, MAX_STRING, MAX_COLLECTION, Denied, riskyRegex, MAX_STORED_CELLS, STEP_BUDGET, NeedsPage, MAX_CALL_DEPTH, HOST_CHARS_PER_STEP, HOST_SCAN_CHARS_PER_STEP, FIXED_SLICE_FREE_CHARS, HOST_SCAN_ELEMENTS_PER_STEP, HOST_COPY_ELEMENTS_PER_STEP, EXPANDED_PARTS_PER_STEP, MAX_EXPANDED, MAX_EXPANDED_CHARS } from "./limits";
+import { NotInDialect, ResourceStop, Stopped, MAX_STRING, MAX_COLLECTION, Denied, riskyRegex, MAX_STORED_CELLS, STEP_BUDGET, NeedsPage, MAX_CALL_DEPTH, isStackOverflow, HOST_CHARS_PER_STEP, HOST_SCAN_CHARS_PER_STEP, FIXED_SLICE_FREE_CHARS, HOST_SCAN_ELEMENTS_PER_STEP, HOST_COPY_ELEMENTS_PER_STEP, EXPANDED_PARTS_PER_STEP, MAX_EXPANDED, MAX_EXPANDED_CHARS } from "./limits";
 import { Node } from "./parser";
 import { regexSteps } from "./regex-cost";
 import { replaceSize, replaceWorstCase } from "./replace-size";
@@ -1212,6 +1212,14 @@ export class Evaluator {
             throw new NotInDialect(`node '${node.type}'`);
         } catch (e) {
             if (this.failAt < 0 && node.at !== undefined) this.failAt = node.at;
+            // The host's stack ran out: the depth stop, made at the innermost node, so no `try` above sees a RangeError it
+            // could catch. Where it trips depends on the caller's stack and how deeply the bodies nest; only the outcome
+            // is fixed. At the limit the TEST can overflow too (its regex threw "Invalid regular expression: Stack
+            // overflow" in a probe), so a throw from the test is the same overflow; and if building the stop overflows,
+            // that RangeError reaches the next node out, which builds it with more room.
+            let overflow: boolean;
+            try { overflow = isStackOverflow(e); } catch { overflow = true; }
+            if (overflow) throw new ResourceStop("depth");
             throw e;
         }
     }

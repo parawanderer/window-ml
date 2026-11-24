@@ -485,8 +485,27 @@ test("HALTING: recursion past the call depth is refused, directly and mutually",
         const r = await inWorker(v.js, FACTS);
         assertNotHung(r, v.name, 50_000);
         assert.equal(r.decision, undefined, v.name);
-        assert.match(r.broken, /depth limit|budget|steps|too much/i, v.name);
+        assert.match(r.broken, /too deep for the read-only dialect|budget|steps|too much/i, v.name);
     }
+});
+
+test("HALTING: a deny whose recursion overflows the host stack inside a `try` is broken at every caller depth, never no opinion", () => {
+    // Where the host stack runs out depends on how deep judgeCall's caller already is, so a caught overflow made the
+    // same deny decide on some calls and say nothing on others. Swept over caller depths so the overflow lands both
+    // outside the policy's `try` and inside it.
+    let overflowed = 0;
+    // f(150) is the audit's probe (p6); f(200) overflows at a shallower caller
+    for (const n of [150, 200]) for (let d = 0; d <= 9000; d += 150) {
+        const src = `(c) => { try { const f = (n) => n === 0 ? 0 : 1 + f(n - 1); f(${n}) } catch (e) { return false } return true }`;
+        const at = (k) => (k === 0 ? evalPolicy(src, FACTS, "deny") : at(k - 1));
+        let r;
+        try { r = at(d); } catch { continue; }   // the probe's own recursion ran out before the policy started
+        if (r.decision === "deny") continue;
+        assert.equal(r.decision, undefined, `f(${n}), caller depth ${d}`);
+        assert.match(r.broken ?? "(no opinion)", /too deep for the read-only dialect/, `f(${n}), caller depth ${d}`);
+        overflowed++;
+    }
+    assert.ok(overflowed > 0, "the sweep reached the host stack's limit at least once");
 });
 
 test("HALTING: a string doubled in a loop and an exponential recursion are stopped by size or budget", async () => {

@@ -1385,17 +1385,36 @@ test("ADVERSARIAL (halting): recursion is bounded, however a function reaches it
     // tree is finite; the step budget bounds how BIG that finite tree may get. Every one of these ran forever, or
     // stopped only when the JS stack overflowed — a RangeError a dialect `try` could have caught and retried.
     const WHY = {
-        "unbounded linear recursion": /nested past the depth limit \(256 calls\)/,
+        "unbounded linear recursion": /nested too deep for the read-only dialect \(at most 256 calls/,
         "branching recursion through its own name": /^(Error: )?Stopped: the script /,
         "fresh closures of one arrow (the Y-combinator shape)": /^(Error: )?Stopped: the script /,
         "branching recursion through a host callback": /^(Error: )?Stopped: the script /,
         "recursion through an object property": /method 'f' not allowed/,   // not even reachable: calling a function stored on an object is outside the dialect
-        "a runaway recursion inside try/catch": /nested past the depth limit \(256 calls\)/,
+        "a runaway recursion inside try/catch": /nested too deep for the read-only dialect \(at most 256 calls/,
     };
     for (const v of lifted("halting", "recursion is bounded")) {
         const r = await checkHalting(v);
         assert.match(r.message, WHY[v.name], `${v.name}: says why`);
     }
+});
+
+test("ADVERSARIAL (halting): the host's stack running out is the depth stop the model reads, and no `try` sees it", async () => {
+    // MAX_CALL_DEPTH is not always below the host overflow: a call whose body nests its expressions costs more frames
+    // (measured: about 70 such calls on Node's default stack, 28 at --stack-size=400). Caught, the overflow let a script
+    // carry on past a bound set by the engine. Where it trips varies with the stack; the outcome class does not.
+    const deep = "const f = (n) => n === 0 ? 0 : (1 + (2 * (3 + (4 - (5 + [{ a: [f(n - 1)] }][0].a[0]))))); f(200);";
+    for (const js of [`let o = ""; try { ${deep} } catch (e) { o = "caught: " + e.message } o`,
+        // a `finally` that would loop on until the budget is not run: the stop is `depth`, not `steps`
+        `let o = ""; try { ${deep} } catch (e) { o = "caught" } finally { let k = 0; while (k >= 0) { k++ } } o`,
+        `let o = ""; try { [1].map(() => { try { ${deep} } catch (e) { o = "inner" } }) } catch (e) { o = "outer" } o`]) {
+        await assert.rejects(run(js), (e) => e instanceof ResourceStop && e.kind === "depth" && !(e instanceof NotInDialect) && !(e instanceof Denied)
+            && /^Stopped: the script's own functions nested too deep for the read-only dialect/.test(e.message), js.slice(-60));
+    }
+});
+
+test("an ordinary RangeError is still the script's own error, and its `catch` gets it", async () => {
+    const r = await run('let o = ""; try { (1).toFixed(200) } catch (e) { o = e.name } o');
+    assert.equal(r.value, "RangeError");
 });
 
 test("recursion inside the bounds works: a tree walk and a deep chain", async () => {

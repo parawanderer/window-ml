@@ -344,6 +344,14 @@ reset it, and the run ends when it is spent (ruling 104). It needs no restrictio
   mutator or a property write on a held collection is `Denied`, so a `while` inside such a loop cannot grow it either.
 - Calls nest at most `MAX_CALL_DEPTH` (256) deep. Recursion with two self-calls is a tree of 2^256 calls, so depth is no
   bound on cost: the step budget is.
+- The HOST's stack can run out before `MAX_CALL_DEPTH`, and no script catches that. The frames one call costs grow with
+  how deeply its body's expressions nest and with how deep the caller already was: a body nested six levels overflowed
+  after 73 calls on Node's default stack and 28 at `--stack-size=400`, so no fixed cap sits below the overflow for every
+  body. A caught overflow let a script, or a policy's `try`, go on past a bound set by the engine (a `deny` then said
+  nothing on some calls only). So the evaluator turns the overflow into the `depth` stop at the innermost node
+  (`isStackOverflow`, limits.ts), before any `try` sees it, and a stop runs no `finally`; a throw from that test, which
+  can itself overflow (its regex once did), counts as the overflow. Where it trips varies; the outcome does not. An
+  ordinary `RangeError` (`toFixed(200)`) is still the script's to catch.
 - **A loop that cannot end is stopped before it runs** (`loopWithoutExit`, `parser.ts`), as a `ResourceStop` of kind
   `loop` with one line of reason, an error and not a card, so nothing has to be rolled back (its text starts "Not run", the one stop that did not run anything). A loop is that when its test is CONSTANT-TRUE and its body has no
   exit. Constant-true is the whole definition: a literal that is truthy (`true`, a non-zero number, a non-empty string)

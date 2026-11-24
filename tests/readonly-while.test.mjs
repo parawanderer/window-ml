@@ -292,7 +292,7 @@ const CAPS = [
     ["cells", `const t = @tool:a1b2c3d.table; const n = []; for (const i of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) n.push(t.col("n").length); n`,
         `Stopped: the script read over 5,000,000 cells of stored tables, the most one script may read, ${KEPT}. Read fewer rows or columns, or work in pieces.`],
     ["depth", `const f = (n) => f(n + 1); f(0)`,
-        `Stopped: the script's own functions nested past the depth limit (256 calls) ${KEPT}. Write the recursion as a loop.`],
+        `Stopped: the script's own functions nested too deep for the read-only dialect (at most 256 calls, fewer when their bodies nest deeply), ${KEPT}. Write the recursion as a loop.`],
     ["loop", `while (true) { }`,
         "Not run: the loop has a test that is always true and no `return` in its body, so it never ends. Add a `return` or give it a test that can turn false."],
 ];
