@@ -1,0 +1,16 @@
+{
+  "commit": "291ea9066d90518194629c9c22b6641f6e3a2a7a",
+  "extracted_at": "2026-11-24T09:21:57+00:00",
+  "rows": {
+    "Wh": 938.3868707944747,
+    "aboveWh": 558.4185839909325,
+    "basis": "gpu+cpu / wall / wall",
+    "runs": 114
+  },
+  "source": {
+    "privacy": "labels only: no cell code",
+    "reader": "notebooks/python-dialect/corpus-baseline/read.py",
+    "replay": "tests/e2e/bench/corpus-replay.mjs over notebooks/python-dialect/cell-replay/replay.mjs (#2124 at aef9a8eb)",
+    "sweep": "corpus"
+  }
+}

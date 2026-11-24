@@ -47,3 +47,9 @@ beside it (`make-<name>.py`, the file to edit) and its pinned inputs under `data
   directories of 10 to 10,000 names as step-equivalents, `Path.read_bytes` / `read_text` as bytes per step, and the
   `/files` page overcharge as arithmetic. Timings come from `os-cost/bench.py` (run by `os-cost/one.mjs`, from the repo
   root, on `dist/pyodide`); inputs pinned in `data/os-cost/bench.json`. Generator: `make-os-cost.py`.
+- [corpus-baseline.ipynb](corpus-baseline.ipynb): the table-work corpus's first sweep (qwen3.8, 38 tasks x 3, the build
+  that gave every person-started run the stateless, no-filesystem `python_exec` text), cell by cell: the calls that never
+  ran and their causes, class A over the cells that ran, the asked cells before (GET) and after (ON) the first load of the
+  data, every cell the offline replay does not reproduce with the line that differs, and whether the forms stratum
+  measured loops, with a proposal for it. Reader: `corpus-baseline/read.py`; labels pinned in `data/corpus-baseline/`,
+  never cell code. Generator: `make-corpus-baseline.py`.

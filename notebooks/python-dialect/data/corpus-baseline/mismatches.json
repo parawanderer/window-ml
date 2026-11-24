@@ -1,0 +1,145 @@
+{
+  "commit": "291ea9066d90518194629c9c22b6641f6e3a2a7a",
+  "extracted_at": "2026-11-24T09:21:57+00:00",
+  "rows": [
+    {
+      "cell": 4,
+      "failed": [
+        "outputOk"
+      ],
+      "kind": "string storage (live: pyarrow)",
+      "live_line": "shape (2630, 3) ['sensor_id', 'timestamp', 'value'] {'sensor_id': <StringDtype(na_value=nan)>, 'timestamp': <StringDtype(na_value=nan)>, 'value': dtype('float64')}",
+      "repeat": 2,
+      "replay_line": "shape (2630, 3) ['sensor_id', 'timestamp', 'value'] {'sensor_id': <StringDtype(storage='python', na_value=nan)>, 'timestamp': <StringDtype(storage='python', na_value=nan)>, 'value': dtype('float64')}",
+      "task": "forms-chunk-max"
+    },
+    {
+      "cell": 2,
+      "failed": [
+        "outputOk"
+      ],
+      "kind": "installed packages",
+      "live_line": "['/tmp', '/home', '/dev', '/proc', '/lib', '/files', '/share', '/tmp/ml-dialect', '/tmp/ml-dialect/whitelist.json', '/tmp/ml-dialect/manifest-stdlib.json', '/tmp/ml-dialect/manifest-numpy.json', '/tmp/ml-dialect/manifest-pandas.json', '/tmp",
+      "repeat": 0,
+      "replay_line": "['/tmp', '/home', '/dev', '/proc', '/lib', '/files', '/share', '/tmp/ml-dialect', '/tmp/ml-dialect/whitelist.json', '/tmp/ml-dialect/manifest-stdlib.json', '/tmp/ml-dialect/manifest-numpy.json', '/tmp/ml-dialect/manifest-pandas.json', '/tmp",
+      "task": "groupby-channel-mean"
+    },
+    {
+      "cell": 3,
+      "failed": [
+        "outputOk"
+      ],
+      "kind": "listing order",
+      "live_line": "['1406e10', '20a6200']",
+      "repeat": 0,
+      "replay_line": "['20a6200', '1406e10']",
+      "task": "merge-no-orders"
+    },
+    {
+      "cell": 6,
+      "failed": [
+        "outputOk"
+      ],
+      "kind": "string storage (live: pyarrow)",
+      "live_line": "dtypes: {'sensor_id': <StringDtype(na_value=nan)>, 'timestamp': <StringDtype(na_value=nan)>, 'value': dtype('float64')}",
+      "repeat": 2,
+      "replay_line": "dtypes: {'sensor_id': <StringDtype(storage='python', na_value=nan)>, 'timestamp': <StringDtype(storage='python', na_value=nan)>, 'value': dtype('float64')}",
+      "task": "missing-fill-median"
+    },
+    {
+      "cell": 0,
+      "failed": [
+        "outputOk"
+      ],
+      "kind": "the worker's own names",
+      "live_line": "['INJECTED_IMAGE_B64', 'INJECTED_TABLES_JSON', '__builtins__', '_ml_parse', '_ml_loads', '_ml_dumps', '_ml_ino', '_ml_cloc', '_ml_fix', '_ml_Ret', '_ml_Expr', '_ml_Call', '_ml_Attr', '_ml_Name', '_ml_Assign', '_ml_walk', '_ml_b64d', '_ml_b6",
+      "repeat": 0,
+      "replay_line": "['INJECTED_IMAGE_B64', 'INJECTED_TABLES_JSON', '__builtins__', '_ml_a2', '_ml_j2', '_ml_b2', '_ml_tw2', '_ml_tb2', '_ml_io2', '_ml_c2', '_ml_s2', '_ml_parse', '_ml_loads', '_ml_dumps', '_ml_ino', '_ml_cloc', '_ml_fix', '_ml_Ret', '_ml_Expr'",
+      "task": "multi-concat-dedupe"
+    },
+    {
+      "cell": 3,
+      "failed": [
+        "raisedOk",
+        "outputOk"
+      ],
+      "kind": "result conversion to JS (live only)",
+      "live_line": "Python error: pyodide.ffi.ConversionError: Cannot use ('web', 'north') as a key for a Javascript Map",
+      "repeat": 1,
+      "replay_line": "(250, 9) ['order_id', 'customer_id', 'product_id', 'order_date', 'region', 'channel', 'store_id', 'units', 'unit_price']",
+      "task": "pivot-crosstab"
+    },
+    {
+      "cell": 0,
+      "failed": [
+        "outputOk"
+      ],
+      "kind": "installed packages",
+      "live_line": "['/lib/python3.14/site-packages/scipy/signal/tests/data/GLB.Ts+dSST.csv', '/lib/python3.14/site-packages/matplotlib/mpl-data/sample_data/Stocks.csv', '/lib/python3.14/site-packages/matplotlib/mpl-data/sample_data/data_x_x2_x3.csv', '/lib/py",
+      "repeat": 0,
+      "replay_line": "['/files/attached/0312dd0/orders.csv', '/files/attached/1d7bf92/products.csv']",
+      "task": "pivot-daily-gaps"
+    },
+    {
+      "cell": 1,
+      "failed": [
+        "outputOk"
+      ],
+      "kind": "set order",
+      "live_line": "cat case/whitespace issues: {\"'toys'\", \"'tools'\", \"'office'\", \"'kitchen'\", \"'garden'\"}",
+      "repeat": 0,
+      "replay_line": "cat case/whitespace issues: {\"'garden'\", \"'tools'\", \"'toys'\", \"'office'\", \"'kitchen'\"}",
+      "task": "pivot-daily-gaps"
+    },
+    {
+      "cell": 3,
+      "failed": [
+        "outputOk"
+      ],
+      "kind": "string storage (live: pyarrow)",
+      "live_line": "<ArrowStringArray>",
+      "repeat": 1,
+      "replay_line": "<StringArray>",
+      "task": "pivot-region-month"
+    },
+    {
+      "cell": 1,
+      "failed": [
+        "outputOk"
+      ],
+      "kind": "the worker's own names",
+      "live_line": "['INJECTED_IMAGE_B64', 'INJECTED_TABLES_JSON', 'io', 'base64', 'sys', 'contextlib', 'np', 'Image', 'pd', 'to_base64', 'ml', 'MlError', 'result', 'os', 'glob']",
+      "repeat": 0,
+      "replay_line": "['INJECTED_IMAGE_B64', 'INJECTED_TABLES_JSON', 'io', 'base64', 'sys', 'contextlib', 'np', 'Image', 'pd', 'to_base64', 'result', 'os', 'glob']",
+      "task": "rank-second-north"
+    },
+    {
+      "cell": 7,
+      "failed": [
+        "outputOk"
+      ],
+      "kind": "string storage (live: pyarrow)",
+      "live_line": "(2630, 3) ['sensor_id', 'timestamp', 'value'] {'sensor_id': <StringDtype(na_value=nan)>, 'timestamp': <StringDtype(na_value=nan)>, 'value': dtype('float64')}",
+      "repeat": 2,
+      "replay_line": "(2630, 3) ['sensor_id', 'timestamp', 'value'] {'sensor_id': <StringDtype(storage='python', na_value=nan)>, 'timestamp': <StringDtype(storage='python', na_value=nan)>, 'value': dtype('float64')}",
+      "task": "stats-zscore-outliers"
+    },
+    {
+      "cell": 0,
+      "failed": [
+        "outputOk"
+      ],
+      "kind": "the worker's own names",
+      "live_line": "['INJECTED_IMAGE_B64', 'INJECTED_TABLES_JSON', '__builtins__', '_ml_parse', '_ml_loads', '_ml_dumps', '_ml_ino', '_ml_cloc', '_ml_fix', '_ml_Ret', '_ml_Expr', '_ml_Call', '_ml_Attr', '_ml_Name', '_ml_Assign', '_ml_walk', '_ml_b64d', '_ml_b6",
+      "repeat": 0,
+      "replay_line": "['INJECTED_IMAGE_B64', 'INJECTED_TABLES_JSON', '__builtins__', '_ml_a2', '_ml_j2', '_ml_b2', '_ml_tw2', '_ml_tb2', '_ml_io2', '_ml_c2', '_ml_s2', '_ml_parse', '_ml_loads', '_ml_dumps', '_ml_ino', '_ml_cloc', '_ml_fix', '_ml_Ret', '_ml_Expr'",
+      "task": "strings-country"
+    }
+  ],
+  "source": {
+    "privacy": "labels only: no cell code",
+    "reader": "notebooks/python-dialect/corpus-baseline/read.py",
+    "replay": "tests/e2e/bench/corpus-replay.mjs over notebooks/python-dialect/cell-replay/replay.mjs (#2124 at aef9a8eb)",
+    "sweep": "corpus"
+  }
+}
