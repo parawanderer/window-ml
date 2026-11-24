@@ -59,7 +59,7 @@ function stopText(kind: StopKind, o: { budget?: number; left?: number; shell?: b
         case "expanded": return `Stopped: the script used a value that expands to over ${num(MAX_EXPANDED)} parts (an array holding the same array twice counts it twice), the most one step may walk, ${KEPT}. Narrow the selection or work in pieces.`;
         case "expanded-chars": return `Stopped: the script used a value whose strings expand to over ${num(MAX_EXPANDED_CHARS)} characters, the most one step may walk, ${KEPT}. Narrow the selection or work in pieces.`;
         case "cells": return `Stopped: the script read over ${num(MAX_STORED_CELLS)} cells of stored tables, the most one script may read, ${KEPT}. Read fewer rows or columns, or work in pieces.`;
-        case "depth": return `Stopped: the script's own functions nested past the depth limit (${MAX_CALL_DEPTH} calls) ${KEPT}. Write the recursion as a loop.`;
+        case "depth": return `Stopped: the script's own functions nested too deep for the read-only dialect (at most ${MAX_CALL_DEPTH} calls, fewer when their bodies nest deeply), ${KEPT}. Write the recursion as a loop.`;
         case "loop": return "Not run: the loop has a test that is always true and no `return` in its body, so it never ends. Add a `return` or give it a test that can turn false.";
     }
 }
@@ -109,9 +109,16 @@ export const EMBED_CALL_INPUTS = 512;
 export const MAX_STRING = 10_000_000;
 
 /** How deep calls may nest. Recursion is allowed, the way `ml.range` allows a loop: bounded. Deep enough to walk
- *  any real DOM or JSON tree, and far below where the JS stack itself would overflow, so the cap is what stops a
- *  runaway rather than a RangeError a dialect `try` could catch. */
+ *  any real DOM or JSON tree. It is NOT always below where the host stack overflows: the frames one call costs grow
+ *  with how deeply its body's expressions nest, and with how deep the caller already was, so a call with a nested
+ *  body overflows the stack after about 70 calls (Node's default stack). That overflow is the same stop, a
+ *  {@link ResourceStop} of kind `depth`, made by {@link isStackOverflow} in the evaluator, never left to a dialect `try`. */
 export const MAX_CALL_DEPTH = 256;
+
+/** Whether a throw is the HOST's stack running out (V8's RangeError "Maximum call stack size exceeded"). Where it
+ *  happens depends on the caller's depth and the engine's stack size, not on the script alone, so the dialect never
+ *  lets a script catch it: a `try` that could would turn a policy's `deny` into no opinion on some calls only. */
+export const isStackOverflow = (e: unknown): boolean => e instanceof RangeError && e.message.includes("call stack");
 
 /** Characters of pipe INPUT that cost one step. `ml.pipe` is one host call doing work proportional to its input, which
  *  the step budget never sees, so each stage is charged for what it reads. Measured (M-series laptop, 1 MB of mixed

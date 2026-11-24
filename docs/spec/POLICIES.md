@@ -157,7 +157,8 @@ card shows the call's resolved facts, not the script.
      the broken one, since it is the one the person can act on. Two more findings of the same audit: the dialect's
      `try`/`catch` catches the host's stack overflow, below `MAX_CALL_DEPTH`, so a policy can return the opposite
      answer with nothing recorded, and the outcome depends on the caller's stack depth (small-fixes repairs it for
-     both realms: the overflow becomes a stop no script catches and the depth limit moves below the host's); and
+     both realms: the overflow becomes the depth stop no script catches; the depth limit stays, since no fixed limit is
+     below the host's for every function body, a body that nests its expressions overflowing after about 70 calls); and
      `propose_policy` vets a proposal against one probe only.
   2. **The card says why.** It names the `ask` policy that raised it, and offers no "remember" whose only result would be
      an `allow` the `ask` overrides.

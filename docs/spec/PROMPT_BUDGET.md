@@ -561,7 +561,7 @@ the shell on; the size texts never carry it.
 | expanded | 246 | 62 | Stopped: the script used a value that expands to over 5,000,000 parts (an array holding the same array twice counts it twice), the most one step may walk, and nothing it computed, printed or added was kept. Narrow the selection or work in pieces. |
 | expanded-chars | 205 | 51 | Stopped: the script used a value whose strings expand to over 100,000,000 characters, the most one step may walk, and nothing it computed, printed or added was kept. Narrow the selection or work in pieces. |
 | cells | 192 | 48 | Stopped: the script read over 5,000,000 cells of stored tables, the most one script may read, and nothing it computed, printed or added was kept. Read fewer rows or columns, or work in pieces. |
-| depth | 158 | 40 | Stopped: the script's own functions nested past the depth limit (256 calls) and nothing it computed, printed or added was kept. Write the recursion as a loop. |
+| depth, and the host's stack running out first | 218 | 55 | Stopped: the script's own functions nested too deep for the read-only dialect (at most 256 calls, fewer when their bodies nest deeply), and nothing it computed, printed or added was kept. Write the recursion as a loop. |
 | loop | 149 | 37 | Not run: the loop has a test that is always true and no `return` in its body, so it never ends. Add a `return` or give it a test that can turn false. |
 
 Paid only by a call that stops, once; nothing is added to any prompt. "Nothing it computed, printed or added was kept"
