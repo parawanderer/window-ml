@@ -31,8 +31,12 @@ for (const id of ONLY) if (!ALL.some((t) => t.id === id)) throw new Error(`CORPU
 /** Not in the regression suite: it collects cells, it does not check a shipped run. */
 const NOT_SUITE = { included: false, reason: "collects python_exec cells for the dialect's manifests, not a check of the shipped run" };
 
+/** The sweep's name (CORPUS_SWEEP, for a rerun kept beside the baseline instead of moving it to history/); `corpus` by default. */
+const SWEEP = process.env.CORPUS_SWEEP || "corpus";
+if (!/^corpus[\w-]*$/.test(SWEEP)) throw new Error(`CORPUS_SWEEP: ${SWEEP} must start with "corpus"`);
+
 export default defineBench({
-    name: "corpus",
+    name: SWEEP,
     description: "Thirty-two table-work tasks, and six that invite an unbounded form, over attached CSVs from the HUD, every gate approved, to collect the Python cells a model writes unsteered with their live dialect outcome.",
     repeats: REPEATS,
     timeoutMs: 600000,
