@@ -244,6 +244,24 @@ test("agent session: a resume is a divider in run.md, and names what it lost", (
     assert.ok(md.indexOf("done") < md.indexOf("resumed on"), "the seam follows the answer it came after");
 });
 
+// --- a resume with no tab: the divider's `url` is absent (TABLESS_RUN.md, "Resuming with no page") ---
+
+test("UPGRADE: run.md writes a resume with no tab (no `url`) as such, beside an old one that names its page", () => {
+    const s = {
+        hash: "abd", kind: "agent", model: "m", tag: "session", createdTs: 1, lastTs: 200_000,
+        status: "ok", turns: [], task: "read it", steps: [],
+        answers: [{ text: "done", ts: 2000, status: "ok" }],
+        resumes: [
+            { id: "abd-r1", ts: 100_000, url: "https://new.example/page", afterMs: 60_000, dropped: ["approval grants"] },
+            { id: "abd-r2", ts: 174_800_000, fromUrl: "https://old.example/", afterMs: 172_800_000, dropped: ["approval grants"] },
+        ],
+    };
+    const { md } = serializeSession(s);
+    assert.match(md, /resumed on https:\/\/new\.example\/page · after 1m/);
+    assert.match(md, /resumed with no tab \(was https:\/\/old\.example\/\) · after 2d/);
+    assert.doesNotMatch(md, /undefined/);
+});
+
 // --- how an approval decision reads ---
 
 test("every approval decision has its own note, and only a denial reads as one", async () => {

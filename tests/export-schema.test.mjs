@@ -59,6 +59,14 @@ test("a real export validates against the generated schema", () => {
     assert.deepEqual(errs, [], `export does not conform:\n${errs.join("\n")}`);
 });
 
+// --- a resume with no tab: the divider's `url` is absent (TABLESS_RUN.md, "Resuming with no page") ---
+
+test("an export with a resume with no tab (no `url`) validates", () => {
+    const doc = sessionToJson(agentSession({ resumes: [{ id: "x-r1", ts: 1_700_000_000_000, fromUrl: "https://old.example/", afterMs: 1, dropped: ["approval grants"] }] }));
+    const errs = validate(doc, buildSchema());
+    assert.deepEqual(errs, [], `export does not conform:\n${errs.join("\n")}`);
+});
+
 test("a CHAT export validates too — it takes a different branch (messages, no steps)", () => {
     const chat = {
         hash: "def45678", kind: "chat", tag: "session", model: "gemma4:31b",

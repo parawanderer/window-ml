@@ -370,7 +370,7 @@ function writeAgent(s: Session, d: Sink): void {
         // what the panel puts in a tooltip is written out here.
         if ("resume" in x) {
             const r = x.resume;
-            d.divider(`resumed on ${r.url}${r.fromUrl ? ` (was ${r.fromUrl})` : ""} · after ${fmtDur(r.afterMs)}`);
+            d.divider(`${r.url ? `resumed on ${r.url}` : "resumed with no tab"}${r.fromUrl ? ` (was ${r.fromUrl})` : ""} · after ${fmtDur(r.afterMs)}`);
             d.note(`did not survive the resume: ${r.dropped.join("; ")}`);
             if (r.kept?.length) d.note(`kept across the resume: ${r.kept.join("; ")}`);
             return;

@@ -399,8 +399,8 @@ export interface DebugAgentSaySeen extends DebugBase { kind: "agent-say-seen"; s
  */
 export interface DebugSessionResumed extends DebugBase {
     kind: "session-resumed";
-    /** the page it is resuming ON */
-    url: string;
+    /** the page it is resuming ON; absent for a resume with NO tab (TABLESS_RUN.md, "Resuming with no page") */
+    url?: string;
     /** the page it last ran on, when that is known */
     fromUrl?: string;
     /** how long it had been idle, in ms, so a reader sees "after two days" rather than doing arithmetic */
