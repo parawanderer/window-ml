@@ -246,14 +246,129 @@ test("a run started with no tab takes its next message as a turn with no page, a
     assert.ok(await until(() => r.rows().get(r.hash)?.background === undefined), "the row no longer says no tab");
 });
 
-test("session.resume with no tab is refused as unsupported until it is built", T, async () => {
-    // A resume is of a SAVED session, so this one is stored.
+// --- a saved session this worker no longer holds, resumed with no tab (TABLESS_RUN.md, "Resuming with no page") ---
+
+/**
+ * A run saved on tab 7, its first turn settled, then a NEW worker over the same store with tab 7 gone: what a browser
+ * restart, or a worker evicted after the turn, leaves (a settled run lives in worker memory only). `pyHeld(run)` plays the
+ * offscreen side's answer to whether the run's namespace survived. The new worker's model is played by `script`.
+ * @returns the new worker, the run's hash, its port, `command(c)` and the model requests
+ */
+async function restarted({ script = [], pyHeld, tools } = {}) {
     const { IDBFactory } = require("fake-indexeddb");
-    const r = await run({ detached: true, first: [], indexedDB: new IDBFactory() });
-    assert.ok(await until(() => !r.live() && r.bodies().length >= 1));
-    r.port.send({ type: "cmd", id: 5, command: { type: "session.resume", session: { runtime: "local", hash: r.hash }, target: { kind: "detached" } } });
-    assert.ok(await until(() => r.port.messages.some((m) => m.type === "result" && m.id === 5)));
-    assert.equal(r.port.messages.find((m) => m.type === "result" && m.id === 5).result.error?.code, "unsupported");
+    const indexedDB = new IDBFactory();
+    const first = await run({ first: [], indexedDB, keep: true, ...(tools ? { req: { tools } } : {}) });
+    assert.ok(await until(() => !first.live() && first.bodies().length >= 1), "the first turn settles");
+    assert.ok(await storedRow(indexedDB, first.hash), "the session is in the store before the restart reads it");
+    // A restart keeps local storage (the session index's rows, the handed-over runs) and the store; it loses worker memory.
+    const local = structuredClone(first.bg.localStore);
+    for (const k of Object.keys(local)) if (k.startsWith("ml_bgrun_")) delete local[k];
+    const bg = loadBackground({
+        indexedDB, local, ...(pyHeld ? { pyHeld } : {}),
+        config: { chatUrl: "http://host/api/chat/completions", apiKey: "k", model: "m", apiFormat: "openai", debugMode: "off" },
+        openTabs: [{ id: 8, windowId: 3, active: true, url: OTHER_URL, title: "Other" }],
+        onFetch: async (call) => {
+            if (call.url.endsWith("/api/models")) return jsonResponse({ data: [{ id: "m" }] });
+            if (!call.url.includes("/chat/completions")) return jsonResponse({});
+            const step = script.shift();
+            if (!step) return jsonResponse({ choices: [{ message: { content: "done" } }] });
+            return jsonResponse({ choices: [{ message: { content: null, tool_calls: [{ id: `c${Math.random()}`, type: "function", function: { name: step.name, arguments: JSON.stringify(step.args) } }] } }] });
+        },
+        onTabMessage: async () => undefined,
+    });
+    const port = bg.connect("ml-sessions", PAGE);
+    port.send({ type: "sessions" });
+    const hash = first.hash;
+    const rows = () => {
+        const map = new Map();
+        for (const m of port.messages) {
+            if (m.type !== "index") continue;
+            const u = m.update;
+            if (u.type === "snapshot") { map.clear(); for (const x of u.sessions) map.set(x.id.hash, x); }
+            else if (u.type === "upsert") map.set(u.session.id.hash, u.session);
+        }
+        return map;
+    };
+    assert.ok(await until(() => rows().get(hash)), "the saved session is listed by the new worker");
+    let ids = 700;
+    const command = async (c) => {
+        const id = ++ids;
+        port.send({ type: "cmd", id, command: c });
+        assert.ok(await until(() => port.messages.some((m) => m.type === "result" && m.id === id)), `${c.type} is answered`);
+        return port.messages.find((m) => m.type === "result" && m.id === id).result;
+    };
+    const bodies = () => bg.calls.filter((c) => c.url.includes("/chat/completions")).map((c) => c.body);
+    const live = () => bg.context.__mlRunStateForTest().controllers.includes(hash);
+    return { bg, hash, port, rows, command, bodies, live, script };
+}
+const session = (hash) => ({ runtime: "local", hash });
+/** The stored row of a saved session, once the worker has written it (tests/background-sessions.test.js `storedRow`). */
+async function storedRow(idb, hash, tries = 60) {
+    for (let i = 0; i < tries; i++) {
+        // Never OPEN a database the worker has not created: opening one creates it empty, and the worker's stores never exist.
+        if ((await idb.databases()).some((d) => d.name === "ml-saved-sessions")) {
+            const row = await new Promise((resolve, reject) => {
+                const open = idb.open("ml-saved-sessions");
+                open.onerror = () => reject(open.error);
+                open.onsuccess = () => {
+                    const db = open.result;
+                    if (!db.objectStoreNames.contains("sessions")) { db.close(); resolve(null); return; }
+                    const req = db.transaction("sessions", "readonly").objectStore("sessions").get(hash);
+                    req.onsuccess = () => { db.close(); resolve(req.result ?? null); };
+                    req.onerror = () => { db.close(); reject(req.error); };
+                };
+            });
+            if (row) return row;
+        }
+        await new Promise((r) => setTimeout(r, 50));
+    }
+    return null;
+}
+
+test("session.resume with no tab: a saved session this worker no longer holds is held with no tab, opens nothing, and its next message is a turn with no page", T, async () => {
+    const r = await restarted({ script: [exec] });
+    assert.equal(r.rows().get(r.hash)?.page?.tabId, undefined, "control: its tab is gone");
+    const res = await r.command({ type: "session.resume", session: session(r.hash), target: { kind: "detached" } });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.deepEqual(r.bg.tabsCreated, [], "no tab was opened");
+    assert.ok(!r.bg.tabMessages.some(([, m]) => m?.type === "ADOPT_RUN_NOW"), "nothing was adopted");
+    assert.ok(await until(() => r.rows().get(r.hash)?.background?.noTab === true), "the row says it is held with no tab");
+    const sent = await r.command({ type: "session.send", session: session(r.hash), text: "go on" });
+    assert.equal(sent.ok, true, JSON.stringify(sent));
+    assert.ok(await until(() => !r.live() && r.bodies().length >= 2), "the turn ends");
+    const read = readText(r.bodies()[0]);
+    assert.match(read, /\[this session was resumed with no tab: the tab it ran on \(https:\/\/site\.example\/page\) is not open\. The tools that need a page answer that they need one; the others work\./);
+    assert.ok(toolResults(r.bodies().at(-1)).some((t) => t.startsWith('Error: "exec" needs a page, and this run has no tab.')), "its page tool is answered with no tab");
+    assert.ok(!r.bg.tabMessages.some(([, m]) => m?.type === "RUN_TOOL_IN_PAGE" && !m.payload?.finish), "nothing was sent to any tab");
+});
+
+test("the resume note says the Python names are gone only when the offscreen side holds no namespace for the run", T, async () => {
+    for (const [held, said] of [[false, true], [true, false]]) {
+        const r = await restarted({ pyHeld: () => held });
+        const res = await r.command({ type: "session.resume", session: session(r.hash), target: { kind: "detached" } });
+        assert.equal(res.ok, true, JSON.stringify(res));
+        await r.command({ type: "session.send", session: session(r.hash), text: "go on" });
+        assert.ok(await until(() => !r.live() && r.bodies().length >= 1));
+        const body = r.bodies()[0];
+        const python = (body.tools ?? []).some((t) => t.function?.name === "python_exec");
+        assert.ok(python, `control: the run offers python_exec (${(body.tools ?? []).map((t) => t.function?.name).join(", ")})`);
+        const note = readText(body).match(/\[this session was resumed with no tab:[^\]]*\]/)?.[0] ?? "";
+        assert.equal(/Its Python namespace was not kept: names defined in earlier cells are gone\./.test(note), said, `namespace held: ${held}; ${note}`);
+        assert.ok(!/ {2}/.test(note), "no run of two spaces in the note");
+    }
+});
+
+test("session.resume with no tab of a run held on an open tab is refused; one already held with no tab is answered as done", T, async () => {
+    const onTab = await run({ first: [], indexedDB: new (require("fake-indexeddb").IDBFactory)(), keep: true });
+    assert.ok(await until(() => !onTab.live() && onTab.bodies().length >= 1));
+    onTab.port.send({ type: "cmd", id: 71, command: { type: "session.resume", session: session(onTab.hash), target: { kind: "detached" } } });
+    assert.ok(await until(() => onTab.port.messages.some((m) => m.type === "result" && m.id === 71)));
+    assert.equal(onTab.port.messages.find((m) => m.type === "result" && m.id === 71).result.error?.code, "conflict");
+    const none = await run({ detached: true, first: [], indexedDB: new (require("fake-indexeddb").IDBFactory)() });
+    assert.ok(await until(() => !none.live() && none.bodies().length >= 1));
+    none.port.send({ type: "cmd", id: 72, command: { type: "session.resume", session: session(none.hash), target: { kind: "detached" } } });
+    assert.ok(await until(() => none.port.messages.some((m) => m.type === "result" && m.id === 72)));
+    assert.equal(none.port.messages.find((m) => m.type === "result" && m.id === 72).result.ok, true);
 });
 
 // --- navigate from no tab: the worker opens the tab, and the run moves onto it at its next step ---

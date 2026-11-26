@@ -1033,6 +1033,15 @@ chrome.runtime.onMessage.addListener((msg: any, sender, sendResponse) => {
     return true;
 });
 
+// Whether a run's namespace is still held (TABLESS_RUN.md step 4): some worker holds a dict for it. A resume with no tab
+// tells the model its Python names are gone only when this answers false. The service worker's word only.
+chrome.runtime.onMessage.addListener((msg: any, sender, sendResponse) => {
+    if (msg?.type !== "PY_HAS_RUN" || typeof msg.run !== "string" || !msg.run) return undefined;
+    if (sender.id !== chrome.runtime.id || sender.tab) return undefined;
+    sendResponse({ held: !!runPrincipals.get(String(msg.run))?.size });
+    return undefined;
+});
+
 // A TURN ended; the run did not. The namespace belongs to the run, so its own `run:<id>` worker keeps its dict and
 // the names in it (and `runNsVars`, `nsLoss`) for the next turn. Everything else is the turn's: its keep ends
 // (py-reap.ts), a keep arriving later arms nothing (`endedRuns`), and the SHARED `full` worker's dict for the run is

@@ -30,7 +30,7 @@ import { NO_RECEIVER, restoreContentScripts } from "./sw-page-restore";
 import { isExtensionSender } from "./sw-site-access";
 import { fileChunks } from "./sw-file-chunks";
 import { fetchLLM, streamLLM, streamAgentTurn, getConfig, listAvailableModels, modelCapabilities, modelCapabilitiesBatch, residentContextLength } from "./sw-llm";
-import { forModel, forModelMessages, forTurn, redactedNote } from "./sw-scrub";
+import { forModel, forModelMessages, forTurn, redactedNote, forRow, forRowText } from "./sw-scrub";
 import { workerMl } from "./worker-ml";
 import { ocrRequest } from "../ml/ml-vision";
 import { planImages } from "../image-gate";
@@ -38,7 +38,8 @@ import { ensureOffscreen } from "./sw-offscreen";
 import { forgetAgentFiles } from "./sw-agent-files";
 import { readPdfOffscreen } from "./sw-attach";
 import type { PdfMessage } from "../pdf/pdf-wire";
-import { pythonBundlePresent, deletePythonRun } from "./sw-python";
+import { pythonBundlePresent, deletePythonRun, pythonNamespaceHeld } from "./sw-python";
+import { resumedNoTabNote, isNoTab, NO_TAB } from "./no-tab";
 import { cancelRelease, releaseRun } from "./sw-release";
 import { endTasks } from "./sw-tasks";
 import { recordHousekeeping, senderOrigin } from "./sw-housekeeping";
@@ -50,9 +51,7 @@ import { appendSnapshot, measureEvents, summarizeStore, type StorageReport, type
 import { captureOwnTab, NOT_SHOWING } from "./sw-capture";
 import { shellCapabilities, refreshShell, onShellStatus, hostMissing, hostIsOutdated, SHELL_KEYS } from "./sw-shell";
 import { keptEvent } from "./sw-asks";
-import { forRow, forRowText } from "./sw-scrub";
 import { onRegistryChanged } from "./sw-secret-registry";
-import { isNoTab, NO_TAB } from "./no-tab";
 
 /**
  * Ask a tab's page something, PUTTING THE CONTENT SCRIPT BACK if it is not there.
@@ -504,6 +503,24 @@ export function configureSessionCommands(run: RunDeps): void {
             if (outcome !== "adopted") { bgRuns.delete(hash); untrackRun(tabId, hash); }
             else void refreshTaskRow(hash);
             return outcome;
+        },
+        // NO TAB (TABLESS_RUN.md, "Resuming with no page"): held as a closed tab leaves a run, filed under the sentinel, its
+        // next message a turn with no page. Nothing is opened or adopted. Its next turn is told the tab is not open and,
+        // when the offscreen side holds no namespace for it, that its Python names are gone (`resumedNoTabNote`).
+        resumeDetached: async (hash, history) => {
+            if (history.kind !== "agent" || !history.payload) return "none";
+            // A run this worker still holds: with no tab it is already where this would put it; on a tab it stays there.
+            const held = bgRuns.get(hash);
+            if (held || runControllers.has(hash) || runInboxes.has(hash)) return held && !isNoTab(held.tabId) ? "on-tab" : "held";
+            const p = history.payload;
+            bgRuns.set(hash, { p, tabId: NO_TAB, messages: history.messages, ...(history.sub ? { sub: history.sub } : {}), ...keptOnRebuild(hash) });
+            makeWorkerRun(hash);
+            const offers = (name: string): boolean => (p.tools ?? []).some((t) => t.name === name);
+            const nsGone = offers("python_exec") && !(await pythonNamespaceHeld(hash));
+            const snap = bgRuns.get(hash);
+            if (snap) snap.moved = resumedNoTabNote({ fromUrl: p.pageUrl, nsGone, navigate: offers("navigate") });
+            void refreshTaskRow(hash);
+            return "held";
         },
         runPolicyLabels: (hash) => runPolicies(hash).map((p) => p.label),
         archivedPolicyLoss,

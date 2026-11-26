@@ -46,7 +46,7 @@ import { adoptOnTab } from "./adopt-run";
 import { holdStands } from "./nav-arrival";
 import { toPageUi } from "./sw-side-panel";
 import { resetTaskChain, setTaskTurnHost, taskTurnHasWork } from "./sw-tasks";
-import { isNoTab } from "./no-tab";
+import { isNoTab, NO_TAB_NAV_CLAUSE } from "./no-tab";
 import { refreshTaskRow } from "./sw-task-rows";
 
 /** Whether a run the worker builds offers `python_install`. On since the install step (docs/plan/repl/PACKAGES_INSTALL.md,
@@ -179,8 +179,6 @@ async function startMinted(tabId: number, tab: chrome.tabs.Tab | undefined, url:
 
 /** What a run started with no tab reads where a page's context would be: that there is none, and what still works. */
 const NO_TAB_CONTEXT = "This run has no tab: it started with no page. The tools that need a page answer that they need one; the others work. The person can bring this session to a tab.";
-/** Appended to {@link NO_TAB_CONTEXT} for a run that has `navigate`, which from no tab opens a tab (no-tab-nav.ts). */
-const NO_TAB_NAV_CLAUSE = " `navigate` to an absolute http(s) URL opens a tab there once the person approves, and the run goes on there.";
 
 /** A page context through the turn's scrub, absent when there is none. */
 const scrubbedContext = (scrub: TurnScrub, ctx: string | undefined): string | undefined => (ctx ? scrub.text(ctx) : ctx);
