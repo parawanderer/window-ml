@@ -306,7 +306,8 @@ export class Parser {
         }
         this.eat(")");
         if (!this.is("{")) throw new NotInDialect("function body");
-        return { type: "Arrow", params, body: this.parseBlock() };
+        // `fromFunction` marks an Arrow that was written with the `function` keyword; only the policy language walk reads it.
+        return { type: "Arrow", params, body: this.parseBlock(), fromFunction: true };
     }
     parsePrimary(): Node {
         const t = this.peek();

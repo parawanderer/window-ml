@@ -75,6 +75,9 @@ const METHOD_LINES: Readonly<Record<string, string>> = {
     concat: "`.concat` is " + LANGUAGE_MARK + ": a policy builds no new list; test each list with its own `.includes`",
 };
 
+/** What a policy written with the `function` keyword is refused with. */
+const FUNCTION_LINE_TOKEN = "a `function` is " + LANGUAGE_MARK + ": write the policy as `(c) => <expression>`";
+
 /** What a keyword the parser cannot build a node for is refused with, keyed by the keyword. */
 const TOKEN_LINES: Readonly<Record<string, string>> = {
     throw: "`throw` is " + LANGUAGE_MARK + ": nothing is caught: a policy that fails is broken and the call asks; fold the condition into the one `return`",
@@ -88,6 +91,7 @@ const TOKEN_LINES: Readonly<Record<string, string>> = {
     import: "`import` is " + LANGUAGE_MARK + ": a policy reads only the call's facts, `c`",
     export: "`export` is " + LANGUAGE_MARK + ": a policy is the one function `(c) => <expression>`",
     with: "`with` is " + LANGUAGE_MARK + ": read the fields as `c.field`",
+    function: FUNCTION_LINE_TOKEN,
     debugger: "`debugger` is " + LANGUAGE_MARK + ": remove it",
     break: "`break` is " + LANGUAGE_MARK + ": a `for…of` body is `if (<expression>) return <expression>;`, which already leaves the loop",
     continue: "`continue` is " + LANGUAGE_MARK + ": a `for…of` body is `if (<expression>) return <expression>;`; the iteration moves on by itself",
@@ -103,7 +107,7 @@ export function tokenRefusal(toks: { t: string; v: string }[], parsed: boolean):
     for (let i = 0; i < toks.length; i++) {
         const t = toks[i];
         if (t.t !== "name" || toks[i - 1]?.v === ".") continue;
-        if (t.v === "async") return TOKEN_LINES.async;
+        if (t.v === "async") return toks[i + 1]?.v === "function" ? TOKEN_LINES.function : TOKEN_LINES.async;
         if (parsed) continue;
         if (TOKEN_LINES[t.v]) return TOKEN_LINES[t.v];
         if (t.v === "for" && toks[i + 1]?.v === "(") {
@@ -129,6 +133,8 @@ const isLiteralValue = (v: unknown): boolean => typeof v === "string" || typeof 
  * @param ast the `Program` node the dialect's Parser built
  */
 export function checkPolicyTree(ast: Node): void {
+    const fn = findFunctionKeyword(ast);
+    if (fn) refuse(FUNCTION_LINE_TOKEN);
     const body: Node[] | undefined = ast?.type === "Program" && Array.isArray(ast.body) ? ast.body : undefined;
     const top = body?.at(-1);
     const lead: Node[] = body ? body.slice(0, -1) : [];
@@ -154,6 +160,14 @@ export function checkPolicyTree(ast: Node): void {
         }
         arrowRoot(top.expr, scope);
     } finally { TOP_NAMES = new Set(); }
+}
+
+/** The first Arrow node the parser marked as written with the `function` keyword, anywhere in the tree. */
+function findFunctionKeyword(n: unknown): boolean {
+    if (n === null || typeof n !== "object") return false;
+    if (Array.isArray(n)) return n.some(findFunctionKeyword);
+    if ((n as Node).type === "Arrow" && (n as Node).fromFunction === true) return true;
+    return Object.values(n).some(findFunctionKeyword);
 }
 
 /** The names bound by top-level `const`s of the policy being walked: an inner binding may not reuse one. */

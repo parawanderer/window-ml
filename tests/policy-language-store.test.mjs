@@ -182,3 +182,17 @@ test("the person's path: an edit to an out-of-language source is refused and the
     const fine = plain(await bg.send({ type: "POLICIES", payload: { op: "edit", id: "pol-1", label: "renamed only" } }, EXT_PAGE));
     assert.equal(fine.error, undefined, "an edit that leaves the source alone is not judged by it");
 });
+
+// --- a mixed-type comparison is checked when the policy RUNS, so the call asks ---
+
+for (const op of ["<", ">", "<=", ">="]) test(`a mixed-type ${op} breaks the policy at run time: a deny asks, an allow is no opinion, and the card says why`, () => {
+    const src = `(c) => c.argv.length ${op} "2"`;
+    assert.equal(checkPolicySource(src), undefined, "the save does not check types");
+    seed([["deny", "mixed deny", src]]);
+    const j = P.judgeCall(undefined, "sh", sh(["ls"]));
+    assert.equal(j.decision, "ask");
+    assert.match(j.brokenAsk.reason, new RegExp(`^not allowed in a policy: ${op} between a number and a string coerces$`));
+    assert.match(P.askWhyOf(j).line, /^Asking because the policy "mixed deny" is broken: not allowed in a policy: .* between a number and a string coerces\. It may have been meant to refuse calls like this\. Edit it to fix it\.$/);
+    seed([["allow", "mixed allow", src]]);
+    assert.equal(P.judgeCall(undefined, "sh", sh(["ls"]), "host-plain").decision, undefined);
+});

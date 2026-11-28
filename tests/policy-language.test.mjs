@@ -65,8 +65,8 @@ test("every complete function the corpus marks functional passes the walk, excep
     assert.equal(outside, KNOWN_OUTSIDE.size + MODEL_OUTSIDE.length, "every enumerated exception is in the corpus and refused");
 });
 
-/** The non-function corpus shapes that pass since the top-level literal `const` amendment (2026-11-28): a `const` list or Set before the arrow. 229 is `function when(c) {…}`, which parses to the same Arrow node as an arrow. */
-const NOW_ADMITTED = [74, 229, 308, 309, 310, 311, 314, 315, 318];
+/** The non-function corpus shapes that pass since the top-level literal `const` amendment (2026-11-28): a `const` list or Set before the arrow. 229 (`function when(c) {…}` after a const list) is refused since the `function` keyword is. */
+const NOW_ADMITTED = [74, 308, 309, 310, 311, 314, 315, 318];
 
 test("every source in the corpus that is not a complete function is refused with a line, never admitted, except the const-first ones the amendment admits", () => {
     const passing = [];
@@ -258,6 +258,12 @@ const REFUSED = [
     ["destructuring", "(c) => { const { host } = c; return host === \"a\"; }", "destructuring"],
     ["two parameters", "(c, d) => true", "exactly one plain parameter"],
     ["no parameter", "() => true", "exactly one plain parameter"],
+    ["a function declaration", "function when(c) { return c.host === \"a\"; }", "a `function` is not in the policy language: write the policy as `(c) => <expression>`"],
+    ["a function declaration after a literal const (corpus 229)", 'const H = ["a"]; function when(c) { return H.includes(c.host); }', "a `function` is not in the policy language: write the policy as `(c) => <expression>`"],
+    ["an async function", "async function when(c) { return true; }", "a `function` is not in the policy language: write the policy as `(c) => <expression>`"],
+    ["a function*", "function* g(c) { yield true; }", "a `function` is not in the policy language: write the policy as `(c) => <expression>`"],
+    ["a function expression as the whole policy", "(function (c) { return true; })", "a `function` is not in the policy language: write the policy as `(c) => <expression>`"],
+    ["a function expression inside the policy", "(c) => ((function (x) { return x; })(c.host) === \"a\")", "a `function` is not in the policy language: write the policy as `(c) => <expression>`"],
     ["a source that is not a function", '1 === 1', "`(c) => <expression>`"],
     ["two statements", "(c) => true; (c) => false", "second statement"],
 ];
@@ -418,7 +424,7 @@ test("every parser node kind other than the literal ones is refused as a top-lev
 
 const TOP_REFUSED = [
     ["an arrow", "const F = (x) => x; (c) => F(1)", "helper function"],
-    ["a function", "const F = function (x) { return x; }; (c) => F(1)", "helper function"],
+    ["a function", "const F = function (x) { return x; }; (c) => F(1)", "a `function` is not in the policy language"],
     ["an object", "const O = { a: 1 }; (c) => O.a === 1", "bound to a literal"],
     ["a template", "const T = `x`; (c) => T === c.host", "bound to a literal"],
     ["a call", "const C = [].concat([]); (c) => C.length === 0", "bound to a literal"],

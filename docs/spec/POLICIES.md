@@ -76,7 +76,7 @@ overflow. **Built** (`src/readonly-exec/policy-language.ts`, a whitelist walk ov
 line that says "not built yet".
 
 **Admitted.** `(c) => <expression>`, or a block of leading `const` bindings and `for…of` statements ending in one
-`return <expression>`, optionally preceded by top-level `const` bindings to literals. An expression is built from literals (string, number, boolean, an array of strings, a regex
+`return <expression>`, optionally preceded by top-level `const` bindings to a literal or `new Set(<array literal>)`; a regex `const` is used only as `NAME.test(x)` and a Set `const` only through `.has` and `.size`. An expression is built from literals (string, number, boolean, an array of strings, a regex
 literal), `===`, `!==`, `&&`, `||`, `!`, same-type `<`, `>`, `<=` and `>=`, the ternary, strict reads on `c`, indexing and
 `.length`, `.some` and `.every` with an inline arrow, `.includes`, `.startsWith`, `.endsWith`, `.slice`, `.join`, a
 regex literal's `.test`, `c.effects.has` and `.uses`, `new Set(<array literal>)` read with `.has` and `.size` only,
@@ -88,7 +88,11 @@ and `new URL(<string>)` read through its string properties only (`new URL`: admi
 `async`; locale-dependent methods; a `Set`'s mutators; a `URL`'s setters and `searchParams`. A top-level `const` bound to anything but a literal
 (an arrow, a function, an object, a template, a call, a member read, another name), and an inner binding that reuses a top-level name.
 
-AMENDED 2026-11-28 (Shane, in the coordinator's session): a leading top-level `const` bound to a literal, and same-type `<=`/`>=`, are admitted: the census's nine `const`-first answers were written before the arrow, and `>=` appears in five model answers, each `c.argv.length >= 2`.
+AMENDED 2026-11-28 (Shane, in the coordinator's session): a leading top-level `const` bound to a literal, and same-type `<=`/`>=`, are admitted: nine of the thirteen model answers the walk newly refused opened with a top-level `const`, and `>=` appears in five model answers, each `c.argv.length >= 2`.
+
+2026-11-28 (coordinator): a `function` declaration as the policy is refused; only `(c) => <expression>` is the policy.
+
+"Same-type" for `<`, `>`, `<=` and `>=` is checked when the policy RUNS, not when it is saved: a mixed-type comparison (`c.argv.length >= "2"`) breaks the policy, so the call asks.
 
 **Why these.** The admitted list follows a census of every policy we ship or show (small-fixes, 331 sources in
 `tests/fixtures/policy-corpus.json` plus the built-ins, docs and settings read on main): no shipped, documented or
