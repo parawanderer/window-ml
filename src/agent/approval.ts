@@ -95,7 +95,7 @@ export const normalizeApproval = (result: ApprovalDecision, orig: Record<string,
 /** Did the read-only attempt fail because the DIALECT refused, or because the SCRIPT was wrong?
  *
  *  The distinction decides whether a human is interrupted. A refusal (`NotInDialect` / `Denied`) means the
- *  script asked for a real capability the dialect withholds — `input.select()`, a `while` loop, a token spend
+ *  script asked for a real capability the dialect withholds — `input.select()`, a `for…in` loop, a token spend
  *  — and approving it is a decision a person can meaningfully make, so the attempt falls through to the gate.
  *
  *  Anything else is the script throwing: a method that does not exist, a null receiver, a bad regex, a pandas
