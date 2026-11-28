@@ -381,7 +381,7 @@ test("a policy with a constant-true `while` is broken with the policy's own sent
 test("a policy whose recursion passes the depth limit is broken with the stop's own words and advice, without the class name", () => {
     const r = evalPolicy("(c) => { const f = (n) => f(n + 1); return f(0) }", {}, "allow");
     assert.equal(r.decision, undefined);
-    assert.match(r.broken, /^Stopped: the script's own functions nested past the depth limit \(\d+ calls\) .*Write the recursion as a loop\.$/);
+    assert.match(r.broken, /^Stopped: the script's own functions nested too deep for the read-only dialect \(at most \d+ calls, .*Write the recursion as a loop\.$/);
     assert.doesNotMatch(r.broken, /ResourceStop|not allowed in a policy/);
 });
 
