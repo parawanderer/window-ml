@@ -22,11 +22,20 @@ const { workerTableRead } = await import("../src/sw/worker-tools.ts");
 const { FileShelf, fileId } = await import("../src/pointers/file-pointer.ts");
 const { _setRegistryForTest } = await import("../src/sw/sw-secret-registry.ts");
 const { forPage } = await import("../src/sw/sw-scrub.ts");
+const { maskName } = await import("../src/secret-mask.ts");
 
 _setRegistryForTest([{ name: "K_TWO", value: SECRET }]);
 
 /** The two stored names every row runs against: one holding a registered value, one plain. */
 const NAMES = [`${SECRET}.csv`, "quarterly-plain.csv"];
+/** A name as a listing shows it: the registered value replaced by its marker. */
+const shown = (name) => maskName(name, [{ find: SECRET, put: "[REDACTED:K_TWO]" }]);
+/** The property: an error for an `@file:` source holds no file name at all, neither the stored one nor the shown one. */
+const noName = (message, name) => {
+    assert.ok(!message.includes(name), `the stored name is in: ${message}`);
+    assert.ok(!message.includes(shown(name)), `the shown name is in: ${message}`);
+    assert.ok(!message.includes(SECRET), message);
+};
 const id = fileId("table-file-names", 1);
 const REF = `@file:${id}`;
 /** An `@file:` answer as workerTableRead builds it: the label is the reference, the path holds the stored name. */
@@ -62,7 +71,7 @@ for (const [kind, make] of Object.entries(READER_ERRORS)) {
             const { answer } = await tableAnswerBytes(fileAnswer(name), { stored: noStored, file: async (p) => { throw make(p); } });
             assert.equal(answer.error.code, make("x").code, "the reader's code passes through, so a cell can branch on it");
             assert.equal(answer.error.message, `ml.table(${JSON.stringify(REF)}): ${SAID[kind]}`);
-            assert.ok(!answer.error.message.includes(name), answer.error.message);
+            noName(answer.error.message, name);
         });
     }
 }
@@ -72,6 +81,7 @@ test("a read that throws a plain Error is Failed, and its message is not passed 
         const { answer } = await tableAnswerBytes(fileAnswer(name), { stored: noStored, file: async (p) => { throw new Error(`could not open ${p}`); } });
         assert.equal(answer.error.code, "Failed");
         assert.equal(answer.error.message, `ml.table(${JSON.stringify(REF)}): the file could not be read (Failed).`);
+        noName(answer.error.message, name);
     }
 });
 
@@ -87,7 +97,7 @@ test("an @file: read of a file that is not a table names the reference, never th
         const { answer } = await tableAnswerBytes(fileAnswer(name), { stored: noStored, file: async () => new Uint8Array([0, 0, 0, 0]).buffer });
         assert.equal(answer.error.code, "NotATable");
         assert.ok(answer.error.message.startsWith(`ml.table(${JSON.stringify(REF)}): this file is not delimited text`), answer.error.message);
-        assert.ok(!answer.error.message.includes(name), answer.error.message);
+        noName(answer.error.message, name);
     }
 });
 
