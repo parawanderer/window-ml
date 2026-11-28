@@ -48,8 +48,8 @@ export function resumableHere(rt: RuntimeInfo | undefined, key: SessionKey, summ
 
 /**
  * Does sending to this session resume it with NO tab first (TABLESS_RUN.md, "Resuming with no page")? A session
- * {@link resumableHere} on a runtime that resumes with no tab (`capabilities.detached`): its composer stays, and its
+ * {@link resumableHere} on a runtime that resumes with no tab (`capabilities.detachedResume`): its composer stays, and its
  * first message is `session.resume` with a `detached` target, then the `session.send`.
  */
 export const resumesOnSend = (rt: RuntimeInfo | undefined, key: SessionKey, summary: SessionSummary | undefined, self?: Principal): boolean =>
-    !!rt?.capabilities?.detached && resumableHere(rt, key, summary, self);
+    !!rt?.capabilities?.detachedResume && resumableHere(rt, key, summary, self);

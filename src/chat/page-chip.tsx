@@ -32,3 +32,25 @@ export function PageChip({ page, onShow }: { page: NonNullable<SessionSummary["p
         ? <button class="chat-page chat-page-go" data-inline-target {...cursorTipOn(tip)} onClick={onShow}>{hostOf(page.url)}</button>
         : <span class="chat-page" {...cursorTipOn(tip)}>{hostOf(page.url)}</span>;
 }
+
+/**
+ * THE PAGE A SESSION'S NEXT TURN WORKS ON, beside send (TABLESS_RUN.md, "Resuming with no page"). On a run with a tab it
+ * is that tab's title, read-only: the header's {@link PageChip} is the way to it. On a run with none it reads
+ * `page: none ▾` and opens the form that attaches the run to a tab (`onPick`); without that the next message runs with
+ * no page. Between turns only: a run that is going says it waits for the turn to end, because the move is made between
+ * turns. A device that may not resume the session gets the words and no picker.
+ * @param page the session's page, if the runtime said one
+ * @param busy the run's turn is going (running, or waiting on an approval)
+ * @param onPick open the attach form; absent where this device may not resume the session
+ * @gallery {"page":{"url":"https://fares.example/search","title":"Fare search","tabId":7},"busy":false}
+ * @gallery {"busy":true,"onPick":"fn"}
+ */
+export function PagePick({ page, busy, onPick }: { page?: SessionSummary["page"]; busy: boolean; onPick?: () => void }) {
+    if (page?.tabId != null) {
+        return <span class="chat-pagepick" {...cursorTipOn(<span><b>The page the next turn works on</b><br />{page.url}</span>)}>{page.title || hostOf(page.url)}</span>;
+    }
+    if (!onPick) return <span class="chat-pagepick" {...cursorTipOn("This run has no page. Its next turn runs with none.")}>page: none</span>;
+    // Said, not only tipped: a disabled button gets no pointer events, so its tip would never show.
+    if (busy) return <span class="chat-pagepick chat-pagepick-wait" role="status">page: none · picking a tab waits for the turn to end</span>;
+    return <button class="chat-pagepick chat-pagepick-go" aria-label="Pick a tab for this session" {...cursorTipOn("The next turn runs with no page. Pick a tab for it.")} onClick={onPick}>page: none ▾</button>;
+}

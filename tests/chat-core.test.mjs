@@ -9,7 +9,7 @@ import { CompositeHost } from "../src/chat/composite-host.ts";
 import { FakeHost } from "../src/chat/fake-host.ts";
 import { hostServices } from "../src/chat/host-services.ts";
 import { holds, mayCommand } from "../src/chat/grants.ts";
-import { resumableHere } from "../src/chat/grants.js";
+import { resumableHere, resumesOnSend } from "../src/chat/grants.js";
 import { KEYS_KEY, KEYS_SENDS, KEYS_SENDS_ALONE, TARGET_KEY, keyUse, knowsKeys, lastTargets, noteKeyUse, rememberTarget, flushReadMarks, CALM_KEY, GROUP_ALL_KEY, LIST_KEY, PINNED_KEY, PINNED_MODELS_KEY, READ_KEY, calm, dropPin, installViewPrefs, listOpen, markRead, orderPins, pinned, pinnedModels, readState, setCalm, setGroupAll, setListOpen, togglePin, togglePinnedModel } from "../src/chat/view-mode.tsx";
 import { READ_MARKS_MAX, UNTIL_READ, endingSeen, hasBaseline, isUnread, throttledWriter, markSeen, readMarksFrom, readStateFrom } from "../src/chat/read-marks.ts";
 import { pinnedInOrder } from "../src/chat/pin-order.js";
@@ -648,6 +648,57 @@ test("a resume is offered only where it would DO something, and refused where th
     assert.equal(resumableHere(runtime("laptop", { grants: [{ scope: "view" }] }), key, done()), false);
     assert.equal(resumableHere(undefined, key, done()), false);
     assert.equal(resumableHere(rt, key, undefined), false);
+});
+
+test("resumesOnSend: a run whose tab closed is resumed with no tab on send only where the runtime says detachedResume", () => {
+    const key = "laptop:aaaa0001";
+    const closed = summary("laptop", "aaaa0001", { status: "capped", page: { url: "https://a.example/" } });
+    const caps = { chat: true, agent: true, tabs: true, detached: true };
+    assert.equal(resumesOnSend(runtime("laptop", { capabilities: { ...caps, detachedResume: true } }), key, closed), true);
+    // UPGRADE: a runtime from before step 4 sends `detached` alone, which meant `agent.start` only, and refuses the resume.
+    assert.equal(resumesOnSend(runtime("laptop", { capabilities: caps }), key, closed), false);
+    // Nothing to resume: its tab is open, the worker holds it with no tab, or it is going.
+    const rt = runtime("laptop", { capabilities: { ...caps, detachedResume: true } });
+    assert.equal(resumesOnSend(rt, key, { ...closed, page: { url: "https://a.example/", tabId: 7 } }), false);
+    assert.equal(resumesOnSend(rt, key, { ...closed, background: { running: 0, waiting: 0, noTab: true } }), false);
+    assert.equal(resumesOnSend(rt, key, { ...closed, status: "running" }), false);
+});
+
+test("services: the first send to a run whose tab closed resumes it with no tab, then sends; a refused resume sends nothing", async () => {
+    sessionMap.clear();
+    view.value = { name: "list" };
+    const caps = { chat: true, agent: true, tabs: true, detached: true, detachedResume: true };
+    const fake = new FakeHost({
+        runtimes: [runtime("laptop", { capabilities: caps })],
+        sessions: [{ summary: summary("laptop", "aaaa0001", { status: "capped", page: { url: "https://a.example/" } }), events: [agentStart("aaaa0001", "t")] }],
+    });
+    const store = new ChatStore(fake);
+    store.start();
+    const svc = hostServices(store, { kind: "web", prefs: { get: () => undefined, set() {} }, openImage() {}, saveFile() {}, copyText: async () => true });
+    await flush();
+    const session = { runtime: "laptop", hash: "aaaa0001" };
+
+    // REFUSED FIRST: the composer gets `ok: false`, so `sendHeld` puts the text back, and no `session.send` goes out.
+    const send = fake.send.bind(fake);
+    fake.send = async (c, o) => (c.type === "session.resume" ? (fake.commands.push(c), { ok: false, error: { code: "failed", message: "this browser could not hold that session with no tab" } }) : send(c, o));
+    const before = fake.commands.length;
+    assert.deepEqual(await svc.sendToSession("laptop:aaaa0001", "go on"), { ok: false, error: "this browser could not hold that session with no tab" });
+    assert.deepEqual(fake.commands.slice(before).map((c) => c.type), ["session.resume"]);
+
+    fake.send = send;
+    const at = fake.commands.length;
+    assert.deepEqual(await svc.sendToSession("laptop:aaaa0001", "go on"), { ok: true });
+    assert.deepEqual(fake.commands.slice(at), [
+        { type: "session.resume", session, target: { kind: "detached" } },
+        { type: "session.send", session, text: "go on" },
+    ]);
+    await flush();
+    // Held with no tab now, so the next send is a plain one.
+    assert.equal(store.index.value.get("laptop:aaaa0001")?.background?.noTab, true);
+    const next = fake.commands.length;
+    await svc.sendToSession("laptop:aaaa0001", "and again");
+    assert.deepEqual(fake.commands.slice(next).map((c) => c.type), ["session.send"]);
+    store.dispose();
 });
 
 /* ------------------------------ the page's own view preferences ------------------------------ */

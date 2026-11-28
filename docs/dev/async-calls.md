@@ -226,9 +226,11 @@ from the debug ring. `TaskMark` (`card/task-mark.tsx`, words in `taskMarkText`, 
 "2 running · 1 result waiting" at the top of the card's body, its tip saying a result is read at the run's next turn.
 The chat page and the phone draw the same row: a mark on the session's list row (`taskMarkText`, both lists) and,
 for `noTab`, a banner in the resume bar's place (`src/chat/no-tab.ts`; chat-page.md, "Resuming a saved run on another
-page"). Its two gates: "Bring it here" asks the `session.resume` grant directly, not `resumableHere`; the sentence
-that a message starts the next turn appears only when the composer is drawn under the banner. No new state, so
-`state.md` needs nothing.
+page"). On a runtime with `capabilities.detachedResume` the banner has no button: the page chip beside send
+(`PagePick`) attaches the run to a tab, between turns only, and only for a device holding the `session.resume` grant.
+On an older runtime "Bring it here" stays, asking that grant directly (`mayBringHere`), not `resumableHere`. The
+sentence that a message starts the next turn appears only when the composer is drawn under the banner. No new state,
+so `state.md` needs nothing.
 Tests: `tests/task-row.test.mjs`, `tests/session-index.test.mjs`, `tests/task-mark.test.mjs`,
 `tests/event-admission.test.mjs`.
 

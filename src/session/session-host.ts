@@ -129,6 +129,10 @@ export interface RuntimeCapabilities {
     /** `agent.start` with a `detached` target: a run that starts with no tab (docs/spec/TABLESS_RUN.md). It needs `agent`,
      *  not `tabs`. Absent means no, and a client offers no "No tab" choice. */
     detached?: boolean;
+    /** `session.resume` with a `detached` target: a run whose tab closed resumes with no tab, so a client keeps its
+     *  composer and resumes it on the first send. Its own flag because `detached` shipped meaning `agent.start` only,
+     *  and a runtime from then refuses this. Absent means no, and a client offers the resume bar instead. */
+    detachedResume?: boolean;
     /** RESERVED: `agent.start` with a headless target. False on every runtime today. */
     headless?: boolean;
     /** RESERVED: accepts `agent.start` with `lineage` (a subagent started by another agent). False today. */

@@ -573,7 +573,21 @@ export class FakeHost implements SessionHost {
             case "session.resume": {
                 if (h.summary.kind !== "agent") return fail("unsupported", "only a run resumes onto a page");
                 if (h.summary.status === "running" || h.summary.status === "waiting") return fail("conflict", "that session is still going");
-                if (c.target.kind === "detached") return fail("unsupported", "this runtime cannot resume a session with no tab yet");
+                // WITH NO TAB, as the real runtime does it (TABLESS_RUN.md, "Resuming with no page"): a divider with no
+                // url, the row keeping its last page without a tab, and the run held with none until a tab is picked.
+                if (c.target.kind === "detached") {
+                    if (!caps.detachedResume) return fail("unsupported", "this runtime cannot resume a session with no tab");
+                    if (h.summary.page?.tabId != null) return fail("conflict", "that session is on a tab; bring it to another tab instead");
+                    this.emit(key, {
+                        ...base, id: `${c.session.hash}-r${now}`, kind: "session-resumed",
+                        ...(h.summary.page?.url ? { fromUrl: h.summary.page.url } : {}),
+                        afterMs: Math.max(0, now - h.summary.lastTs),
+                        dropped: ["live references to elements on the old page", "the page's state object", "approval grants"],
+                    } as MlDebugEvent);
+                    const bg = h.summary.background;
+                    this.updateSummary(key, { background: { running: bg?.running ?? 0, waiting: bg?.waiting ?? 0, noTab: true } });
+                    return ok({ session: c.session });
+                }
                 // A blank target becomes a REAL tab, because that is what opening one does. Reporting a page with no
                 // tab id would leave the run looking as homeless as it was a moment ago, and the page would go on
                 // offering to resume something it had just resumed.
