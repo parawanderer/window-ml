@@ -182,6 +182,7 @@ function statement(s: Node, scope: Scope): Scope {
             if (e?.type === "Call") call(e, scope);   // names the method (a Set's `.add`, `.push`) when it is not one of the listed
             return refuse("a statement that only computes is " + LANGUAGE_MARK + ": a policy block holds `const` bindings, `for…of` and one `return`");
         }
+        case "Try": return refuse("`try`/`catch` is " + LANGUAGE_MARK + ": a policy cannot throw, so it has nothing to catch; fold the condition into the one `return`");
         default: return refuse(`${statementName(s)} is ${LANGUAGE_MARK}: a policy block holds \`const\` bindings, \`for (const x of xs)\` and one \`return <expression>\``);
     }
 }
@@ -189,11 +190,12 @@ function statement(s: Node, scope: Scope): Scope {
 /** How a statement kind is spoken of in a refusal. */
 function statementName(s: Node): string {
     switch (s.type) {
-        case "Try": return "`try`/`catch`: a policy cannot throw, so it needs none; `try`";
+        case "Try": return "`try`/`catch`";
         case "While": return "`while`";
         case "DoWhile": return "`do…while`";
         case "Block": return "a bare block";
         case "Return": return "`return`";
+        case "ExprStmt": return "a statement that only computes";
         default: return `a \`${String(s.type)}\` statement`;
     }
 }
