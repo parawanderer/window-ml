@@ -311,6 +311,22 @@ test("the grant line names the run's price, where it came from and the reading",
     assert.match(grantLine({ jobs: 2, sizing: { ...sizing, from: "default", measured: 0 } }), /, unmeasured: the defaults;/);
 });
 
+test("a run the alone rule started below its kind's floor says so on the grant line, with the figures", () => {
+    // 7 GB free, 6 reserved: 1 GB of room, so one worker fits and the unit floor of two does not.
+    const dir = tmpDir(), deps = { ...laptop(7 * GB), resident: () => 0 };
+    const b = submit({ cmd: ["npm test"], mode: "attached", dir, deps, tree: tree() });
+    const job = look(b.ticket, { dir, deps }).job;
+    assert.equal(job.jobs, 1, "the alone rule starts it on one worker although its floor is two");
+    assert.deepEqual([job.sizing.alone, job.sizing.floor, job.sizing.room], [true, 2, GB]);
+    assert.match(grantLine(job), /; started alone below its kind's 2-worker floor: 1\.0 GB above the reserve, 2 workers take ~2\.0 GB; with nothing running it starts anyway\)$/);
+    // An e2e run's floor is one worker: alone on one, it is not below the floor and the line says nothing extra.
+    const e2eDir = tmpDir();
+    const e = submit({ cmd: ["npx playwright test"], kind: "e2e", mode: "attached", dir: e2eDir, deps, tree: tree() });
+    const e2e = look(e.ticket, { dir: e2eDir, deps }).job;
+    assert.equal(e2e.jobs, 1);
+    assert.doesNotMatch(grantLine(e2e), /started alone/);
+});
+
 // --- admission: a few runs at once under the budget ---
 
 /** This laptop's shape: 24 GB, 15 cores (13 workers between runs), `available` free; a fixed per-worker figure. */
@@ -922,6 +938,55 @@ test("a queued ticket recorded under another session's locale is not abandoned",
     const q = look("me", { dir, deps: { memory, probe: { alive: () => true, startTime: () => said } } });
     assert.equal(q.job.state, "queued", "the same instant in the other field order is the same process");
     assert.equal(q.reaped.length, 0);
+});
+
+// --- after a run dies by a signal: one run, not a wave ---
+
+/** A reading with room for three 2-worker runs (4 GB each) above the reserve, and a price that takes 4 GB a run. */
+const waveDeps = (extra = {}) => ({ memory: () => ({ available: 24 * GB, total: 32 * GB, perWorker: 2 * GB, cap: 2, cores: 15 }), resident: () => 0, startTime: () => startTime(process.pid), maxRuns: 3, ...extra });
+/** A record of a run that ended a moment ago, in the shape the queue writes for each ending. */
+const endedRec = (state, exit) => ({ ticket: "gone", mode: "attached", kind: "unit", cmd: ["x"], cwd: "/", key: "kg", clone: "/c", by: { pid: 424242, started: "then" }, state, exit, jobs: 4, grantedAt: new Date(Date.now() - 60_000).toISOString(), endedAt: new Date().toISOString(), sizing: { base: 0, slope: GB } });
+/** Three queued attached runs, none of which is granted while `held` holds the room. */
+const threeQueued = (dir, deps, held) => {
+    writeQueue(dir, [held]);
+    return ["a", "b", "c"].map((c) => submit({ cmd: [c], mode: "attached", dir, deps, tree: tree() }).ticket);
+};
+const runningOf = (dir, deps, tickets) => tickets.filter((t) => look(t, { dir, deps }).job.state === "running").length;
+
+// On 2026-11-28 at 09:44:20Z a malformed `pkill` (a subagent's `-f 0` matched every command line with a zero in it)
+// SIGTERMed the machine's processes; the runs it killed ended with no exit code, and the queue, reading each death as
+// freed room, granted four runs and 25 workers in nine seconds. A run that dies by a signal is not room.
+test("a run that ended by a signal: the next pass starts ONE run, not a wave", () => {
+    const held = () => holder(process.pid, startTime(process.pid), { sizing: { base: 14 * GB, slope: 0 } });
+    // Killed: its runner reports no exit code, as `npm test` does when its workers are signalled.
+    const dir = tmpDir(), deps = waveDeps(), tickets = threeQueued(dir, deps, held());
+    assert.equal(runningOf(dir, deps, tickets), 0, "the holder takes the room, so the three wait");
+    finish("held", null, { dir, deps });
+    assert.equal(runningOf(dir, deps, tickets), 1, "one run starts, not three");
+    assert.match(look(tickets[1], { dir, deps }).why ?? "", /ended by a signal/, "the waiting line says why");
+    // Its own exit, room again: all three start, so the rule is keyed on the signal and not on a run having ended.
+    const dir2 = tmpDir(), deps2 = waveDeps(), two = threeQueued(dir2, deps2, held());
+    finish("held", 0, { dir: dir2, deps: deps2 });
+    assert.equal(runningOf(dir2, deps2, two), 3, "a run that ended with its own exit cooling nothing");
+});
+
+test("only a signal death cools admission: an exit code, a cancel and a cap stop do not", () => {
+    for (const [state, exit, want] of [["done", 0, 3], ["done", null, 1], ["lost", null, 1], ["cancelled", null, 3], ["timedout", null, 3], ["abandoned", null, 3]]) {
+        const dir = tmpDir(), deps = waveDeps(), tickets = threeQueued(dir, deps, endedRec(state, exit));
+        assert.equal(runningOf(dir, deps, tickets), want, `${state} with exit ${exit}`);
+    }
+});
+
+test("a run dead inside its first second with no exit code is `lost`, not `done`, and writes no footprint", () => {
+    const dir = tmpDir(), deps = waveDeps();
+    const a = submit({ cmd: ["a"], mode: "attached", dir, deps, tree: tree() }).ticket;
+    finish(a, null, { dir, deps, peak: 4 * GB });
+    assert.equal(look(a, { dir, deps }).job.state, "lost", "a signal inside the first second is not a result");
+    assert.equal(fs.existsSync(path.join(dir, "footprints.jsonl")), false);
+    // A fast FAILURE is a result: exit 1 in under a second is `done`.
+    const b = submit({ cmd: ["b"], mode: "attached", dir, deps, tree: tree() }).ticket;
+    finish(b, 1, { dir, deps });
+    assert.equal(look(b, { dir, deps }).job.state, "done");
 });
 
 // --- the queue's order ---
