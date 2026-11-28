@@ -359,7 +359,7 @@ test("a policy containing `while` or `do…while` is broken when parsed: the loo
     for (const src of ["(c) => { while (false) { } return true }", "(c) => { let i = 0; while (i < 2) { i++ } return true }", "(c) => { do { } while (false); return true }"]) {
         const r = evalPolicy(src, {}, "allow");
         assert.equal(r.decision, undefined, src);
-        assert.match(r.broken, /^not allowed in a policy: `while`, `do…while`, `for \(;;\)`, `break` and `continue` are for scripts/, src);
+        assert.match(r.broken, /^not allowed in a policy: `while`, `do…while`, the classic `for \(init; test; step\)`, `break` and `continue` are for scripts/, src);
     }
     // The same source in a policy that loops with for…of is untouched.
     assert.equal(evalPolicy("(c) => { for (const x of [1]) { } return true }", {}, "allow").decision, "allow");
@@ -371,7 +371,7 @@ test("a policy with a constant-true `while` is broken with the policy's own sent
     for (const src of ["(c) => { while (true) { } return true }", "(c) => { do { } while (true); return true }"]) {
         const r = evalPolicy(src, {}, "allow");
         assert.equal(r.decision, undefined, src);
-        assert.match(r.broken, /^not allowed in a policy: `while`, `do…while`, `for \(;;\)`, `break` and `continue` are for scripts, not policies/, src);
+        assert.match(r.broken, /^not allowed in a policy: `while`, `do…while`, the classic `for \(init; test; step\)`, `break` and `continue` are for scripts, not policies/, src);
         assert.doesNotMatch(r.broken, /ResourceStop|Add a `return`/, src);
     }
 });

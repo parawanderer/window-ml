@@ -69,7 +69,7 @@ function findNode(node: unknown, pred: (n: Node) => boolean): Node | undefined {
 }
 
 /** What a policy containing `while`, `do…while`, a classic `for`, `break` or `continue` is broken with, whatever the test: those forms are for scripts. */
-const LOOP_REFUSAL = "not allowed in a policy: `while`, `do…while`, `for (;;)`, `break` and `continue` are for scripts, not policies; loop with `for (const x of …)`";
+const LOOP_REFUSAL = "not allowed in a policy: `while`, `do…while`, the classic `for (init; test; step)`, `break` and `continue` are for scripts, not policies; loop with `for (const x of …)`";
 
 /** The text stored against a broken policy. A {@link ResourceStop} is worded for a policy, not as a script's error: a
  *  loop stop (a constant-true `while`) is the same refusal as any `while`; every other bound keeps its own text, which names the

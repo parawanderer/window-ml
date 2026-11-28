@@ -431,13 +431,13 @@ test("FAILURE: a break through a finally that then throws a dialect refusal stil
 test("a policy containing `break` is broken when parsed", () => {
     const r = evalPolicy("(c) => { for (const x of [1]) { break } return true }", {}, "allow");
     assert.equal(r.decision, undefined);
-    assert.match(r.broken, /^not allowed in a policy: `while`, `do…while`, `for \(;;\)`, `break` and `continue` are for scripts, not policies/);
+    assert.match(r.broken, /^not allowed in a policy: `while`, `do…while`, the classic `for \(init; test; step\)`, `break` and `continue` are for scripts, not policies/);
 });
 
 test("a policy containing `continue` is broken when parsed", () => {
     const r = evalPolicy("(c) => { for (const x of [1]) { continue } return true }", {}, "allow");
     assert.equal(r.decision, undefined);
-    assert.match(r.broken, /^not allowed in a policy: `while`, `do…while`, `for \(;;\)`, `break` and `continue` are for scripts, not policies/);
+    assert.match(r.broken, /^not allowed in a policy: `while`, `do…while`, the classic `for \(init; test; step\)`, `break` and `continue` are for scripts, not policies/);
 });
 
 test("a policy containing a classic `for` is broken when parsed, even a bounded one, and a refused construct beside it is no way round", () => {
@@ -445,7 +445,7 @@ test("a policy containing a classic `for` is broken when parsed, even a bounded 
         "(c) => { if (false) { for (let i = 0; i < 1; i++) { } } return true }", "(c) => { const f = () => { for (let i = 0; i < 1; i++) { } }; return true }"]) {
         const r = evalPolicy(src, {}, "allow");
         assert.equal(r.decision, undefined, src);
-        assert.match(r.broken, /^not allowed in a policy: `while`, `do…while`, `for \(;;\)`, `break` and `continue` are for scripts, not policies/, src);
+        assert.match(r.broken, /^not allowed in a policy: `while`, `do…while`, the classic `for \(init; test; step\)`, `break` and `continue` are for scripts, not policies/, src);
     }
     // for…of is still the policy's loop.
     assert.equal(evalPolicy("(c) => { for (const x of [1, 2]) { } return true }", {}, "allow").decision, "allow");
