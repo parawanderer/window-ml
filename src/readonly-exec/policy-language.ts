@@ -41,7 +41,7 @@ const GLOBAL_LINES: Readonly<Record<string, string>> = {
     parseFloat: "`parseFloat` is " + LANGUAGE_MARK + ": compare the fact as it is, with `===`, `<` and `>`",
     isNaN: "`isNaN` is " + LANGUAGE_MARK + ": compare the fact with `===`",
     isFinite: "`isFinite` is " + LANGUAGE_MARK + ": compare the fact with `<` and `>`",
-    undefined: "`undefined` is " + LANGUAGE_MARK + ": a fact the call lacks is refused when read, so there is nothing to compare; test `.length` of the list instead",
+    undefined: "`undefined` is " + LANGUAGE_MARK + ": a fact the call lacks is refused when read, so there is nothing to compare; read the field and compare its value",
 };
 
 /** What a method outside the language is refused with, where the rewrite is specific. */
@@ -52,11 +52,11 @@ const METHOD_LINES: Readonly<Record<string, string>> = {
     filter: "`.filter` is " + LANGUAGE_MARK + ": use `.some` or `.every` over the same condition",
     find: "`.find` is " + LANGUAGE_MARK + ": use `.some` with the same condition",
     forEach: "`.forEach` is " + LANGUAGE_MARK + ": use `for (const x of xs) if (…) return …;` or `.some`",
-    push: "`.push` is " + LANGUAGE_MARK + ": a policy changes nothing; bind a new `const`",
+    push: "`.push` is " + LANGUAGE_MARK + ": a policy changes nothing; use `.some` or `.every`, or `for (const x of xs)` with `if (…) return …;`",
     add: "`.add` is " + LANGUAGE_MARK + ": a `Set` is read with `.has` and `.size` only; list its members in `new Set([...])`",
-    delete: "`.delete` is " + LANGUAGE_MARK + ": a `Set` is read with `.has` and `.size` only",
-    clear: "`.clear` is " + LANGUAGE_MARK + ": a `Set` is read with `.has` and `.size` only",
-    set: "`.set` is " + LANGUAGE_MARK + ": a policy changes nothing; bind a new `const`",
+    delete: "`.delete` is " + LANGUAGE_MARK + ": a `Set` is read with `.has` and `.size` only; list the members you want in `new Set([...])`",
+    clear: "`.clear` is " + LANGUAGE_MARK + ": a `Set` is read with `.has` and `.size` only; list the members you want in `new Set([...])`",
+    set: "`.set` is " + LANGUAGE_MARK + ": a policy changes nothing; use `.some` or `.every`, or `for (const x of xs)` with `if (…) return …;`",
     match: "`.match` is " + LANGUAGE_MARK + ": ask a regex literal, `/…/.test(x)`",
     replace: "`.replace` is " + LANGUAGE_MARK + ": a policy builds no new text; test the original with `.includes` or a regex literal's `.test`",
     split: "`.split` is " + LANGUAGE_MARK + ": a policy builds no new list; test the text with `.includes`, `.startsWith` or a regex literal's `.test`",
@@ -67,22 +67,22 @@ const METHOD_LINES: Readonly<Record<string, string>> = {
     localeCompare: "`.localeCompare` is " + LANGUAGE_MARK + ": it depends on the locale; compare with `===`, `<` and `>`",
     toLocaleString: "`.toLocaleString` is " + LANGUAGE_MARK + ": it depends on the locale; compare the fact as it is",
     exec: "`.exec` is " + LANGUAGE_MARK + ": ask a regex literal, `/…/.test(x)`",
-    append: "`.append` is " + LANGUAGE_MARK + ": a policy changes nothing",
+    append: "`.append` is " + LANGUAGE_MARK + ": a policy changes nothing and builds nothing to append to; compare the fact with `===`, `.includes`, `.startsWith` or `.endsWith`",
     get: "`.get` is " + LANGUAGE_MARK + ": read the field itself, `c.field`",
     toString: "`.toString` is " + LANGUAGE_MARK + ": compare the fact as it is, with `===`",
-    trim: "`.trim` is " + LANGUAGE_MARK + ": the facts are already trimmed; compare them as they are",
+    trim: "`.trim` is " + LANGUAGE_MARK + ": compare the fact as it is, or use a regex literal's `.test`",
     indexOf: "`.indexOf` is " + LANGUAGE_MARK + ": use `.includes`, or `.startsWith` for a prefix",
     concat: "`.concat` is " + LANGUAGE_MARK + ": a policy builds no new list; test each list with its own `.includes`",
 };
 
 /** What a keyword the parser cannot build a node for is refused with, keyed by the keyword. */
 const TOKEN_LINES: Readonly<Record<string, string>> = {
-    throw: "`throw` is " + LANGUAGE_MARK + ": a policy cannot fail; fold the condition into the one `return` (a policy that does not hold is no opinion)",
+    throw: "`throw` is " + LANGUAGE_MARK + ": nothing is caught: a policy that fails is broken and the call asks; fold the condition into the one `return`",
     async: "`async` is " + LANGUAGE_MARK + ": a policy answers at once from the facts; write `(c) => <expression>`",
     class: "`class` is " + LANGUAGE_MARK + ": a policy is the one function `(c) => <expression>`",
     switch: "`switch` is " + LANGUAGE_MARK + ": use `a ? b : c`, or `||` over `===` tests",
     case: "`case` is " + LANGUAGE_MARK + ": use `a ? b : c`, or `||` over `===` tests",
-    delete: "`delete` is " + LANGUAGE_MARK + ": a policy changes nothing",
+    delete: "`delete` is " + LANGUAGE_MARK + ": a policy changes nothing; leave the field out of the comparison",
     void: "`void` is " + LANGUAGE_MARK + ": write the expression itself",
     yield: "`yield` is " + LANGUAGE_MARK + ": a policy is a plain function that answers once",
     import: "`import` is " + LANGUAGE_MARK + ": a policy reads only the call's facts, `c`",
@@ -182,7 +182,7 @@ function statement(s: Node, scope: Scope): Scope {
             if (e?.type === "Call") call(e, scope);   // names the method (a Set's `.add`, `.push`) when it is not one of the listed
             return refuse("a statement that only computes is " + LANGUAGE_MARK + ": a policy block holds `const` bindings, `for…of` and one `return`");
         }
-        case "Try": return refuse("`try`/`catch` is " + LANGUAGE_MARK + ": a policy cannot throw, so it has nothing to catch; fold the condition into the one `return`");
+        case "Try": return refuse("`try`/`catch` is " + LANGUAGE_MARK + ": nothing is caught: a policy that fails is broken and the call asks; fold the condition into the one `return`");
         default: return refuse(`${statementName(s)} is ${LANGUAGE_MARK}: a policy block holds \`const\` bindings, \`for (const x of xs)\` and one \`return <expression>\``);
     }
 }
@@ -210,7 +210,7 @@ function bind(init: Node, scope: Scope): Kind {
 /** `new Set([...])`: the one constructor, over an array literal of strings. */
 function newSet(n: Node, scope: Scope): void {
     if (n.ctor === "URL")
-        refuse("`new URL` is " + LANGUAGE_MARK + " yet: take the host from `c.host` or `c.url`, and test it with `.startsWith`, `.includes` or a regex literal's `.test`");
+        refuse("`new URL` is not built yet in the policy language: take the host from `c.host` or `c.url`, and test it with `.startsWith`, `.includes` or a regex literal's `.test`");
     if (n.ctor === "RegExp") refuse("`new RegExp` is " + LANGUAGE_MARK + ": write a regex literal, `/…/.test(x)`");
     if (n.ctor === "Map") refuse(GLOBAL_LINES.Map);
     if (n.ctor !== "Set") refuse(`\`new ${n.ctor}\` is ${LANGUAGE_MARK}: the only constructor is \`new Set([...])\``);
@@ -283,8 +283,8 @@ function expr(n: Node, scope: Scope, _answer = false): void {
     switch (n.type) {
         case "Lit":
             if (isLiteralValue(n.value)) return;
-            if (n.value === null) return refuse("`null` is " + LANGUAGE_MARK + ": compare a fact that may be unknown with `=== true` or `=== false` (an allow over an unknown fact never fires, a deny or ask does)");
-            return refuse("`undefined` is " + LANGUAGE_MARK + ": a fact the call lacks is refused when read, so there is nothing to compare; test `.length` of the list instead");
+            if (n.value === null) return refuse("`null` is " + LANGUAGE_MARK + ": a fact that is `null` is unknown and is handled before the policy answers; compare with `=== true` or `=== false`");
+            return refuse("`undefined` is " + LANGUAGE_MARK + ": a fact the call lacks is refused when read, so there is nothing to compare; read the field and compare its value");
         case "Ident": {
             const kind = scope.get(n.name);
             if (kind === undefined) return refuse(GLOBAL_LINES[n.name] ?? `\`${n.name}\` is ${LANGUAGE_MARK}: a policy names only its parameter, its own \`const\`s and its loop or arrow parameters; read the fact as \`c.field\``);

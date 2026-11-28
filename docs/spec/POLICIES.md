@@ -73,14 +73,14 @@ frozen record needs: it admitted recursion, helper functions and `try`/`catch`, 
 overflow. **Built** (`src/readonly-exec/policy-language.ts`, a whitelist walk over the dialect parser's tree, run by
 `parse` in `policy-realm.ts`; docs/dev/readonly-exec.md, "The policy language"). One part waits for an evaluator change:
 `new URL(<string>)` is refused for now (the evaluator has no `URL` to build, and adding one reaches the survey realm too), with a
-line that says so.
+line that says "not built yet".
 
 **Admitted.** `(c) => <expression>`, or a block of leading `const` bindings and `for…of` statements ending in one
 `return <expression>`. An expression is built from literals (string, number, boolean, an array of strings, a regex
 literal), `===`, `!==`, `&&`, `||`, `!`, same-type `<` and `>`, the ternary, strict reads on `c`, indexing and
 `.length`, `.some` and `.every` with an inline arrow, `.includes`, `.startsWith`, `.endsWith`, `.slice`, `.join`, a
 regex literal's `.test`, `c.effects.has` and `.uses`, `new Set(<array literal>)` read with `.has` and `.size` only,
-and `new URL(<string>)` read through its string properties only. A `for (const x of xs)` body holds only `if
+and `new URL(<string>)` read through its string properties only (`new URL`: admitted, NOT BUILT; refused at save until its PR). A `for (const x of xs)` body holds only `if
 (<expression>) return <expression>;` and nested `for…of`: it is `.every` or `.some` spelled as a loop.
 
 **Refused.** `let` and every assignment; helper functions and recursion; an arrow anywhere but `.some` and `.every`;

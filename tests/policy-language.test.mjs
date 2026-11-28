@@ -223,7 +223,7 @@ const REFUSED = [
     ["a Set's .clear", '(c) => { const s = new Set(["a"]); s.clear(); return true; }', "`.clear`"],
     ["a Set built from a non-literal", '(c) => new Set(c.argv).has("git")', "one array literal of strings"],
     ["a Set used as a value", '(c) => { const s = new Set(["a"]); return s === s; }', "`.has(x)` and `.size` only"],
-    ["new URL, until the evaluator can build one", '(c) => new URL(c.url).host === "a.example"', "`new URL`"],
+    ["new URL, until the evaluator can build one", '(c) => new URL(c.url).host === "a.example"', "`new URL` is not built yet in the policy language: take the host from `c.host` or `c.url`"],
     ["a URL's searchParams", '(c) => c.url.searchParams === 1', "`searchParams`"],
     [".test on a non-literal", '(c) => { const r = "a"; return r.test(c.host); }', "regex literal"],
     ["a regex literal that is not called", "(c) => c.host === /a/", "regex literal"],
@@ -239,8 +239,12 @@ const REFUSED = [
     ["a spread", "(c) => [...c.argv].length === 3", "list the members"],
     ["typeof", '(c) => typeof c.host === "string"', "`===`"],
     ["optional chaining", "(c) => c.argv?.length === 3", "read them with `.`"],
-    ["null", "(c) => c.host !== null", "`=== true` or `=== false`"],
-    ["undefined", "(c) => c.host !== undefined", "`.length`"],
+    ["null", "(c) => c.host !== null", "is unknown and is handled before the policy answers; compare with `=== true` or `=== false`"],
+    ["undefined", "(c) => c.host !== undefined", "read the field and compare its value"],
+    ["an array's .push", "(c) => c.argv.push(1) > 0", "`for (const x of xs)` with `if (…) return …;`"],
+    [".trim", "(c) => c.host.trim() === \"a\"", "compare the fact as it is, or use a regex literal's `.test`"],
+    ["a throw's rewrite", '(c) => { throw 1; }', "nothing is caught: a policy that fails is broken and the call asks"],
+    ["try's rewrite", "(c) => { try { return true; } catch (e) { return false; } }", "nothing is caught: a policy that fails is broken and the call asks"],
     ["a global", "(c) => Math.max(1, 2) === 2", "`Math`"],
     ["an unknown name", "(c) => zzz === 1", "its parameter"],
     ["a call that is not a method", "(c) => fetch(c.url)", "a helper function or a global"],
@@ -269,7 +273,7 @@ for (const [name, src, fragment] of REFUSED) {
 test("every refusal line the walk can give is one line, and a language refusal says so", () => {
     for (const [, src] of REFUSED) {
         const line = checkPolicySource(src);
-        assert.ok(/not in the policy language|not allowed in a policy|coerces/.test(line) || /^\w/.test(line), line);
+        assert.ok(/not in the policy language|in the policy language|not allowed in a policy|coerces/.test(line) || /^\w/.test(line), line);
     }
     assert.match(checkPolicySource("(c) => { let n = 1; return true; }"), new RegExp(LANGUAGE_MARK));
 });
@@ -337,4 +341,17 @@ test("every shared dialect vector written for the policy realm is stopped on the
         assert.ok(r.broken, `${v.name}: must be broken, got ${JSON.stringify(r)}`);
     }
     assert.ok(n >= 8, `policy vectors walked: ${n}`);
+});
+
+// --- the test-only seam stays test-only ---
+
+test("no file under src/ imports evalPolicyBeyondLanguage: it is a test seam, never a caller's way around the walk", () => {
+    const hits = [];
+    const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const f = `${d}/${e.name}`;
+        if (e.isDirectory()) walk(f);
+        else if (/\.(ts|tsx|mjs|js)$/.test(e.name) && fs.readFileSync(f, "utf8").includes("evalPolicyBeyondLanguage") && !f.endsWith("readonly-exec/policy-realm.ts")) hits.push(f);
+    } };
+    walk(new URL("../src", import.meta.url).pathname);
+    assert.deepEqual(hits, [], "only policy-realm.ts, which defines it, may name it");
 });
