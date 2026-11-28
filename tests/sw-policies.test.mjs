@@ -564,13 +564,15 @@ test("brokenPhrase says each reason evalPolicy gives in a few plain words", () =
     const f = { kind: "sh", argv: ["cat"], effects: "unknown" };
     const say = (src) => P.brokenPhrase(evalPolicy(src, f, "deny").broken);
     assert.equal(say("(c)=>c.argvv[0]==='cat'"), "it reads a field the call does not have ('argvv')");
-    assert.equal(say("(c)=>{const f=(n)=>n===0?0:f(n-1)+f(n-1); f(30); return true}"), "it ran out of steps");
-    assert.equal(say("(c)=>{const f=(n)=>n===0?0:1+f(n-1); return f(2000)>1}"), "it is nested too deep");
+    const list = JSON.stringify(Array(40).fill("x"));
+    assert.equal(say(`(c)=>${list}.every((a)=>${list}.every((b)=>${list}.every((d)=>a===b||d==="y")))`), "it ran out of steps");
+    assert.equal(say(`(c)=>${"(".repeat(4000)}true${")".repeat(4000)}`), "it is nested too deep");
     assert.equal(say("(c)=>c.argv.length"), "it returned something that is not true or false");
-    assert.equal(say("(c)=>null"), "it returned something that is not true or false");
+    assert.equal(say('(c)=>"x"'), "it returned something that is not true or false");
     assert.equal(say("(c)=>1+"), "its source does not parse");
-    assert.equal(say("(c)=>Date.now()>1"), "not allowed in a policy: 'Date' is not available");
-    assert.equal(say("(c)=>c.argv.foo()"), "it fails when it runs");
+    assert.equal(say("(c)=>Date.now()>1"), "it is outside the policy language");
+    assert.equal(say("(c)=>{let n=1;return n===1}"), "it is outside the policy language");
+    assert.equal(say("(c)=>c.argv[9].length>0"), "it fails when it runs");
 });
 
 test("the card line and the model's sentence for a broken policy, with a hostile label spoken safely", () => {

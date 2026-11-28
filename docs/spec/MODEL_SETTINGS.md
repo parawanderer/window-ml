@@ -480,7 +480,7 @@ evaluation's own budget does not bound the measure, and the measure has a budget
 - a rule, of any effect, that breaks on any (key, from, to) the measure tries (a throw, a coercion, a missing field): a
   break is no opinion at judge time and says nothing, so a half-dead rule would never be seen. The text names the count,
   up to three keys, the first break, and the repair: "Error: the rule breaks on 32 settings (shellEnabled, shellRoots,
-  shellPath, …: TypeError: startsWith is not a function on this value); guard it by c.key or by typeof before reading
+  shellPath, …: TypeError: startsWith is not a function on this value); guard it by c.key before reading
   c.from or c.to." A break is counted from the measure's evaluations alone, never by reading the source, so a rule that
   short-circuits first (`c.key === "theme" && c.to.startsWith("d")`) passes;
 - a `c.key` constant that names no setting (`===`, `!==`, or a constant list's `includes`): "c.key is compared with

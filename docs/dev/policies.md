@@ -222,9 +222,16 @@ reached the tab's ledger for a worker-hosted run. The remember button never help
 
 ## Traps
 
-- A policy has no `while` or `do…while`: the loop forms are for exec scripts only (docs/dev/readonly-exec.md), and a
-  policy containing one is broken when it is parsed (`not allowed in a policy`). They will stay out of policies when
-  `break`, `continue` and the classic `for` join the exec dialect. A policy loops with `for (const x of …)`.
+- A policy is written in the policy language (ruling 109; docs/dev/readonly-exec.md, "The policy language"), not the whole
+  dialect: no `let`, assignment, helper function, `try`, `while` or classic `for`, no `Map`, `JSON`, `Math` or any other global,
+  no `sort`, `reduce` or locale method, and `new URL` not yet. A source outside it is REFUSED when saved (the `POLICIES` message
+  and `propose_policy` both call `checkPolicySource`, and the line names the rewrite) and loads as BROKEN when it was stored
+  before: a broken `deny` or `ask` makes the call ask (the card says the policy is outside the policy language; the row on the
+  policy page carries the line), a broken `allow` is no opinion. A policy loops with `for (const x of …)`, whose body is
+  `if (<expression>) return <expression>;`. Adding a form to the language is a change to `policy-language.ts` AND a row in
+  both test tables (`REFUSED` or `ADMITTED`) of `tests/policy-language.test.mjs`.
+- One step meter per call: every policy `judgeCall` runs draws on the same `POLICY_STEPS`, and when they exhaust it the call
+  asks. A test that wants one policy over budget alone passes its own `stepBudget` to `evalPolicy`.
 - A page-built run's "remember" does not skip its later cards. Its fetch runs in the page, and skipping the card would
   mean lending a run policy to the tab. It is still stored; a `deny` still applies to it.
 - Never lend a run policy to the tab (`consentFetch`, `fetchConsent`, `credFetchGrants`). The tab's grants belong to

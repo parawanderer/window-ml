@@ -364,7 +364,7 @@ test("a policy containing `while` or `do…while` is broken when parsed: the loo
         assert.match(r.broken, /^not allowed in a policy: `while` and `do…while` are for scripts/, src);
     }
     // The same source in a policy that loops with for…of is untouched.
-    assert.equal(evalPolicy("(c) => { for (const x of [1]) { } return true }", {}, "allow").decision, "allow");
+    assert.equal(evalPolicy('(c) => { for (const x of ["a"]) if (x === "b") return false; return true }', {}, "allow").decision, "allow");
 });
 
 // --- a stop inside a policy is worded for a policy -----------------------------------------------------------------------
@@ -378,11 +378,11 @@ test("a policy with a constant-true `while` is broken with the policy's own sent
     }
 });
 
-test("a policy whose recursion passes the depth limit is broken with the stop's own words and advice, without the class name", () => {
+test("a policy that recurses is refused when parsed, with the language's line, not run into the depth limit (ruling 109)", () => {
     const r = evalPolicy("(c) => { const f = (n) => f(n + 1); return f(0) }", {}, "allow");
     assert.equal(r.decision, undefined);
-    assert.match(r.broken, /^Stopped: the script's own functions nested too deep for the read-only dialect \(at most \d+ calls, .*Write the recursion as a loop\.$/);
-    assert.doesNotMatch(r.broken, /ResourceStop|not allowed in a policy/);
+    assert.match(r.broken, /^an arrow function is not in the policy language except as the argument of `\.some` or `\.every`/);
+    assert.doesNotMatch(r.broken, /ResourceStop|Stopped:/);
 });
 
 test("the budget text names ml.sh only when the survey's `shell` flag is set, and says nothing of it otherwise", async () => {

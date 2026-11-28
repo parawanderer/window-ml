@@ -9,7 +9,7 @@
 // The first consumer is `fetch_url` on a worker-hosted run: "Approve + remember these URLs" on an `exec` card adds one
 // run policy per URL the person saw, `(c) => c.kind === "fetch" && c.url === "<literal>"` (`rememberFetchUrls`).
 
-import { evalPolicy, PolicyEffect } from "../readonly-exec";
+import { evalPolicy, PolicyEffect, POLICY_STEPS } from "../readonly-exec";
 import { fromFetch, free, boundFor, EffectsData } from "../effects";
 import { defineState } from "../state-registry";
 import type { AskWhy, PersistGrant } from "../contract";
@@ -60,6 +60,9 @@ export interface PolicyJudgement {
     /** Set when the `ask` is because a `deny` or an `ask` policy would not run (ruling 108): that policy and why. `by` is
      *  the same policy, so a consumer that names an ask policy by `by.label` names this one; the card says it is broken. */
     brokenAsk?: { policy: StoredPolicy; reason: string };
+    /** Set when the call asks because the policies judged on it together spent the call's one step budget
+     *  ({@link POLICY_STEPS}): never an allow, and never decided by a policy that did not get to run. */
+    exhausted?: true;
 }
 
 /** Why an allowing policy is gone: the archive took it, the person removed it, or they edited it (`narrowed`: it no longer
@@ -449,8 +452,22 @@ export function judgeCall(runId: string | undefined, consumer: PolicyConsumer, f
     const all = [...globals, ...(runId ? byRun.get(runId) ?? [] : [])].filter((p): p is StoredPolicy & { effect: PolicyEffect } => p.consumer === consumer && p.consumer !== "files");
     const broken: PolicyJudgement["broken"] = [];
     let allow: StoredPolicy | undefined, ask: StoredPolicy | undefined, brokenAsk: PolicyJudgement["brokenAsk"];
+    // ONE step meter per call (POLICIES.md, "The check at save"): every policy judged here draws on the same POLICY_STEPS,
+    // so a pile of policies costs what they spend together and not what each would alone. When it runs out the call ASKS:
+    // a policy that did not get to run cannot be trusted to stay silent, whatever its effect.
+    const budget = { left: POLICY_STEPS }, meter = { steps: 0 };
     for (const p of all) {
-        const r = evalPolicy(p.source, facts, p.effect);
+        if (budget.left <= 0) return spentBudget(p, broken, SPENT_BEFORE);
+        meter.steps = 0;
+        const whole = budget.left === POLICY_STEPS;
+        const r = evalPolicy(p.source, facts, p.effect, { stepBudget: budget.left, meter });
+        budget.left -= meter.steps;
+        // A policy that spent the WHOLE budget on its own is broken as it always was (a deny or an ask asks, an allow is no
+        // opinion). One that ran out of what the policies before it left is the SHARED meter's doing: the call asks.
+        if (r.exhausted && !whole) {
+            brokenWhy.set(p.id, r.broken!); broken.push({ policy: { ...p }, reason: r.broken! });
+            return spentBudget(p, broken, r.broken!);
+        }
         if (r.broken) {
             brokenWhy.set(p.id, r.broken); broken.push({ policy: { ...p }, reason: r.broken });
             // Keep going: a deny that evaluates cleanly further on still wins.
@@ -479,6 +496,14 @@ export function judgeCall(runId: string | undefined, consumer: PolicyConsumer, f
     if (free(facts.effects, boundFor(placement))) return { decision: "allow", by: "builtin", broken };
     const gone = lapsedCover(runId, consumer, facts);
     return { decision: undefined, broken, ...(gone ? { lapsed: gone } : {}) };
+}
+
+/** What a policy that never ran is told: the policies before it spent the call's whole budget (one that burned it alone included). */
+const SPENT_BEFORE = `the script used its whole step budget (${POLICY_STEPS.toLocaleString("en-US")} steps), shared by every policy judged on this call, before this policy ran`;
+
+/** The judgement of a call whose policies spent the step budget: an ask, with the policy the budget ran out on as the reason. */
+function spentBudget(p: StoredPolicy, broken: PolicyJudgement["broken"], reason: string): PolicyJudgement {
+    return { decision: "ask", by: { ...p }, broken, brokenAsk: { policy: { ...p }, reason }, exhausted: true };
 }
 
 /** Whether a call's facts say the host will inject a credential into it (`ShFacts.credential.held`). */
@@ -568,6 +593,10 @@ export function brokenPhrase(reason: string): string {
     if (/too much work|over \d+ steps|used its whole step budget|needs more than .* steps left/.test(reason)) return "it ran out of steps";
     if (/nests too deeply|nested too deep|nested more than \d+ deep|Maximum call stack/.test(reason)) return "it is nested too deep";
     if (/^unexpected token|^not allowed in a policy: unexpected token/.test(reason)) return "its source does not parse";
+    // A form outside the policy language (policy-language.ts). A FIXED phrase, like the others: the line that names the
+    // form and the rewrite is on the policy's row on the policy page, never on the card, where source-derived text would
+    // be a place to put words in the worker's mouth.
+    if (/not in the policy language/.test(reason)) return "it is outside the policy language";
     const na = /^not allowed in a policy: (.*)$/s.exec(reason);
     if (na) return `not allowed in a policy: ${speakable(na[1]).slice(0, 80)}`;
     return "it fails when it runs";
@@ -628,6 +657,12 @@ function hostOf(origin: string): string {
  * @param j the judgement
  */
 export function askWhyOf(j: PolicyJudgement): AskWhy | undefined {
+    if (j.decision === "ask" && j.exhausted && j.brokenAsk) {
+        const label = speakable(j.brokenAsk.policy.label);
+        return { line: `Asking because the policies for this kind of call used up their step budget together, at "${label}". Make them smaller to fix it.`,
+            detail: `Asked the person because the policies judged on this call spent the one step budget they share, at the policy "${label}", and could not all be checked. Nothing is wrong with the call.`,
+            cause: BROKEN_POLICY_CAUSE, policy: label, policyId: j.brokenAsk.policy.id };
+    }
     if (j.decision === "ask" && j.brokenAsk) return brokenPolicyWhy(j.brokenAsk.policy, j.brokenAsk.reason);
     if (j.decision === "ask" && j.by && j.by !== "builtin")
         return { line: `Asking because the policy "${speakable(j.by.label)}" asks about calls like this.`,

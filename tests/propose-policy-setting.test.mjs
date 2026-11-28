@@ -30,7 +30,7 @@ const note = (when, over, deps = DEPS, called = []) => { const p = prop(when, ov
 const writable = Object.keys(SETTING_CLASSES).filter((k) => ["ordinary", "guarded"].includes(SETTING_CLASSES[k].class) && modelWritable(k));
 
 /** A rule that spends about `n` loop iterations on every evaluation, then answers `c.key === "theme"`. */
-const spender = (n) => `(c) => { let s = 0; for (const x of ${JSON.stringify("x".repeat(n))}) { s = s + 1; } return c.key === "theme"; }`;
+const spender = (n) => `(c) => { for (const x of ${JSON.stringify("x".repeat(n))}) if (x === "y") return false; return c.key === "theme"; }`;
 /** The steps a measure of `when` spends of the shared budget. */
 const stepsOf = (when, effect = "allow") => { const budget = { left: 1e12 }; PP.measureSettingBreadth(prop(when, { effect }), DEPS, [], budget); return 1e12 - budget.left; };
 /** The budget the budget rows measure against: the mechanism is the product's, at a cost a test can pay many times. */
@@ -142,7 +142,7 @@ test("two measures of the same rule draw different `from` samples", () => {
 test("a value the rule NAMES is always tried: `c.from === 37` covers Detached task limit, in every measure (the literal harvest)", () => {
     const cur = DEFAULT_CONFIG.detachedTaskMaxMin;
     const v = cur === 37 ? 38 : 37;
-    for (const w of [`c.from === ${v}`, `${v} === c.from`, `c.from === ${v - 7} + 7`, `c.to > ${v} && c.to < ${v + 2}`]) {
+    for (const w of [`c.from === ${v}`, `${v} === c.from`, `c.to > ${v} && c.to < ${v + 2}`]) {
         const when = `(c) => c.key === "theme" || (c.key === "detachedTaskMaxMin" && ${w})`;
         for (let i = 0; i < 5; i++) {
             const p = prop(when), b = PP.measureSettingBreadth(p, DEPS);
@@ -231,23 +231,22 @@ test("the budget is shared across the rows of one call: two rows each over half 
 
 // --- the realm ---
 
-test("the policy realm gives a setting rule no Date, no ml, no clock, and Math.random stays refused", () => {
+test("the policy language names no global: every name the realm once held is refused when parsed, so a setting rule has no Date, ml, clock or Math.random", () => {
     const facts = { kind: "setting", key: "theme", from: "auto", to: "dark", class: "ordinary", widens: false, effects: "unknown" };
-    for (const name of ["Date", "ml", "document", "console", "Promise", "window", "globalThis", "chrome", "setTimeout"]) {
-        const r = evalPolicy(`(c) => typeof ${name} !== "undefined"`, facts);
-        assert.notEqual(r.decision, "allow", `${name} is readable in a policy`);
-    }
-    for (const name of ["Array", "Object", "JSON", "Math", "String", "Number", "Boolean", "parseInt", "parseFloat", "isNaN", "isFinite"]) {
-        assert.equal(evalPolicy(`(c) => typeof ${name} !== "undefined"`, facts).decision, "allow", `${name} left the realm`);
+    for (const name of ["Date", "ml", "document", "console", "Promise", "window", "globalThis", "chrome", "setTimeout",
+        "Array", "Object", "JSON", "Math", "String", "Number", "Boolean", "parseInt", "parseFloat", "isNaN", "isFinite", "undefined", "NaN", "Infinity"]) {
+        const r = evalPolicy(`(c) => ${name} !== c.key`, facts);
+        assert.equal(r.decision, undefined, `${name} is readable in a policy`);
+        assert.match(r.broken, /not in the policy language/, name);
     }
     const dateNow = evalPolicy("(c) => Date.now() > 0", facts);
     assert.equal(dateNow.decision, undefined);
-    assert.ok(dateNow.broken, "reading Date did not break the rule");
+    assert.match(dateNow.broken, /`Date`/);
     const rnd = evalPolicy("(c) => Math.random() < 2", facts);
     assert.equal(rnd.decision, undefined);
-    assert.match(rnd.broken ?? "", /random/);
+    assert.match(rnd.broken ?? "", /`Math`/);
     // and a proposal that reads one is refused before any measure
-    assert.match(PP.checkProposal({ consumer: "setting", effect: "allow", when: "(c) => Math.random() < 2", label: "x" }).error, /random/);
+    assert.match(PP.checkProposal({ consumer: "setting", effect: "allow", when: "(c) => Math.random() < 2", label: "x" }).error, /`Math`/);
 });
 
 // --- the card's text ---
@@ -377,18 +376,16 @@ test("a rule that breaks on any value it is tried on is refused for every effect
     for (const effect of ["allow", "deny", "ask"]) {
         const p = prop('(c) => c.to.startsWith("d")', { effect });
         const r = PP.settingRefusal(p, PP.measureSettingBreadth(p, DEPS));
-        assert.match(r, /^Error: the rule breaks on \d+ settings \([a-zA-Z]+, [a-zA-Z]+, [a-zA-Z]+, …: [^)]*startsWith[^)]*\); guard it by c\.key or by typeof/, effect);
+        assert.match(r, /^Error: the rule breaks on \d+ settings \([a-zA-Z]+, [a-zA-Z]+, [a-zA-Z]+, …: [^)]*startsWith[^)]*\); guard it by c\.key before reading/, effect);
     }
     const guarded = prop('(c) => c.key === "theme" && c.to.startsWith("d")');
     assert.equal(PP.settingRefusal(guarded, PP.measureSettingBreadth(guarded, DEPS)), null);
-    const typed = prop('(c) => typeof c.to === "string" && c.to.startsWith("d")');
-    assert.equal(PP.settingRefusal(typed, PP.measureSettingBreadth(typed, DEPS)), null);
 });
 
 test("a named string is tried with a value carrying it: c.from.startsWith on a guarded string key and on a listed one", () => {
     const p = prop('(c) => c.key === "theme" || (c.key === "electricityOffPeakHours" && c.from.startsWith("1-"))');
     for (let i = 0; i < 5; i++) assert.ok(key(PP.measureSettingBreadth(p, DEPS), "electricityOffPeakHours").matched > 0);
-    const g = prop('(c) => c.key === "theme" || (c.key === "agentStartPage" && typeof c.to === "string" && c.to.endsWith(".corp"))', { effect: "deny" });
+    const g = prop('(c) => c.key === "theme" || (c.key === "agentStartPage" && c.to.endsWith(".corp"))', { effect: "deny" });
     for (let i = 0; i < 5; i++) assert.ok(key(PP.measureSettingBreadth(g, DEPS), "agentStartPage").matched > 0);
 });
 

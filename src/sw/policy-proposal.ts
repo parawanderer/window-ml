@@ -6,7 +6,7 @@
 // the card says it is a sample (POLICIES.md, "Showing what was approved").
 
 import type { NeutralMessage } from "../contract/contract-chat";
-import { evalPolicy, type PolicyEffect } from "../readonly-exec";
+import { evalPolicy, checkPolicySource, type PolicyEffect } from "../readonly-exec";
 import { POLICY_STEPS } from "../readonly-exec/policy-realm";
 import { policyLiterals, type PolicyLiterals } from "../readonly-exec/policy-literals";
 import { actFacts, fetchFacts, navigateFacts, type ActRecord } from "./sw-policies";
@@ -123,6 +123,9 @@ export function checkProposal(args: Record<string, unknown>): { proposal: Policy
     // The card quotes the label inside the worker's own sentences: a quote or a line break in it could pass the model's
     // words off as the worker's measure.
     if (/["\p{Cc}\p{Zl}\p{Zp}]/u.test(label)) return { error: `Error: "label" may not hold a double quote, a line break or a control character.` };
+    // The policy language (POLICIES.md, ruling 109): the same check the person's save makes. The line names the rewrite.
+    const outside = checkPolicySource(when);
+    if (outside) return { error: `Error: the policy does not run: ${outside}. It is not proposed.` };
     // Evaluated once over a probe: a policy that cannot be read, or reads a field a fetch call does not have, is
     // refused here rather than shown to the person as a rule that would never answer anything.
     const probe = consumer === "act" ? actFacts(FIXED_PROBE_URLS[0], "click", { tag: "button", href: null, name: "" })
@@ -513,7 +516,7 @@ export function settingRefusal(p: PolicyProposal, b: SettingBreadth): string | n
     if (b.exhausted) return `Error: this rule takes too long to measure over every setting; a setting policy is a short predicate. It is not proposed.`;
     // A break is silent at judge time (no opinion), so a rule that breaks on any value it was tried on is refused here.
     const broke = b.keys.filter((k) => k.broken > 0);
-    if (broke.length) return `Error: the rule breaks on ${broke.length} setting${broke.length === 1 ? "" : "s"} (${broke.slice(0, 3).map((k) => k.key).join(", ")}${broke.length > 3 ? ", …" : ""}: ${broke[0].brokeWith}); guard it by c.key or by typeof before reading c.from or c.to. It is not proposed.`;
+    if (broke.length) return `Error: the rule breaks on ${broke.length} setting${broke.length === 1 ? "" : "s"} (${broke.slice(0, 3).map((k) => k.key).join(", ")}${broke.length > 3 ? ", …" : ""}: ${broke[0].brokeWith}); guard it by c.key before reading c.from or c.to. It is not proposed.`;
     if (p.effect !== "allow") return null;
     const ordinary = b.keys.filter((k) => k.class === "ordinary");
     if (ordinary.some((k) => k.matched > 0)) return null;

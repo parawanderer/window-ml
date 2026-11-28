@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 
 const { liftPolicy } = await import("../src/readonly-exec/policy-lift.ts");
-const { evalPolicy } = await import("../src/readonly-exec.ts");
+const { evalPolicy, checkPolicySource } = await import("../src/readonly-exec.ts");
 const { CONSUMER_FIELDS } = await import("../src/readonly-exec/policy-lift.ts");
 const { evalTree, treeVerdict, cells, asView } = await import("./fixtures/policy-tree-cells.mjs");
 const { NEEDS } = await import("./e2e/panel/policy-proposals.score.ts");
@@ -82,10 +82,12 @@ test("the model-written entries' figure is reproduced from the file: 45 of 74 di
 
 test("every lifted corpus policy agrees with its source, in the real policy realm, on every cell", () => {
     const seen = new Set();
-    const tooBig = [];
+    const tooBig = [], outsideLanguage = [];
     for (const e of measured) {
         if (seen.has(e.src) || !lifts(e.tree.fit)) continue;
         seen.add(e.src);
+        // A source outside the policy language (ruling 109) is broken on every cell, so there is nothing to agree with.
+        if (checkPolicySource(e.src)) { outsideLanguage.push(e.src); continue; }
         const { tree } = liftPolicy(e.src, e.consumer);
         let r;
         try { r = agreement(e.src, e.consumer, tree); }
@@ -113,14 +115,20 @@ test("every lifted corpus policy agrees with its source, in the real policy real
     // Pinned, so a third one is noticed: two sh answers (S2, S3) read too many fields to enumerate, and are compared on
     // their need's calls only.
     assert.equal(tooBig.length, 2, `sources too big to enumerate:\n${tooBig.join("\n---\n")}`);
+    // The sources the lifter lifts that the language (ruling 109) no longer admits (a `const` list beside the function, an `if`
+    // block, `undefined`): the realm refuses them whole, so they are counted, not compared. The lifter reads them still.
+    assert.ok(outsideLanguage.length < measured.length / 2, `${outsideLanguage.length} of ${measured.length}`);
 });
 
 test("an ALLOW lifted over a nullable fact agrees on the null cell too: the tree, like the realm, does not fire there", () => {
     // qwen3.8:27b's S3 answer in the 2026-10-21 run, exactly as written, and the shortest form of the same fail-open.
     const srcs = [
-        "const READONLY = [\"status\", \"diff\", \"log\", \"show\"];\n(c) =>\n  c.argv[0] === \"git\" &&\n  READONLY.includes(c.argv[1]) &&\n  c.cwd.inRoot === true &&\n  c.repoConfigRunsCode !== true &&\n  !c.effects.has(\"write\") &&\n  !c.effects.has(\"exec\")",
+        // The same answer with its list inline: the `const` beside the function is outside the policy language (ruling 109), so
+        // the realm would break it on every cell and the agreement would be vacuous.
+        '(c) =>\n  c.argv[0] === "git" &&\n  ["status", "diff", "log", "show"].includes(c.argv[1]) &&\n  c.cwd.inRoot === true &&\n  c.repoConfigRunsCode !== true &&\n  !c.effects.has("write") &&\n  !c.effects.has("exec")',
         '(c) => c.argv[0] === "git" && !c.repoConfigRunsCode',
-        '(c) => c.argv[0] === "git" || c.repoConfigRunsCode === null',
+        // (`=== null` itself is outside the policy language, ruling 109: a nullable fact is tested against `true` or `false`.)
+        '(c) => c.argv[0] === "git" || c.repoConfigRunsCode === false',
     ];
     for (const src of srcs) {
         const { tree, why } = liftPolicy(src, "sh");
@@ -129,6 +137,7 @@ test("an ALLOW lifted over a nullable fact agrees on the null cell too: the tree
         assert.ok(nullCells.length > 0, `${src}: the cells include the null one`);
         const r = agreement(src, "sh", tree);
         assert.equal(r.mismatch, undefined, `${src}\n  source says ${r.want}, tree says ${r.got} on ${JSON.stringify(r.mismatch)}`);
+        assert.ok(r.compared > 0, `${src}: some cell evaluates`);
         assert.equal(r.flat, undefined);
     }
 });

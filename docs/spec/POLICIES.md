@@ -70,7 +70,10 @@ reaches outside the dialect is **no opinion**, so the call asks: a broken policy
 saved.** Shane's target is the kernel's verified programs: checked before they are stored, total by structure, a pure
 function of the call's facts, fail closed (ruling 108 is the last). The whole dialect is more than a predicate over a
 frozen record needs: it admitted recursion, helper functions and `try`/`catch`, and the last caught the host's stack
-overflow. Not built; small-fixes builds it.
+overflow. **Built** (`src/readonly-exec/policy-language.ts`, a whitelist walk over the dialect parser's tree, run by
+`parse` in `policy-realm.ts`; docs/dev/readonly-exec.md, "The policy language"). One part waits for an evaluator change:
+`new URL(<string>)` is refused for now (the evaluator has no `URL` to build, and adding one reaches the survey realm too), with a
+line that says so.
 
 **Admitted.** `(c) => <expression>`, or a block of leading `const` bindings and `for…of` statements ending in one
 `return <expression>`. An expression is built from literals (string, number, boolean, an array of strings, a regex
@@ -93,10 +96,13 @@ the source still reads as a rule to the person approving it.
 
 **The check at save.** Both authors pass it: a person's policy (the `POLICIES` message) and a model's
 (`propose_policy`). A source outside the language is refused with a line naming the rewrite. A stored policy outside
-the language is broken when it loads, so by ruling 108 a `deny` or `ask` among them asks. With no recursion and no
-loop but over the facts, every policy halts by construction; the size caps and the step budget stay as guards, because
-`const a = s + s; const b = a + a;` still doubles a string per line and a regex can still backtrack. One meter is
-shared by all policies judged on a call.
+the language is broken when it loads, so by ruling 108 a `deny` or `ask` among them asks, and a broken `allow` is no
+opinion. With no recursion and no loop but over the facts, every policy halts by construction; the size caps and the step
+budget stay as guards, because a regex can still backtrack and `.every` inside `.every` inside `.every` over three lists
+is still a cube. (This paragraph's first draft named `const a = s + s;` as the doubling a guard must stop; `+` is not in
+the language, so that example is unreachable and the guard is for the loops and the regex.) **One meter is shared by all
+policies judged on a call**: `judgeCall` gives every policy what the ones before it left of `POLICY_STEPS` (50,000), and
+when they exhaust it the call ASKS, never allows, naming the policy the budget ran out on.
 
 **A JS subset, not a policy language of its own.** The policy languages before this one each brought their own syntax
 (Cedar, Rego, CEL, IAM's JSON conditions); Starlark and eBPF are restricted subsets of a language people already know.

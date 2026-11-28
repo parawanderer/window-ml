@@ -444,7 +444,10 @@ test("HALTING: a hostile `when` is refused by the worker's check before any card
 });
 
 test("HALTING: a `when` that is cheap on the probe and exhausts its budget on every recorded call is measured in bounded time", T, async () => {
-    const when = '(c) => c.host === "unrelated.invalid" ? false : c.url.split("").every((a) => c.url.split("").every((b) => a !== b || a === b))';
+    // In the policy language: cheap on the probe's short URL, and three nested `.every` over a 40-member list (64,000 steps, past the
+    // 50,000 one evaluation may spend) on a long one.
+    const list = JSON.stringify(Array(40).fill("x"));
+    const when = `(c) => c.url.length > 200 ? ${list}.every((a) => ${list}.every((b) => ${list}.every((d) => a === b || d === "y"))) : false`;
     const calls = Array.from({ length: 200 }, (_, i) => ({ url: `https://h${i}.example/${"a".repeat(300)}`, rendered: false, credentials: false, outcome: "ran" }));
     const r = await inWorker({ effect: "allow", when, label: "x" }, calls, 15000);
     assert.ok(!r.hung, "measuring 200 calls is still running after 15 s");

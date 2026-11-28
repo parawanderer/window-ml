@@ -6,7 +6,10 @@ import assert from "node:assert/strict";
 import { Worker } from "node:worker_threads";
 import { watchdogMs, assertNotHung } from "./fixtures/hang-watchdog.mjs";
 
-const { evalPolicy, evalReadonly, POLICY_STEPS } = await import("../src/readonly-exec.ts");
+const { evalReadonly, POLICY_STEPS } = await import("../src/readonly-exec.ts");
+// The REALM's own refusals, read without the policy language's walk (ruling 109): the language (policy-language.test.mjs) stops most
+// of what these sources do before they run, and the evaluator must still refuse them if a hole in the walk let one through.
+const { evalPolicyBeyondLanguage: evalPolicy } = await import("../src/readonly-exec/policy-realm.ts");
 const { vectors } = await import("./dialect-vectors.mjs");
 
 const FACTS = Object.freeze({
@@ -436,7 +439,7 @@ test("a parse error is cached and broken every time, with the same reason", () =
 
 // --- halting: every policy ends, in a worker with a timeout ---
 
-const RO_URL = new URL("../src/readonly-exec.ts", import.meta.url).href;
+const RO_URL = new URL("../src/readonly-exec/policy-realm.ts", import.meta.url).href;   // the realm without the language walk, as above
 const TSX_API = import.meta.resolve("tsx/esm/api");
 const TSX_CJS_API = import.meta.resolve("tsx/cjs/api");
 let worker = null, nextId = 0;
@@ -448,7 +451,7 @@ function ensureWorker() {
         const ready = import(workerData.tsxCjs).then((cjs) => { cjs.register(); return import(workerData.tsx); })
             .then((tsx) => { tsx.register(); return import(workerData.url); });
         parentPort.on("message", ({ id, src, facts }) => ready
-            .then(({ evalPolicy }) => parentPort.postMessage({ id, r: evalPolicy(src, facts) }),
+            .then(({ evalPolicyBeyondLanguage }) => parentPort.postMessage({ id, r: evalPolicyBeyondLanguage(src, facts) }),
                   (e) => parentPort.postMessage({ id, r: { threw: String(e) } })));`,
         { eval: true, workerData: { url: RO_URL, tsx: TSX_API, tsxCjs: TSX_CJS_API } });
     worker.on("message", ({ id, r }) => { pending.get(id)?.(r); pending.delete(id); });

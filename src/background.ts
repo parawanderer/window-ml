@@ -48,6 +48,7 @@ import { syncPresence, isVisible, presence, injectRunTools, injectPageScripts, S
 import { isExtensionSender, senderFacts, editSiteAccess, pageRefusal, agentRefusal, readSiteLists, selfApprovalFacts, senderSelfApproves, siteLevels, siteSchemaReady, upgradeNotice, dismissUpgradeNotice } from "./sw/sw-site-access";
 import { policiesReady, forgetRunPolicies, addGlobalPolicy, editPolicy, removePolicy, policyView, sessionPolicies, removeFromSession, isFilesRule } from "./sw/sw-policies";
 import { POLICY_LABEL_MAX, POLICY_SOURCE_MAX } from "./sw/policy-valid";
+import { checkPolicySource } from "./readonly-exec";
 import { addManifest, manifestView, removeManifest } from "./sw/sw-manifests";
 import { librariesReady, removeLibrary, storedLibraries } from "./sw/sw-libraries";
 import { checkDraft } from "./sw/sw-manifest-proposal";
@@ -796,10 +797,16 @@ function route(message: any, sender: chrome.runtime.MessageSender, sendResponse:
                 const source = str(p.source, POLICY_SOURCE_MAX), label = str(p.label, POLICY_LABEL_MAX);
                 const consumer = p.consumer === "sh" || p.consumer === "setting" ? p.consumer : p.consumer === undefined || p.consumer === "fetch" ? "fetch" : undefined;
                 if (!source || !label || !effect || !consumer) { sendResponse({ error: "a policy needs an effect (allow, deny or ask), a label and its code" }); return; }
+                // The language check (POLICIES.md, ruling 109): a source outside it is not saved, and the line names the rewrite.
+                const outside = checkPolicySource(source);
+                if (outside) { sendResponse({ error: outside }); return; }
                 addGlobalPolicy({ consumer, effect, source, label });
             } else if (p.op === "edit") {
                 const id = str(p.id, 100);
                 if (id && isFilesRule(id)) { sendResponse({ error: "a hiding rule is not edited: remove it from its session's view and add another" }); return; }
+                const edited = str(p.source, POLICY_SOURCE_MAX);
+                const outside = edited === undefined ? undefined : checkPolicySource(edited);
+                if (outside) { sendResponse({ error: outside }); return; }
                 if (!id || !editPolicy(id, { source: str(p.source, POLICY_SOURCE_MAX), label: str(p.label, POLICY_LABEL_MAX), effect })) { sendResponse({ error: "no such policy" }); return; }
             } else if (p.op === "remove") {
                 const id = str(p.id, 100);

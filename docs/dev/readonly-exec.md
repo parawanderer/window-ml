@@ -683,7 +683,7 @@ survey AUTO-APPROVES, so a prompt-injected one would hand it over with no human 
 | --- | --- | --- |
 | `page` (default) | `document`, `getComputedStyle`, `ml.queryAll`/`a11y`/`fetch` (cached)/`answer` | the run's context: `ml.current` is a REFUSAL, not `undefined` |
 | `worker` (`sw-readonly.ts`) | `ml.current`, and whatever read-only `ml` the host hands in, `fetch` included (cache-only, over the run's own `fetch_url` reads) | the page: every route to it raises `NeedsPage` |
-| `policy` (`evalPolicy`) | `c`, the call's facts, and the pure builtins | `ml`, the DOM, `console`, the clock (`Date`, `new Date()`), `Promise`; `==` and `!=`; a field `c` does not have. See [The policy realm](#the-policy-realm) |
+| `policy` (`evalPolicy`) | `c`, the call's facts, and no other name (ruling 109) | every global (`Array`, `Object`, `JSON`, `Math`, `String`, `Number`, `Boolean`, `parseInt`, `parseFloat`, `isNaN`, `isFinite`, `undefined`, `NaN`, `Infinity` and the rest), `ml`, the DOM, `console`, the clock, `Promise`; `==` and `!=`; a field `c` does not have; and every form [the policy language](#the-policy-language) does not name. See [The policy realm](#the-policy-realm) |
 
 The host tries the worker first and delegates to the page on `NeedsPage`. A survey needing both trips in the worker
 and is refused on the page, so it reaches the human in either order. Nothing lexical decides it: an alias
@@ -775,8 +775,10 @@ which is what the dialect already is. `evalPolicy(source, facts, effect)` evalua
 function (`(c) => …`, after any `const` helpers), calls it with `c`, and maps the result: `true` is `effect` (`allow` or
 `deny`), `false` is no opinion. Every other outcome is no opinion plus `broken`, the reason the caller stores and the
 policy page shows: a parse or dialect refusal, a runtime throw, the budget (`POLICY_STEPS`, 50,000) or the call depth
-spent, and a result that is not a boolean. A broken policy fails CLOSED: an `allow` that breaks asks, a `deny` that
-breaks asks too, never allows.
+spent, and a result that is not a boolean. A broken policy fails CLOSED: an `allow` that breaks is no opinion (so the call
+asks, as any call nothing allows does), a `deny` or an `ask` that breaks makes the call ask (ruling 108), never allows.
+**What may be written at all is [the policy language](#the-policy-language)**, a whitelist walk over the parse tree, run in
+`parse` before anything evaluates.
 
 These rules differ from a survey, all because a policy is where a quiet mistake becomes a grant:
 
@@ -815,9 +817,47 @@ a `deny` that never fires.
 
 What the realm leaves out: `ml`, `document`, `getComputedStyle`, `console`, `Date` and `new Date()` (the clock is not a
 fact of the call: a policy is a function of the call alone), and `Promise` (a policy is evaluated synchronously, by
-`runSync`, so an `await` is a refusal). The rest of the contract is the dialect's unchanged: no string compiled, the
+`runSync`, so an `await` is a refusal). Since ruling 109 the root holds NO name at all: `policyRoot()` is empty, and the
+fourteen it used to hold (`Array`, `Object`, `JSON`, `Math`, `String`, `Number`, `Boolean`, `parseInt`, `parseFloat`,
+`isNaN`, `isFinite`, `undefined`, `NaN`, `Infinity`) are refused as names by the walk. `new Set([...])` needs no name: the
+evaluator builds it from its own constructor table. The rest of the contract is the dialect's unchanged: no string compiled, the
 denied properties, the method gate by receiver kind, ownership (`c` is not the script's, so no write reaches it, and the
 caller's facts are copied, never frozen in place), `riskyRegex`, and halting by construction.
+
+### The policy language
+
+`src/readonly-exec/policy-language.ts`, `checkPolicyTree`; `docs/spec/POLICIES.md`, "Admitted" and "Refused" (ruling 109). A policy is
+written in a smaller language than the realm runs: `(c) => <expression>`, or a block of leading `const` bindings and
+`for…of` statements ending in one `return <expression>`. There is ONE parser, the dialect's; the language is a WALK over
+its tree that NAMES the node kinds it admits (`Program`, `ExprStmt`, `Arrow`, `ExprBody`, `Block`, `VarDecl`, `ForOf`, `If`,
+`Return`, `Lit`, `Ident`, `Array`, `Regex`, `Unary`, `Binary`, `Logical`, `Cond`, `Member`, `Call`, `New`) and refuses every
+other, so a kind a later parser change adds (`Break`, a classic `For`) is refused until someone admits it, never admitted by
+omission. Each of those kinds is admitted in ONE shape only, and the walk checks the shape: a `Call` is a listed method with
+the receiver and arguments that method takes (`.test` only on a regex literal, `.some` and `.every` only with an inline
+expression-bodied arrow); a `New` is `new Set([<string literals>])` only; a `Set` is read with `.has` and `.size` and nothing
+else (its mutators are refused by name, and the name of a `Set` may not stand as a value, so it cannot be passed on); an `If`
+exists only as `if (<expression>) return <expression>;` inside a `for…of` body; an `Ident` must be the parameter, a `const`, a
+loop variable or an arrow parameter in scope.
+
+It runs inside `parse` (policy-realm.ts), once per source, and the refusal is cached with the tree, so it costs nothing on
+the call path. **Every refusal is one line that names the rewrite** (`` `let` is not in the policy language: bind with
+`const` ``), because a model writing a policy reads it; the lines are in `policy-language.ts`, one per form, and
+`tests/policy-language.test.mjs` has one row per form. Both save paths ask it (`checkPolicySource`): the person's `POLICIES`
+message (`add` and an `edit` that changes the source) in `background.ts`, and `propose_policy` in `checkProposal`. A STORED
+source outside the language loads as broken, by the same `parse`. `tokenRefusal` words what the parser cannot build a node
+for (`throw`, the classic `for`, `class`, `async`, which the parser skips).
+
+What stays under test beyond the walk: `evalPolicyBeyondLanguage` (tests only, not in the barrel) runs a source WITHOUT the
+walk and with the old root, so the evaluator's own refusals (a write to `c`, a `constructor` read, an alias of `c`, the call
+depth, a null leaving the facade through `Math.max(...)`) stay pinned as the second wall; `tests/readonly-policy.test.mjs`
+reads through it. Not built yet: `new URL(<string>)` (see POLICIES.md): the evaluator's `SAFE_CONSTRUCTORS` has no `URL`, and
+adding one is a change to the survey realm too, which needs its own adversarial pass.
+
+**One step meter per call.** `judgeCall` gives each policy what the ones before it left of `POLICY_STEPS` (`stepBudget` and
+`meter` of `evalPolicy`, the same pair a proposal's measure threads): when a policy runs out of that, or the budget is gone
+before the next one starts, the call ASKS (`PolicyJudgement.exhausted`, the card says the policies used up their budget
+together at the named policy), whatever the effect, and the policies not reached are not marked broken. A policy that spends
+the whole 50,000 on its own is broken as before (a `deny` or an `ask` asks, an `allow` is no opinion).
 
 A policy is PARSED once and evaluated many times: the tree (or the parse error) is cached by source, the last 256
 sources. Each evaluation builds a fresh evaluator and scope, so nothing one evaluation builds survives into the next.
