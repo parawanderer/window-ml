@@ -40,9 +40,9 @@ function parse(source: string): Node {
             // Refused when PARSED, not only when reached: a `==` on a branch most calls skip would otherwise leave the
             // policy looking sound until the one call that takes it. (The evaluator refuses it too, keyed on the realm.)
             const loose = findNode(ast, (n) => n.type === "Binary" && (n.op === "==" || n.op === "!="));
-            // `while` and `do…while` are exec-realm only (docs/dev/policies.md): a policy is a function of the call, and its
+            // `while`, `do…while`, the classic `for`, `break` and `continue` are exec-realm only (docs/dev/policies.md): a policy is a function of the call, and its
             // loops are `for…of` over what the call holds. Refused when parsed, whatever the test or the body.
-            const loop = findNode(ast, (n) => n.type === "While" || n.type === "DoWhile");
+            const loop = findNode(ast, (n) => n.type === "While" || n.type === "DoWhile" || n.type === "For" || n.type === "Break" || n.type === "Continue");
             hit = loose ? { error: `not allowed in a policy: ${loose.op} coerces; compare with ${loose.op}=` }
                 : loop ? { error: LOOP_REFUSAL } : { ast };
         } catch (e) { hit = { error: reason(e) }; }
@@ -68,8 +68,8 @@ function findNode(node: unknown, pred: (n: Node) => boolean): Node | undefined {
     return undefined;
 }
 
-/** What a policy containing `while` or `do…while` is broken with, whatever the test: the loop forms are for scripts. */
-const LOOP_REFUSAL = "not allowed in a policy: `while` and `do…while` are for scripts, not policies; loop with `for (const x of …)`";
+/** What a policy containing `while`, `do…while`, a classic `for`, `break` or `continue` is broken with, whatever the test: those forms are for scripts. */
+const LOOP_REFUSAL = "not allowed in a policy: `while`, `do…while`, `for (;;)`, `break` and `continue` are for scripts, not policies; loop with `for (const x of …)`";
 
 /** The text stored against a broken policy. A {@link ResourceStop} is worded for a policy, not as a script's error: a
  *  loop stop (a constant-true `while`) is the same refusal as any `while`; every other bound keeps its own text, which names the

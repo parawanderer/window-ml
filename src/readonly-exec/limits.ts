@@ -60,7 +60,7 @@ function stopText(kind: StopKind, o: { budget?: number; left?: number; shell?: b
         case "expanded-chars": return `Stopped: the script used a value whose strings expand to over ${num(MAX_EXPANDED_CHARS)} characters, the most one step may walk, ${KEPT}. Narrow the selection or work in pieces.`;
         case "cells": return `Stopped: the script read over ${num(MAX_STORED_CELLS)} cells of stored tables, the most one script may read, ${KEPT}. Read fewer rows or columns, or work in pieces.`;
         case "depth": return `Stopped: the script's own functions nested too deep for the read-only dialect (at most ${MAX_CALL_DEPTH} calls, fewer when their bodies nest deeply), ${KEPT}. Write the recursion as a loop.`;
-        case "loop": return "Not run: the loop has a test that is always true and no `return` in its body, so it never ends. Add a `return` or give it a test that can turn false.";
+        case "loop": return "Not run: the loop has a test that is always true (an empty `for` test is) and no `return` or `break` in its body, so it never ends. Add a `return` or `break`, or give it a test that can turn false.";
     }
 }
 

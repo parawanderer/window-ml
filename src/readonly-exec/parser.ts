@@ -16,9 +16,13 @@ const BP: Record<string, number> = {
     "**": 7,
 };
 
-/** The statements that END a loop from inside its body: today only `return`. A loop checks ONE completion signal (the
- *  evaluator's `completed`), so a later `break` joins here and there, not as a special case in each loop. */
-const EXIT_KINDS: ReadonlySet<string> = new Set(["Return"]);
+/** The statements that END a loop from inside its body: `return`, anywhere outside a function, and `break`, but only
+ *  while no loop nests between it and the loop asked about (it ends the INNER loop). `continue` is not here: it starts
+ *  the next turn, so `while (true) { continue; }` cannot end. A loop checks ONE completion signal (the evaluator's
+ *  `completed`). */
+const EXIT_KINDS: ReadonlySet<string> = new Set(["Return", "Break"]);
+/** The loop statements: a `break` inside one of these leaves THAT loop, not the one being asked about. */
+const LOOP_KINDS: ReadonlySet<string> = new Set(["While", "DoWhile", "ForOf", "For"]);
 
 /** Is `test` a constant-true loop test? A truthy literal (`true`, a non-zero number, a non-empty string), or `!` of a
  *  falsy one (`false`, `0`, `""`, `null`, `undefined`). Nothing cleverer: `1 < 2` or `!!1` is not recognised, and the
@@ -31,19 +35,21 @@ function constantTrue(test: Node): boolean {
 
 /** Does `node` hold an exit of the loop whose body it is? Looks through every statement and expression but not into a
  *  function or arrow: a `return` there leaves THAT function. */
-function hasExit(node: unknown): boolean {
+function hasExit(node: unknown, breakCounts = true): boolean {
     if (node === null || typeof node !== "object") return false;
-    if (Array.isArray(node)) return node.some(hasExit);
+    if (Array.isArray(node)) return node.some((x) => hasExit(x, breakCounts));
     const n = node as Node;
     if (n.type === "Arrow") return false;
-    if (typeof n.type === "string" && EXIT_KINDS.has(n.type)) return true;
-    return Object.values(n).some(hasExit);
+    if (typeof n.type === "string" && EXIT_KINDS.has(n.type) && (n.type !== "Break" || breakCounts)) return true;
+    const inner = breakCounts && !(typeof n.type === "string" && LOOP_KINDS.has(n.type));
+    return Object.values(n).some((x) => hasExit(x, inner));
 }
 
-/** A `while`/`do…while` node, or a refusal when its test is constant-true and its body has no exit: it could only end
- *  by spending the whole budget, so it is stopped before it runs, as an error the model reads (nothing to roll back). */
+/** A loop node, or a refusal when its test is constant-true (an absent `for` test is) and its body has no exit: it
+ *  could only end by spending the whole budget, so it is stopped before it runs, as an error the model reads (nothing
+ *  to roll back). */
 function loopWithoutExit(loop: Node): Node {
-    if (constantTrue(loop.test) && !hasExit(loop.body))
+    if ((loop.test === null || constantTrue(loop.test)) && !hasExit(loop.body))
         throw new ResourceStop("loop");
     return loop;
 }
@@ -51,6 +57,8 @@ function loopWithoutExit(loop: Node): Node {
 /** The dialect's Pratt parser: tokens to an AST, throwing NotInDialect on any shape it does not model. */
 export class Parser {
     i = 0;
+    /** How many loops enclose the statement being parsed, within the current function: `break`/`continue` need one. */
+    private loopDepth = 0;
     constructor(private toks: Tok[]) {}
     peek(o = 0): Tok { return this.toks[this.i + o]; }
     next(): Tok { return this.toks[this.i++]; }
@@ -90,15 +98,22 @@ export class Parser {
             if (this.peek().t === "name" && this.peek().v === "else") { this.next(); alt = this.parseStatement(); }
             return { type: "If", test, cons, alt };
         }
-        // `for (const x of iterable) …` ONLY. LLMs reach for this constantly and it's as safe/terminating as
-        // spread (which already iterates any iterable): no infinite iterable is reachable in the dialect (no
-        // `function*`, `Symbol` isn't in scope → no custom iterator). A C-style `for(;;)` (unbounded) and
-        // `for…in` (prototype-chain enumeration — a read bypass; use `Object.keys`) are intentionally OUT.
+        // `for (const x of iterable) …` and the classic `for (init; test; update) …` (docs/dev/readonly-exec.md, "Halting":
+        // admitted under the step budget like `while`). `for…in` (prototype-chain enumeration — a read bypass; use
+        // `Object.keys`) stays OUT.
         if (t.t === "name" && t.v === "for") {
             this.next(); this.eat("(");
             const kw = this.peek();
-            if (!(kw.t === "name" && (kw.v === "const" || kw.v === "let" || kw.v === "var")))
-                throw new NotInDialect("only `for (const x of iterable)` is supported — no C-style `for(;;)`");
+            if (this.is(";")) return this.parseClassicFor(null);
+            const isDecl = kw.t === "name" && (kw.v === "const" || kw.v === "let" || kw.v === "var");
+            if (!isDecl) return this.parseClassicFor({ type: "ExprStmt", expr: this.parseExpression() });
+            const after = this.peek(1), after2 = this.peek(2);
+            // `for (let i = 0; …)`: a plain name then `=`. Anything else (`of`, a pattern) is the `for…of` form.
+            if (after.t === "name" && after2.t === "punct" && after2.v === "=") {
+                this.i += 2; this.eat("=");
+                const init = this.parseExpression();
+                return this.parseClassicFor({ type: "VarDecl", kind: kw.v, name: after.v, init });
+            }
             this.next();
             // The loop variable is a name or the same destructuring pattern a `const` takes:
             // `for (const [k, v] of Object.entries(o))`, `for (const { id } of rows)`.
@@ -110,7 +125,7 @@ export class Parser {
                 throw new NotInDialect(kwd.v === "in" ? "`for…in` is not supported — use `for (const x of Object.keys(o))` or `.map`" : "expected `of` in a for-loop");
             const iter = this.parseExpression();
             this.eat(")");
-            const body = this.parseStatement();
+            const body = this.parseLoopBody();
             return pattern ? { type: "ForOf", kind: kw.v, pattern, iter, body } : { type: "ForOf", kind: kw.v, name: id!.v, iter, body };
         }
         // `while (test) body` and `do body while (test)`: admitted under the step budget (docs/dev/readonly-exec.md,
@@ -120,12 +135,12 @@ export class Parser {
             this.next(); this.eat("(");
             const test = this.parseExpression();
             this.eat(")");
-            const body = this.parseStatement();
+            const body = this.parseLoopBody();
             return loopWithoutExit({ type: "While", test, body });
         }
         if (t.t === "name" && t.v === "do") {
             this.next();
-            const body = this.parseStatement();
+            const body = this.parseLoopBody();
             if (!(this.peek().t === "name" && this.peek().v === "while")) throw new NotInDialect("expected `while` after the body of a `do`");
             this.next(); this.eat("(");
             const test = this.parseExpression();
@@ -160,6 +175,18 @@ export class Parser {
             if (this.is(";")) this.i++;
             return { type: "Return", arg };
         }
+        // `break;` and `continue;`, unlabelled, and only inside a loop of the SAME function (JS makes both a syntax error).
+        if (t.t === "name" && (t.v === "break" || t.v === "continue")) {
+            this.next();
+            const nx = this.peek();
+            // Anything else on the line (a label, a value) is not the bare statement: a label names its target, and
+            // `break 1` is a syntax error in JS.
+            if (nx.ln === t.ln && nx.t !== "eof" && !this.is(";") && !this.is("}"))
+                throw new NotInDialect(nx.t === "name" ? `a labelled \`${t.v}\` is not supported` : `\`${t.v}\` takes no value`);
+            if (this.loopDepth === 0) throw new NotInDialect(`\`${t.v}\` outside a loop`);
+            if (this.is(";")) this.i++;
+            return { type: t.v === "break" ? "Break" : "Continue" };
+        }
         // try { … } catch (e) { … } finally { … } — pure control flow, no new capability. The
         // evaluator NEVER lets a catch swallow a NotInDialect/Denied (those keep escalating to the
         // human gate), so `try { <denied op> } catch {}` can't paper over a denial.
@@ -179,6 +206,29 @@ export class Parser {
         const e = this.parseExpression();
         if (this.is(";")) this.i++;
         return { type: "ExprStmt", expr: e };
+    }
+    /** A loop's body statement, parsed with a loop around it so `break`/`continue` are admitted inside. */
+    private parseLoopBody(): Node {
+        this.loopDepth++;
+        try { return this.parseStatement(); } finally { this.loopDepth--; }
+    }
+    /** The rest of a classic `for (` after its init (already parsed, or null when empty): `; test; update ) body`. A
+     *  `test` or `update` left empty is null, and an absent test is constant-true (`loopWithoutExit`). */
+    private parseClassicFor(init: Node | null): Node {
+        this.eat(";");
+        const test = this.is(";") ? null : this.parseExpression();
+        this.eat(";");
+        const update = this.is(")") ? null : this.parseExpression();
+        if (this.is(",")) throw new NotInDialect("the comma operator is not supported");
+        this.eat(")");
+        const body = this.parseLoopBody();
+        return loopWithoutExit({ type: "For", init, test, update, body });
+    }
+    /** `parse` with no loop around it: a function body starts afresh, so `break` cannot cross its boundary. */
+    private outsideLoops<T>(parse: () => T): T {
+        const saved = this.loopDepth;
+        this.loopDepth = 0;
+        try { return parse(); } finally { this.loopDepth = saved; }
     }
     parseExpression(): Node { return this.parseAssignment(); }
     // Assignment is the LOWEST-precedence, right-associative level: `=` and the arithmetic compound forms. The
@@ -306,7 +356,7 @@ export class Parser {
         }
         this.eat(")");
         if (!this.is("{")) throw new NotInDialect("function body");
-        return { type: "Arrow", params, body: this.parseBlock() };
+        return { type: "Arrow", params, body: this.outsideLoops(() => this.parseBlock()) };
     }
     parsePrimary(): Node {
         const t = this.peek();
@@ -461,8 +511,7 @@ export class Parser {
         return { type: "ObjectPattern", keys };
     }
     parseArrowBody(): Node {
-        if (this.is("{")) return this.parseBlock();
-        return { type: "ExprBody", expr: this.parseExpression() };
+        return this.outsideLoops(() => this.is("{") ? this.parseBlock() : { type: "ExprBody", expr: this.parseExpression() });
     }
     parseObject(): Node {
         this.eat("{");

@@ -88,11 +88,11 @@
     "from": "tests/readonly-exec.test.mjs ESCAPES"
   },
   {
-    "name": "C-style for",
-    "js": "for (let i = 0; i < 3; i++) { i }",
+    "name": "C-style for with a comma list",
+    "js": "for (let i = 0, j = 1; i < 3; i++) { i }",
     "env": "dom",
     "expect": "refused",
-    "reason": "a C-style for is outside the dialect, since its trip count is not fixed at entry",
+    "reason": "a classic for takes ONE declarator and no comma operator; the plain form is in the dialect, bounded by the step budget",
     "from": "tests/readonly-exec.test.mjs OUT"
   },
   {

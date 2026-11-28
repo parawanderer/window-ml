@@ -2686,8 +2686,8 @@ test("autoApproveReadonly: a MUTATING ml call (setModel) still goes through the 
 test("autoApproveReadonly: an out-of-dialect exec still goes through the approval gate", async () => {
     const world = loadPageWorld({
         config: { model: "", ocrModel: "", autoApproveReadonly: true },
-        // A C-style for loop is NOT in the read-only dialect (only for…of is) → it must still gate.
-        onRuntimeMessage: scriptedModel([toolCall("exec", { js: "for (let i = 0; i < 1; i++) { i }" }, "c1"), reply("done")]),
+        // A for…in loop is NOT in the read-only dialect → it must still gate.
+        onRuntimeMessage: scriptedModel([toolCall("exec", { js: "for (const k in {a: 1}) { k }" }, "c1"), reply("done")]),
     });
     const events = [];
     world.fromInjected((e) => { if (e.data && e.data.__mlDebug) events.push(e.data.__mlDebug); });
@@ -2696,7 +2696,7 @@ test("autoApproveReadonly: an out-of-dialect exec still goes through the approva
     const exec = world.ml.domTools.find(t => t.name === "exec");
     let approvals = 0;
     await world.ml.agent("x", { tools: [exec], vision: false, approve: () => { approvals++; return true; } });
-    assert.equal(approvals, 1, "the C-style for loop isn't in the read-only dialect → normal approval");
+    assert.equal(approvals, 1, "the for…in loop isn't in the read-only dialect → normal approval");
     assert.equal(events.find(e => e.kind === "agent-step" && e.tool === "exec" && !e.pending).approval, "user", "tagged approved-by-user");
 });
 

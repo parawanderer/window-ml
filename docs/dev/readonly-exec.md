@@ -130,11 +130,13 @@ and stay safe.
   `if`/`else`, `for (const x of …)` (the loop variable a name or the same shorthand pattern, `for (const [k, v] of
   Object.entries(o))`, bound per iteration through `bindPattern` like a `const`), `try`/`catch`/`finally`, `return`, blocks, expression statements. The value of
   a program is its last expression statement or its `return`.
-- `while (test) body` and `do body while (test)` (ruling 104, "Halting"), in the EXEC realm only: a policy that contains one is refused when it is parsed (`policy-realm.ts`), and so will be `break`, `continue` and the classic `for` when they join. Every turn spends steps like any node, so the step budget bounds them; the one refusal made at parse time is a loop that cannot end (`while (true) {}`, below). `return` is the only way out of a loop: `break`, `continue`, labels, `throw` and `switch` are not in the dialect, so a loop using one is refused as it always was (`tests/readonly-while.test.mjs` pins it).
-- Deliberately absent: C-style `for(;;)`, `for…in` (a prototype-chain read), the short-circuiting
+- `while (test) body`, `do body while (test)`, the classic `for (init; test; update) body`, and unlabelled `break;` and `continue;` (ruling 104, "Halting"), in the EXEC realm only: a policy that contains any of them is refused when it is parsed (`policy-realm.ts`). Every turn spends steps like any node, so the step budget bounds them; the one refusal made at parse time is a loop that cannot end (`while (true) {}`, `for (;;) {}`, below).
+  - `init` is empty, an expression, or ONE `let`/`const`/`var` declarator with an initializer (a name, no pattern, no comma list; the comma operator is not in the dialect anywhere); `test` and `update` are optional single expressions. A `let` or `const` variable gets a fresh binding per turn, copied before the update runs, as in JS (an arrow made in turn i sees i); a `var` is one binding in the enclosing scope. An update that assigns a `const` variable is the dialect's refusal for assigning any const (`NotInDialect`, "was declared const"), not JS's TypeError. A classic `for` holds nothing, like `while`.
+  - `break` leaves the innermost loop, `continue` starts its next turn (in a `do…while`, at the test; in a `for`, at the update). Both are refused when PARSED outside a loop, and inside a function or arrow even when that sits in a loop (JS's syntax errors); a labelled form or a value (`break outer`, `break 1`) is `NotInDialect`. Both travel as the completion signals the loops and blocks check beside `return` (`BREAK`/`CONTINUE`, `completed`, `exits`, `evaluator.ts`); a `break` or `continue` through a `try` runs its `finally`, and a `return` or `break` in that `finally` overrides it, as in JS. Labels, `throw` and `switch` are still not in the dialect (`tests/readonly-while.test.mjs` pins them); the new forms are in `tests/readonly-break-continue.test.mjs`.
+- Deliberately absent: `for…in` (a prototype-chain read), the short-circuiting
   compound forms `||= &&= ??=` (whether the write happens at all depends on the value, and a form whose effect you
   have to evaluate the operand to predict is the wrong one for a dialect that exists to be predictable), classes,
-  generators, getters, labels, `break`, `continue`, `throw`, `switch`, `this`, `delete`.
+  generators, getters, labels (and so labelled `break`/`continue`), `throw`, `switch`, `this`, `delete`.
 
 #### Assignment to a bare name
 
@@ -336,11 +338,13 @@ Two properties, kept apart on purpose. The bounds below, and the comment stating
 
 **A. Every script halts within the budget.** This is a property of the language, and it is a proof for every program:
 the step count is a natural number that every evaluated node and every iterated element spends, no script can read or
-reset it, and the run ends when it is spent (ruling 104). It needs no restriction on loop forms, so `while` is in.
+reset it, and the run ends when it is spent (ruling 104). It needs no restriction on loop forms, so `while`, `do…while`
+and the classic `for` are in, with `break` and `continue`.
 
-- Loops: `for…of`, `while`, `do…while`, and the callbacks host methods run over a collection. A `while` holds nothing:
-  its body may change what its test reads, which is what a counter is. `for…of` still holds its iterable for the
-  loop's whole life, and a host call that is handed a callback holds its receiver (and `Array.from`'s source); a
+- Loops: `for…of`, `while`, `do…while`, the classic `for`, and the callbacks host methods run over a collection. A `while`
+  or a classic `for` holds nothing: its body, test or update may change what its test reads, which is what a counter is.
+  `for…of` still holds its iterable for the loop's whole life, however the loop is left (normal end, `break`, `return`,
+  an error: the release is in a `finally`, so a script may push to the array again after a `break`), and a host call that is handed a callback holds its receiver (and `Array.from`'s source); a
   mutator or a property write on a held collection is `Denied`, so a `while` inside such a loop cannot grow it either.
 - Calls nest at most `MAX_CALL_DEPTH` (256) deep. Recursion with two self-calls is a tree of 2^256 calls, so depth is no
   bound on cost: the step budget is.
@@ -357,10 +361,13 @@ reset it, and the run ends when it is spent (ruling 104). It needs no restrictio
   exit. Constant-true is the whole definition: a literal that is truthy (`true`, a non-zero number, a non-empty string)
   or `!` of a falsy literal (`false`, `0`, `""`, `null`, `undefined`). Nothing cleverer is recognised (`-1`, `!!1`,
   `1 < 2`, a variable holding `true`): those loops are bounded by the budget instead. An exit is a `return` anywhere in
-  the body, including inside a nested loop, but not inside a function or arrow, where it leaves that function. The exits
-  are one set (`EXIT_KINDS`) and one completion signal the loops check (`completed`, `evaluator.ts`); today the set
-  holds `return` alone, and an unlabelled `break` or `continue` would join it there. The check is about what the
-  source says: a `return` that can never be reached counts, and the budget bounds that loop.
+  the body, including inside a nested loop, but not inside a function or arrow, where it leaves that function; or a
+  `break` that leaves THIS loop, so not one inside a nested loop (`while (true) { for (const x of a) { break } }` is
+  refused: that `break` ends the `for…of`). `continue` is no exit: `while (true) { continue }` cannot end. A `for`
+  with no test is constant-true, so `for (;;) {}` is refused like `while (true) {}`, and `for (;;) { if (x) break }`
+  runs. The exits are one set (`EXIT_KINDS`: `Return`, `Break`) and one completion signal the loops check (`completed`,
+  `evaluator.ts`). The check is about what the source says: a `return` or `break` that can never be reached counts,
+  and the budget bounds that loop.
 - **A resource stop is an error the model reads, not an approval.** When the budget is spent, or a value passes a size
   cap, or calls nest too deep, the evaluator throws `ResourceStop` (`limits.ts`), which is NOT a `NotInDialect`: the
   callers that ask a person (`readonlyRefused`, the worker's `refused` outcome, the page leg's `null`) do not see it, so
@@ -971,7 +978,7 @@ is the page realm's DOM gap above.
 - On the page realm, a DOM read is O(the DOM) and the step count does not see it: `querySelector` on a page built to
   be huge, a selector whose descendant combinators backtrack over a deep tree, a read that forces layout. Only the
   page's own main thread is held, which the page could do to itself anyway, so it is not charged.
-- `while` does not widen the page-realm DOM-read gap above: nested `for…of` already reaches about 3M such reads
+- `while` and the classic `for` do not widen the page-realm DOM-read gap above: nested `for…of` already reaches about 3M such reads
   within the same budget.
 - The halting rules are conservative too: a callback that mutates the array its own `.map` is walking is refused,
   although array methods fix their length and would halt.

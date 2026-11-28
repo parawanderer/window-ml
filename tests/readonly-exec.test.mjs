@@ -1153,10 +1153,11 @@ test("ADVERSARIAL: the pipe argument is data, not a second execution channel", a
 
 test("ADVERSARIAL: dereference can't be looped unboundedly to burn the page down", async () => {
     // A `while` with no exit is stopped when parsed; one with an exit is bounded by the step budget like every loop,
-    // so a deref storm ends (and each call is a pure read anyway). `for(;;)` is not in the dialect.
+    // so a deref storm ends (and each call is a pure read anyway). the step budget bounds a loop form besides.
     await assert.rejects(run(`while (true) { ml.dereference("@tool:a"); }`), (e) => e instanceof ResourceStop && e.kind === "loop", "a while with no exit is stopped when parsed");
     await assert.rejects(evalReadonly(`let i = 0; while (i >= 0) { i++; ml.dereference("@tool:a"); }`, world(), ML, undefined, { stepBudget: 20_000 }), (e) => e instanceof ResourceStop && e.kind === "steps", "and one with an exit is bounded by the budget");
-    await assert.rejects(run(`for (;;) ml.dereference("@tool:a");`), outOfDialect);
+    await assert.rejects(run(`for (;;) ml.dereference("@tool:a");`), (e) => e instanceof ResourceStop && e.kind === "loop", "a for with no test and no exit is stopped when parsed, like a while");
+    await assert.rejects(evalReadonly(`for (let i = 0; i >= 0; i++) { ml.dereference("@tool:a"); }`, world(), ML, undefined, { stepBudget: 20_000 }), (e) => e instanceof ResourceStop && e.kind === "steps", "and one with a test is bounded by the budget");
 });
 
 // --- ADVERSARIAL: ml.info as a dialect member --------------------------------------------------------------
@@ -1659,7 +1660,7 @@ test("a runtime throw reports the LINE it happened on — an interpreter has no 
     await assert.rejects(run(js), (e) => e.mlLine === 3, "the line of the statement that threw");
     // A REFUSAL carries none: it is about the script's shape, it escalates to a human, and a line number
     // there would be answering a question nobody asked.
-    await assert.rejects(run(`for (;;) {}`), (e) => outOfDialect(e) && e.mlLine === undefined);
+    await assert.rejects(run(`for (const k in {}) {}`), (e) => outOfDialect(e) && e.mlLine === undefined);
     await assert.rejects(run(`while (true) {}`), (e) => e instanceof ResourceStop && e.mlLine === undefined, "nor does a loop stopped when parsed");
 });
 
