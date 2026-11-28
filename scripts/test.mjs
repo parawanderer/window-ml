@@ -101,7 +101,7 @@ const GENRES = {
     // summary, the `ml.table("…")` literals a cell names, and an `ml.table` answer made ready for the sandbox.
     table: {
         about: "tables: the parsers and the one table type, summaries, ml.table's literal scan and its answer's bytes",
-        files: ["table-data.test.mjs", "table-summary.test.mjs", "table-literals.test.mjs", "table-answer.test.mjs"],
+        files: ["table-data.test.mjs", "table-summary.test.mjs", "table-literals.test.mjs", "table-answer.test.mjs", "table-file-names.test.mjs"],
     },
     // The read-only exec dialect: the parser and mediated evaluator, and each member a survey may call for free
     // (`ml.pipe`, `ml.jsonPath`, `ml.current`). Four files, so a change to the dialect has its own suite; its rule

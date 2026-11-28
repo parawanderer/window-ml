@@ -414,8 +414,12 @@ export async function workerTableRead(ctx: Pick<RunCtx, "tabId" | "tabUrl" | "ca
         const r = deps.file(s);
         if (!r.file) throw new Error(r.error);
         // The name is the person's; normalized like any /files path, so a name with `..` in it cannot point the read elsewhere.
-        const path = filesTablePath(`/files/attached/${r.file.id}/${r.file.name}`);
-        if (!path.startsWith(`/files/attached/${r.file.id}/`)) throw new Error(`ml.table(${JSON.stringify(s)}): that file's name is not one it can be read under; read it at its /files/ path.`);
+        // Every refusal names the source as written, never the path built from the stored name (FILE_ATTACHMENTS.md,
+        // "Names under `/files`", rule 5).
+        const unreadable = `ml.table(${JSON.stringify(s)}): that file's name is not one it can be read under; read it at its /files/ path.`;
+        let path: string;
+        try { path = filesTablePath(`/files/attached/${r.file.id}/${r.file.name}`); } catch { throw new Error(unreadable); }
+        if (!path.startsWith(`/files/attached/${r.file.id}/`)) throw new Error(unreadable);
         return { source: { kind: "file", label: `${FILE_PREFIX}${r.file.id}` }, data: { kind: "file", path, ...(raw ? { raw } : {}), ...delimited } };
     }
     if (/^\/files(\/|$)/.test(s)) {
