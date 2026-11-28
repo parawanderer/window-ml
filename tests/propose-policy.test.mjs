@@ -153,7 +153,7 @@ test("propose_policy's model-facing text is unpadded and short", async () => {
     const t = proposePolicyTool((d) => d);
     const text = JSON.stringify([t.description, t.parameters]);
     assert.ok(!/ {2}/.test(text), "no run of two spaces");
-    assert.ok(text.length < 1200, `${text.length} characters`);
+    assert.ok(text.length < 1600, `${text.length} characters`);   // 1200 until the `when` text named the language (+388, 1581 now)
 });
 
 // --- the tool in a run the worker built ---

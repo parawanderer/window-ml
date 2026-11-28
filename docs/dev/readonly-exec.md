@@ -828,7 +828,7 @@ caller's facts are copied, never frozen in place), `riskyRegex`, and halting by 
 
 `src/readonly-exec/policy-language.ts`, `checkPolicyTree`; `docs/spec/POLICIES.md`, "Admitted" and "Refused" (ruling 109). A policy is
 written in a smaller language than the realm runs: `(c) => <expression>`, or a block of leading `const` bindings and
-`for…of` statements ending in one `return <expression>`. There is ONE parser, the dialect's; the language is a WALK over
+`for…of` statements ending in one `return <expression>`, optionally preceded by top-level `const NAME = <literal>;` bindings (a string, number, boolean, array of strings, regex literal or `new Set([...])`; a regex const is read only as `NAME.test(x)`, a Set const only with `.has` and `.size`, and an inner binding may not reuse the name). `<=` and `>=` are admitted under the same-type rule `<` and `>` have (a mixed-type comparison is broken when it runs). There is ONE parser, the dialect's; the language is a WALK over
 its tree that NAMES the node kinds it admits (`Program`, `ExprStmt`, `Arrow`, `ExprBody`, `Block`, `VarDecl`, `ForOf`, `If`,
 `Return`, `Lit`, `Ident`, `Array`, `Regex`, `Unary`, `Binary`, `Logical`, `Cond`, `Member`, `Call`, `New`) and refuses every
 other, so a kind a later parser change adds (`Break`, a classic `For`) is refused until someone admits it, never admitted by

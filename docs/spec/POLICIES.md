@@ -76,8 +76,8 @@ overflow. **Built** (`src/readonly-exec/policy-language.ts`, a whitelist walk ov
 line that says "not built yet".
 
 **Admitted.** `(c) => <expression>`, or a block of leading `const` bindings and `for…of` statements ending in one
-`return <expression>`. An expression is built from literals (string, number, boolean, an array of strings, a regex
-literal), `===`, `!==`, `&&`, `||`, `!`, same-type `<` and `>`, the ternary, strict reads on `c`, indexing and
+`return <expression>`, optionally preceded by top-level `const` bindings to literals. An expression is built from literals (string, number, boolean, an array of strings, a regex
+literal), `===`, `!==`, `&&`, `||`, `!`, same-type `<`, `>`, `<=` and `>=`, the ternary, strict reads on `c`, indexing and
 `.length`, `.some` and `.every` with an inline arrow, `.includes`, `.startsWith`, `.endsWith`, `.slice`, `.join`, a
 regex literal's `.test`, `c.effects.has` and `.uses`, `new Set(<array literal>)` read with `.has` and `.size` only,
 and `new URL(<string>)` read through its string properties only (`new URL`: admitted, NOT BUILT; refused at save until its PR). A `for (const x of xs)` body holds only `if
@@ -85,7 +85,10 @@ and `new URL(<string>)` read through its string properties only (`new URL`: admi
 
 **Refused.** `let` and every assignment; helper functions and recursion; an arrow anywhere but `.some` and `.every`;
 `try`/`catch` and `throw`; `while` and the classic `for`; `new RegExp`; `Map`; `JSON.parse`; `sort` and `reduce`;
-`async`; locale-dependent methods; a `Set`'s mutators; a `URL`'s setters and `searchParams`.
+`async`; locale-dependent methods; a `Set`'s mutators; a `URL`'s setters and `searchParams`. A top-level `const` bound to anything but a literal
+(an arrow, a function, an object, a template, a call, a member read, another name), and an inner binding that reuses a top-level name.
+
+AMENDED 2026-11-28 (Shane, in the coordinator's session): a leading top-level `const` bound to a literal, and same-type `<=`/`>=`, are admitted: the census's nine `const`-first answers were written before the arrow, and `>=` appears in five model answers, each `c.argv.length >= 2`.
 
 **Why these.** The admitted list follows a census of every policy we ship or show (small-fixes, 331 sources in
 `tests/fixtures/policy-corpus.json` plus the built-ins, docs and settings read on main): no shipped, documented or

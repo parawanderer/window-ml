@@ -38,7 +38,8 @@ export function proposePolicyTool(define: typeof defineTool, deps?: ProposePolic
                 when: {
                     type: "string",
                     description: "A read-only JS predicate over the call, e.g. (c) => c.host === \"docs.python.org\". " +
-                        "Fields: url, host, method, credentials, rendered, interactive (a navigate). Act: url, host, action, element.tag, element.href, element.name. Setting: key, from, to, class, widens. Use === only.",
+                        "Fields: url, host, method, credentials, rendered, interactive (a navigate). Act: url, host, action, element.tag, element.href, element.name. Setting: key, from, to, class, widens. " +
+                        "Write `(c) => <expression>`, or a block of `const`s and `for (const x of xs) if (…) return …;` ending in one `return`. Operators: `===`/`!==`, `<`/`>`/`<=`/`>=`, `&&`/`||`/`!`, `?:`. Reads: `.length`, `.includes`/`.startsWith`/`.endsWith`, `.some`/`.every((x) => …)`, `/re/.test(x)`, `new Set([…]).has`. No `let`, helper functions, `try`, `typeof` or `+`. `const` lists may also come before the arrow.",
                 },
                 label: { type: "string", description: "One short sentence the person reads, e.g. \"Read docs.python.org\"." },
                 rules: {

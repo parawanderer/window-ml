@@ -17,7 +17,7 @@ export const LANGUAGE_MARK = "not in the policy language";
 const refuse = (msg: string): never => { throw new PolicyLanguageError(msg); };
 
 /** What a name in scope is: plain data, or a `Set` (read with `.has` and `.size` only). */
-type Kind = "value" | "set";
+type Kind = "value" | "set" | "regex";
 type Scope = ReadonlyMap<string, Kind>;
 
 const METHODS = ".some, .every, .includes, .startsWith, .endsWith, .slice, .join, .test (on a regex literal), .has, .uses";
@@ -129,23 +129,64 @@ const isLiteralValue = (v: unknown): boolean => typeof v === "string" || typeof 
  * @param ast the `Program` node the dialect's Parser built
  */
 export function checkPolicyTree(ast: Node): void {
-    if (ast?.type !== "Program" || !Array.isArray(ast.body) || ast.body.length !== 1) {
-        const lead: Node[] = Array.isArray(ast?.body) ? ast.body.slice(0, -1) : [];
+    const body: Node[] | undefined = ast?.type === "Program" && Array.isArray(ast.body) ? ast.body : undefined;
+    const top = body?.at(-1);
+    const lead: Node[] = body ? body.slice(0, -1) : [];
+    const isFn = top?.type === "ExprStmt" && top.expr?.type === "Arrow";
+    if (!body || !body.length || (lead.length && !isFn)) {
         if (lead.length && lead.every((x) => x?.type === "VarDecl" && x.kind === "const" && !x.pattern && x.init?.type !== "Arrow"))
-            refuse("a `const` outside the function is " + LANGUAGE_MARK + ": move it inside, `(c) => { const NAME = …; return <expression>; }`");
-        refuse("a helper function or a second statement is " + LANGUAGE_MARK + ": a policy is the one function `(c) => <expression>`; inline the helper's expression where it is used");
+            refuse(CONST_OUTSIDE);
+        refuse("a helper function or a second statement is " + LANGUAGE_MARK + ": a policy is the one function `(c) => <expression>`, optionally after top-level `const`s bound to literals; inline the helper's expression where it is used");
     }
-    const top = ast.body[0];
-    if (top?.type !== "ExprStmt" || top.expr?.type !== "Arrow")
+    if (!isFn)
         return refuse("a policy is a function of the call, " + LANGUAGE_MARK + " in any other shape: write `(c) => <expression>`");
-    arrowRoot(top.expr);
+    const scope = new Map<string, Kind>();
+    TOP_NAMES = new Set();
+    try {
+        for (const d of lead) {
+            const ok = d?.type === "VarDecl" && d.kind === "const" && !d.pattern;
+            if (!ok || d.init?.type === "Arrow") refuse("a helper function or a second statement is " + LANGUAGE_MARK + ": a policy is the one function `(c) => <expression>`, optionally after top-level `const`s bound to literals; inline the helper's expression where it is used");
+            const kind = topLiteral(d.init);
+            if (kind === undefined) refuse(CONST_OUTSIDE);
+            if (TOP_NAMES.has(d.name)) refuse(`\`${d.name}\` is already a top-level \`const\`: give the inner binding another name`);
+            TOP_NAMES.add(d.name);
+            scope.set(d.name, kind!);
+        }
+        arrowRoot(top.expr, scope);
+    } finally { TOP_NAMES = new Set(); }
+}
+
+/** The names bound by top-level `const`s of the policy being walked: an inner binding may not reuse one. */
+// state: plumbing — the walk is synchronous and resets it in a finally, so nothing outlives one check.
+let TOP_NAMES: Set<string> = new Set();
+
+const CONST_OUTSIDE = "a `const` outside the function is " + LANGUAGE_MARK + " unless it is bound to a literal (a string, number, boolean, array of strings, regex literal or `new Set([...])`): move it inside, `(c) => { const NAME = …; return <expression>; }`";
+
+/** What a top-level `const` initialiser binds, or undefined when it is not one of the literal kinds. */
+function topLiteral(init: Node): Kind | undefined {
+    switch (init?.type) {
+        case "Lit": return isLiteralValue(init.value) ? "value" : undefined;
+        case "Unary": return init.op === "-" && init.arg?.type === "Lit" && typeof init.arg.value === "number" ? "value" : undefined;
+        case "Array": return Array.isArray(init.elements) && init.elements.every((e: Node) => e?.type === "Lit" && typeof e.value === "string") ? "value" : undefined;
+        case "Regex": return "regex";
+        case "New": return init.ctor === "Set" && init.args?.length === 1 && init.args[0]?.type === "Array" && Array.isArray(init.args[0].elements)
+            && init.args[0].elements.every((e: Node) => e?.type === "Lit" && typeof e.value === "string") ? "set" : undefined;
+        default: return undefined;
+    }
+}
+
+/** Refuse an inner binding that reuses a top-level `const` name. */
+function noShadow(name: string): void {
+    if (TOP_NAMES.has(name)) refuse(`\`${name}\` is already a top-level \`const\`: give the inner binding another name`);
 }
 
 /** The policy's own function: one plain parameter, then an expression or a block of `const`/`for…of` ending in a `return`. */
-function arrowRoot(fn: Node): void {
+function arrowRoot(fn: Node, top: Scope): void {
     if (fn.params.length !== 1 || typeof fn.params[0] !== "string")
         refuse("a policy takes exactly one plain parameter, " + LANGUAGE_MARK + " otherwise: write `(c) => <expression>` and read fields as `c.field`");
-    const scope = new Map<string, Kind>([[fn.params[0], "value"]]);
+    noShadow(fn.params[0]);
+    const scope = new Map<string, Kind>(top);
+    scope.set(fn.params[0], "value");
     const body = fn.body;
     if (body?.type === "ExprBody") { expr(body.expr, scope); return; }
     if (body?.type !== "Block") return refuse("the body of a policy is " + LANGUAGE_MARK + " in this shape: write an expression, or a block ending in one `return <expression>`");
@@ -169,6 +210,7 @@ function statement(s: Node, scope: Scope): Scope {
         case "VarDecl": {
             if (s.kind !== "const") return refuse(`\`${s.kind}\` is ${LANGUAGE_MARK}: bind with \`const\``);
             if (s.pattern) return refuse("destructuring is " + LANGUAGE_MARK + ": bind the value, then read its fields (`const x = c.field;`)");
+            noShadow(s.name);
             const next = new Map(scope);
             next.set(s.name, bind(s.init, scope));
             return next;
@@ -232,6 +274,7 @@ function forOf(s: Node, scope: Scope): Scope {
     if (s.kind !== "const") refuse(`\`${s.kind}\` is ${LANGUAGE_MARK}: loop with \`for (const x of xs)\``);
     if (s.pattern) refuse("destructuring is " + LANGUAGE_MARK + ": loop with `for (const x of xs)` and read the fields off `x`");
     expr(s.iter, scope);
+    noShadow(s.name);
     const inner = new Map(scope);
     inner.set(s.name, "value");
     const stmts: Node[] = s.body?.type === "Block" ? s.body.body : [s.body];
@@ -256,12 +299,11 @@ function loopStatement(st: Node, scope: Scope): void {
 }
 
 /** Which operators a policy has, with the line a refused one gets. */
-const BINARY_OK: ReadonlySet<string> = new Set(["===", "!==", "<", ">"]);
+const BINARY_OK: ReadonlySet<string> = new Set(["===", "!==", "<", ">", "<=", ">="]);
 
 /** The line for a binary operator outside the language. */
 function binaryLine(op: string): string {
     if (op === "==" || op === "!=") return `not allowed in a policy: ${op} coerces; compare with ${op}=`;
-    if (op === "<=" || op === ">=") return `\`${op}\` is ${LANGUAGE_MARK}: use \`${op[0]}\` against the neighbouring value, or \`===\``;
     if (op === "??") return "`??` is " + LANGUAGE_MARK + ": a fact is never missing (reading one the call lacks is refused); use `||` or a ternary";
     if (op === "in" || op === "instanceof") return `\`${op}\` is ${LANGUAGE_MARK}: read the field on \`c\``;
     return `\`${op}\` is ${LANGUAGE_MARK}: a policy compares facts and builds no new values; use \`.includes\`, \`.startsWith\`, \`.slice\` or \`.join\` on the fact itself`;
@@ -289,6 +331,7 @@ function expr(n: Node, scope: Scope, _answer = false): void {
             const kind = scope.get(n.name);
             if (kind === undefined) return refuse(GLOBAL_LINES[n.name] ?? `\`${n.name}\` is ${LANGUAGE_MARK}: a policy names only its parameter, its own \`const\`s and its loop or arrow parameters; read the fact as \`c.field\``);
             if (kind === "set") refuse("a `Set` is " + LANGUAGE_MARK + " as a value: read it with `.has(x)` and `.size` only");
+            if (kind === "regex") refuse("a regex `const` is " + LANGUAGE_MARK + " except as `NAME.test(x)`: call `.test` on it where it is used, do not pass it on");
             return;
         }
         case "Array":
@@ -370,6 +413,7 @@ function call(n: Node, scope: Scope): void {
         const a = n.args[0];
         if (n.args.length !== 1 || a?.type !== "Arrow") refuse(`\`.${m}\` is ${LANGUAGE_MARK} without an inline arrow: write \`.${m}((x) => <expression>)\``);
         const names = plainParams(a.params);
+        names.forEach(noShadow);
         if (names.length < 1 || names.length > 2) refuse(`the arrow of \`.${m}\` is ${LANGUAGE_MARK} with ${names.length} parameters: write \`(x) => <expression>\``);
         if (a.body?.type !== "ExprBody") refuse(`the arrow of \`.${m}\` is ${LANGUAGE_MARK} with a block body: write \`(x) => <expression>\``);
         const inner = new Map(scope);
@@ -379,7 +423,8 @@ function call(n: Node, scope: Scope): void {
     }
     if (f.type === "Member" && f.obj?.type === "New" && m !== "has") expr(f.obj, scope);   // names the constructor
     if (m === "test") {
-        if (f.obj?.type !== "Regex") refuse("`.test` is " + LANGUAGE_MARK + " on anything but a regex literal: write `/…/.test(x)`");
+        if (f.obj?.type === "Ident" && scope.get(f.obj.name) === "regex") { /* a top-level regex const */ }
+        else if (f.obj?.type !== "Regex") refuse("`.test` is " + LANGUAGE_MARK + " on anything but a regex literal: write `/…/.test(x)`");
         if (n.args.length !== 1) refuse("`.test` takes one argument: `/…/.test(x)`");
         n.args.forEach((a: Node) => expr(a, scope));
         return;

@@ -65,12 +65,17 @@ test("every complete function the corpus marks functional passes the walk, excep
     assert.equal(outside, KNOWN_OUTSIDE.size + MODEL_OUTSIDE.length, "every enumerated exception is in the corpus and refused");
 });
 
-test("every source in the corpus that is not a complete function is refused with a line, never admitted", () => {
-    for (const e of corpus) {
-        if (e.shape === "arrow" || e.shape === "zero-param arrow") continue;
-        if (e.shape === "template" && !checkPolicySource(e.src)) continue;   // a template whose text happens to be a function
-        assert.ok(checkPolicySource(e.src), `${e.shape} must not pass: ${e.src}`);
-    }
+/** The non-function corpus shapes that pass since the top-level literal `const` amendment (2026-11-28): a `const` list or Set before the arrow. 229 is `function when(c) {…}`, which parses to the same Arrow node as an arrow. */
+const NOW_ADMITTED = [74, 229, 308, 309, 310, 311, 314, 315, 318];
+
+test("every source in the corpus that is not a complete function is refused with a line, never admitted, except the const-first ones the amendment admits", () => {
+    const passing = [];
+    corpus.forEach((e, i) => {
+        if (e.shape === "arrow" || e.shape === "zero-param arrow") return;
+        if (e.shape === "template" && !checkPolicySource(e.src)) return;   // a template whose text happens to be a function
+        if (!checkPolicySource(e.src)) passing.push(i);
+    });
+    assert.deepEqual(passing, NOW_ADMITTED);
 });
 
 // --- every other policy the code ships, shows or generates ---
@@ -189,7 +194,7 @@ const REFUSED = [
     ["++", "(c) => { const n = 1; n++; return true; }", "bind a new `const`"],
     ["a helper function", "(c) => { const f = (x) => x === 1; return f(1); }", "except as the argument of `.some` or `.every`"],
     ["a helper function declared beside the policy", "const f = (x) => x; (c) => f(1)", "inline the helper"],
-    ["a const beside the policy", 'const OK = ["a"]; (c) => OK.includes(c.host)', "move it inside"],
+    ["a const beside the policy bound to a non-literal", "const OK = [1]; (c) => OK.includes(c.argv.length)", "unless it is bound to a literal"],
     ["recursion", "(c) => { const f = (n) => f(n + 1); return f(0); }", "except as the argument of `.some` or `.every`"],
     ["an arrow that is not .some or .every's", "(c) => c.argv.map((a) => a).length > 0", "use `.some` or `.every`"],
     ["an arrow passed to .includes", "(c) => c.argv.includes((a) => a)", "except as the argument of `.some` or `.every`"],
@@ -230,8 +235,6 @@ const REFUSED = [
     ["a regex literal passed on", "(c) => c.argv.some(/a/)", "write `.some((x) => <expression>)`"],
     ["==", '(c) => c.host == "a.example"', "compare with ==="],
     ["!=", '(c) => c.host != "a.example"', "compare with !=="],
-    ["<=", "(c) => c.argv.length <= 3", "`<`"],
-    [">=", "(c) => c.argv.length >= 3", "`>`"],
     ["??", '(c) => (c.host ?? "a") === "a"', "||"],
     ["arithmetic", "(c) => c.argv.length + 1 === 4", "builds no new values"],
     ["a template literal", "(c) => `${c.host}` === \"a.example\"", "builds no new text"],
@@ -350,8 +353,148 @@ test("no file under src/ imports evalPolicyBeyondLanguage: it is a test seam, ne
     const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
         const f = `${d}/${e.name}`;
         if (e.isDirectory()) walk(f);
-        else if (/\.(ts|tsx|mjs|js)$/.test(e.name) && fs.readFileSync(f, "utf8").includes("evalPolicyBeyondLanguage") && !f.endsWith("readonly-exec/policy-realm.ts")) hits.push(f);
+        else if (/\.(ts|tsx|mjs|js)$/.test(e.name) && !/\.gen\.ts$/.test(e.name) && fs.readFileSync(f, "utf8").includes("evalPolicyBeyondLanguage") && !f.endsWith("readonly-exec/policy-realm.ts")) hits.push(f);
     } };
     walk(new URL("../src", import.meta.url).pathname);
     assert.deepEqual(hits, [], "only policy-realm.ts, which defines it, may name it");
+});
+
+// --- top-level literal consts (ruling of 2026-11-28) ---
+
+const TOP_ADMITTED = [
+    ["a string", 'const H = "a.example"; (c) => c.host === H', "allow"],
+    ["a number", "const N = 3; (c) => c.argv.length === N", "allow"],
+    ["a negative number", "const N = -1; (c) => c.argv.length > N", "allow"],
+    ["a boolean", "const B = false; (c) => c.credentials === B", "allow"],
+    ["an array of strings", 'const HOSTS = ["a.example", "b.example"]; (c) => HOSTS.includes(c.host)', "allow"],
+    ["an array read by .some", 'const WORDS = ["-s", "-x"]; (c) => c.argv.some((a) => WORDS.includes(a))', "allow"],
+    ["a regex literal, receiver of .test", "const RE = /^a\\./; (c) => RE.test(c.host)", "allow"],
+    ["a Set, read with .has", 'const OK = new Set(["git", "npm"]); (c) => OK.has(c.argv[0])', "allow"],
+    ["a Set, read with .size", 'const OK = new Set(["git", "npm"]); (c) => OK.size === 2', "allow"],
+    ["several consts, each read in a block body", 'const A = "git"; const L = ["status"]; (c) => { const first = c.argv[0]; return first === A && L.includes(c.argv[1]); }', "allow"],
+    ["a const read inside a for…of body", 'const BAD = ["--force"]; (c) => { for (const a of c.argv) if (BAD.includes(a)) return false; return true; }', "allow"],
+    ["a const that does not match", 'const H = "b.example"; (c) => c.host === H', undefined],
+];
+for (const [name, src, want] of TOP_ADMITTED) {
+    test(`admitted top-level const: ${name}`, () => {
+        assert.equal(checkPolicySource(src), undefined, src);
+        const r = answer(src);
+        assert.equal(r.broken, undefined, `${src} broke: ${r.broken}`);
+        assert.equal(r.decision, want, src);
+    });
+}
+
+test("a top-level regex const is the receiver of .test and nothing else; a top-level Set const is read with .has and .size only", () => {
+    for (const src of [
+        "const RE = /a/; (c) => c.argv.some(RE)",
+        "const RE = /a/; (c) => RE === RE",
+        "const RE = /a/; (c) => RE.source === \"a\"",
+        'const S = new Set(["a"]); (c) => S === S',
+        'const S = new Set(["a"]); (c) => [S].length === 1',
+        'const S = new Set(["a"]); (c) => { S.add("b"); return true; }',
+        'const S = new Set(["a"]); (c) => S.forEach === S.forEach',
+    ]) assert.ok(checkPolicySource(src), src);
+});
+
+// --- every top-level initialiser kind that is not a literal is refused, the kinds read from the parser ---
+
+test("every parser node kind other than the literal ones is refused as a top-level const initialiser (default-refuse)", () => {
+    const kinds = new Set([...read("src/readonly-exec/parser.ts").matchAll(/type: "(\w+)"/g)].map((m) => m[1]));
+    const withShape = new Set(["Lit", "Unary", "Array", "Regex", "New"]);   // admitted in one shape only: the rows below try the others
+    let n = 0;
+    for (const k of kinds) {
+        if (withShape.has(k)) continue;
+        n++;
+        const tree = { type: "Program", body: [{ type: "VarDecl", kind: "const", name: "X", init: { type: k } }, { type: "ExprStmt", expr: { type: "Arrow", params: ["c"], body: { type: "ExprBody", expr: { type: "Lit", value: true } } } }] };
+        assert.throws(() => checkPolicyTree(tree), PolicyLanguageError, `${k} as a top-level initialiser`);
+    }
+    assert.ok(n >= 15, `kinds tried: ${n}`);
+    // The kinds with an admitted shape, bare (no content) and in every shape that is not it.
+    for (const k of ["Lit", "Unary", "Array", "New"]) {
+        const tree = { type: "Program", body: [{ type: "VarDecl", kind: "const", name: "X", init: { type: k } }, { type: "ExprStmt", expr: { type: "Arrow", params: ["c"], body: { type: "ExprBody", expr: { type: "Lit", value: true } } } }] };
+        assert.throws(() => checkPolicyTree(tree), PolicyLanguageError, `a bare ${k}`);
+    }
+});
+
+const TOP_REFUSED = [
+    ["an arrow", "const F = (x) => x; (c) => F(1)", "helper function"],
+    ["a function", "const F = function (x) { return x; }; (c) => F(1)", "helper function"],
+    ["an object", "const O = { a: 1 }; (c) => O.a === 1", "bound to a literal"],
+    ["a template", "const T = `x`; (c) => T === c.host", "bound to a literal"],
+    ["a call", "const C = [].concat([]); (c) => C.length === 0", "bound to a literal"],
+    ["a member read", "const M = [\"a\"].length; (c) => M === 1", "bound to a literal"],
+    ["another name", 'const A = "a"; const B = A; (c) => B === c.host', "bound to a literal"],
+    ["new Map", "const M = new Map(); (c) => M.size === 0", "bound to a literal"],
+    ["new RegExp", 'const R = new RegExp("a"); (c) => R.test(c.host)', "bound to a literal"],
+    ["new Set of a non-literal", "const S = new Set(c0); (c) => S.has(c.host)", "bound to a literal"],
+    ["new Set of numbers", "const S = new Set([1, 2]); (c) => S.has(c.argv.length)", "bound to a literal"],
+    ["an array holding a number", "const L = [1]; (c) => L.includes(c.argv.length)", "bound to a literal"],
+    ["an array holding a name", 'const A = "a"; const L = [A]; (c) => L.includes(c.host)', "bound to a literal"],
+    ["a spread array", 'const A = ["a"]; const L = [...A]; (c) => L.includes(c.host)', "bound to a literal"],
+    ["a unary", "const U = !true; (c) => U", "bound to a literal"],
+    ["a binary", 'const B = "a" + "b"; (c) => c.host === B', "bound to a literal"],
+    ["a conditional", 'const C = true ? "a" : "b"; (c) => c.host === C', "bound to a literal"],
+    ["null", "const N = null; (c) => c.host === N", "bound to a literal"],
+    ["undefined", "const U = undefined; (c) => c.host === U", "bound to a literal"],
+    ["an assignment", "const A = (B = 1); (c) => true", "bound to a literal"],
+    ["an await", "const A = await 1; (c) => true", "bound to a literal"],
+    ["a let", 'let H = "a"; (c) => c.host === H', "helper function or a second statement"],
+    ["a destructuring", 'const { a } = { a: 1 }; (c) => a === 1', "helper function or a second statement"],
+    ["a const after the function", '(c) => true; const H = "a";', "second statement"],
+];
+for (const [name, src, fragment] of TOP_REFUSED) {
+    test(`refused top-level const: ${name}`, () => {
+        const line = checkPolicySource(src);
+        assert.ok(line, `${src} must be refused`);
+        assert.ok(line.includes(fragment), `${name}: ${line}`);
+    });
+}
+
+// --- an inner binding may not reuse a top-level const name ---
+
+for (const [name, src] of [
+    ["a body const", 'const H = "a"; (c) => { const H = "b"; return c.host === H; }'],
+    ["a for…of variable", 'const H = "a"; (c) => { for (const H of c.argv) if (H === "x") return true; return false; }'],
+    ["an arrow parameter", 'const H = "a"; (c) => c.argv.some((H) => H === "x")'],
+    ["the policy's own parameter", 'const c = "a"; (c) => true'],
+    ["a second arrow parameter", 'const I = "a"; (c) => c.argv.some((a, I) => a === "x")'],
+    ["the same top-level name twice", 'const H = "a"; const H = "b"; (c) => c.host === H'],
+]) test(`shadowing a top-level const is refused: ${name}`, () => {
+    const line = checkPolicySource(src);
+    assert.match(line ?? "", /^`\w+` is already a top-level `const`: give the inner binding another name$/, src);
+});
+
+test("a name that is not a top-level const may be reused freely", () => {
+    assert.equal(checkPolicySource('const H = "a"; (c) => c.argv.some((a) => a === H) && c.argv.every((a) => a !== "z")'), undefined);
+});
+
+// --- same-type <= and >= ---
+
+for (const [name, src, want] of [
+    ["<= on numbers, equal", "(c) => c.argv.length <= 3", "allow"],
+    ["<= on numbers, less", "(c) => c.argv.length <= 4", "allow"],
+    ["<= on numbers, greater", "(c) => c.argv.length <= 2", undefined],
+    [">= on numbers, equal", "(c) => c.argv.length >= 3", "allow"],
+    [">= on numbers, greater", "(c) => c.argv.length >= 2", "allow"],
+    [">= on numbers, less", "(c) => c.argv.length >= 4", undefined],
+    ["<= on strings", '(c) => c.host <= "b"', "allow"],
+    [">= on strings", '(c) => c.host >= "a"', "allow"],
+]) test(`admitted: ${name}`, () => {
+    assert.equal(checkPolicySource(src), undefined, src);
+    const r = answer(src);
+    assert.equal(r.broken, undefined, r.broken);
+    assert.equal(r.decision, want, src);
+});
+
+for (const [name, src] of [
+    ["<= number against string", '(c) => c.argv.length <= "3"'],
+    [">= string against number", "(c) => c.host >= 3"],
+    ["<= string against number", "(c) => c.host <= 3"],
+    [">= number against boolean", "(c) => c.argv.length >= true"],
+]) test(`refused (at run time, as < and > are): ${name}`, () => {
+    assert.equal(checkPolicySource(src), undefined, "the walk admits the operator");
+    const r = answer(src);
+    assert.equal(r.decision, undefined);
+    assert.match(r.broken ?? "", /coerces/, src);
+    assert.match(evalPolicy(src.replace(/<=|>=/, (m) => m[0]), FACTS, "allow").broken ?? "", /coerces/, "and so is the bare < or >");
 });
