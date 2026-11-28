@@ -90,7 +90,7 @@ and `new URL(<string>)` read through its string properties only (`new URL`: admi
 
 AMENDED 2026-11-28 (Shane, in the coordinator's session): a leading top-level `const` bound to a literal, and same-type `<=`/`>=`, are admitted: nine of the thirteen model answers the walk newly refused opened with a top-level `const`, and `>=` appears in five model answers, each `c.argv.length >= 2`.
 
-2026-11-28 (coordinator): a `function` declaration as the policy is refused; only `(c) => <expression>` is the policy.
+2026-11-28 (coordinator): a `function` declaration as the policy is refused; only `(c) =>` is the policy.
 
 "Same-type" for `<`, `>`, `<=` and `>=` is checked when the policy RUNS, not when it is saved: a mixed-type comparison (`c.argv.length >= "2"`) breaks the policy, so the call asks.
 
