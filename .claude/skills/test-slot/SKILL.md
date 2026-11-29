@@ -126,4 +126,8 @@ A DETACHED job runs in its own process, in the ticket's cwd, with a RECORDED sub
 ## The limit
 
 It covers only the runners above, in clones that have pulled it. A direct `node --import tsx --test <file>` does not
-queue, and a runner in an older clone ignores the queue: before either, check `pgrep -f 'node --import tsx --test'` and wait if another run is going.
+queue, and a runner in a clone whose copy predates 2026-11-22 does worse than ignore the queue: it reaps this machine's
+queue under its own locale, reads live jobs as a reused pid and frees their slots (2026-11-29 14:07:28Z: two running
+suites `lost`, three waiting tickets `abandoned`, a run granted while both suites still ran). Before either, check
+`pgrep -f 'node --import tsx --test'` and wait if another run is going. A current copy names such a writer once per
+queue folder, and `grep -c sameStart scripts/test-slot.mjs` is 0 on a clone that must pull.
