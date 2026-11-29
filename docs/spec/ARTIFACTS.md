@@ -140,16 +140,25 @@ What a script can reach is one table, and nothing else is in scope:
 `window`, `top`, `parent`, `location`, `fetch`, `XMLHttpRequest`, `WebSocket`, `RTCPeerConnection`, `open`,
 `document.cookie` are not names in scope: the channels they open are ABSENT, not closed.
 
-**Halting.** The dialect halts by construction (no `while`, no `for(;;)`, `for…of` over held collections, bounded
-call depth), and every run and every event handler has a step budget. An artifact cannot hang the chat on any
-surface, the phone included.
+**Halting.** Every run and every event handler has a step budget, and that budget is what bounds a loop: the
+dialect admits `while` and `do…while`, which the language cannot prove halt. Each pass costs steps, and a script that
+spends its whole budget stops with the `ResourceStop` text ("Stopped: the script used its whole step budget (N steps)
+and nothing it computed, printed or added was kept. Bound the loop or narrow the work."), drawn by the host on the
+artifact and returned to the model. A loop whose test is always true and whose body has no `return` is refused before
+it runs ("Not run: the loop has a test that is always true…"). `for(;;)` is not in the dialect; `for…of` walks held
+collections; call depth is bounded. An artifact cannot hang the chat on any surface, the phone included.
 
-**`while` later, in this realm only.** The step budget bounds a loop the language cannot prove halts, so a `while`
-here would cost a step per pass and end in "out of budget at line N", drawn by the host on the artifact and returned
-to the model. The other realms keep refusing it, with adversarial tests saying so. A long computation that keeps
-running without blocking needs a time-sliced evaluator: a further extension. Proposed after the spike, not measured:
-in a worker a long run blocks neither the frame nor the chat, and the frame can terminate the worker on a deadline,
-which may make the time slicing unnecessary.
+**Which realms have `while`** (built 2026-11-28, #2136):
+
+| Realm | `while` / `do…while` |
+| --- | --- |
+| the `exec` dialect | admitted, bounded by the step budget |
+| the artifact realm | not built in the extension; the spike's harness (`tests/e2e/artifact-wall.spec.mjs`, its worker `tests/e2e/fixtures/artifact-wall/eval-worker.ts`) runs the same `evalReadonly`, so the realm has them, and that e2e asserts a spent budget's ResourceStop text |
+| the policy language | refused when the policy is parsed (`policy-realm.ts`): a policy loops with `for (const x of …)` over what the call holds |
+
+A long computation that keeps running without blocking needs a time-sliced evaluator: a further extension. Proposed
+after the spike, not measured: in a worker a long run blocks neither the frame nor the chat, and the frame can
+terminate the worker on a deadline, which may make the time slicing unnecessary.
 
 **What it costs.** No third-party libraries: charts are our own components in the frame (`<ml-chart>`, beside the
 styled components below) or a `python_exec` figure through a pointer. The dialect's syntax, not all of JavaScript.
@@ -227,7 +236,7 @@ AGENTS.md requires for a new agent tool and a new `ml.*` member.
 3. Keep as page (personal artifacts).
 4. Data sources: live data the HOST fetches under a per-origin grant; the page never holds a token.
 5. Actions: a button that makes a gated tool call, rememberable like a policy.
-6. `while` in the artifact realm; a time-sliced evaluator.
+6. A time-sliced evaluator (`while` itself is in the dialect since #2136, so the artifact realm has it).
 
 ## Open questions
 
