@@ -393,11 +393,10 @@ line for what was cut inside. `strippedInside` reaches the chat page, the phone 
 
 Still without a pill: the stored Out render and `ml.sh` spans (`forStored`, each string scrubbed apart), the live stream
 (`forLive`, which scrubs after the stream's clip and holds a tail; the settled step draws the pill), session rows
-(`forRow`), the run log (`forPerson`), `ml.current.tasks`' tail column, the mount's `*` filler (no name; when
-session-store's rulings 100/101 land, a match that is an occurrence becomes a per-name `RDCT…` fake and one that is not
-(a form under 8 bytes, a GitHub token, a doubtful overlap) still reads `*`; neither carries a marker, so neither draws a
-pill. Whichever PR lands second words this clause so), and the config's `[API key]` placeholders (not registered
-secrets).
+(`forRow`), the run log (`forPerson`), `ml.current.tasks`' tail column, the mount's stand-ins (rulings 100/101: a match
+that is an occurrence reads as its name's `RDCT…` fake, and one that is not, a form under 8 bytes, a GitHub token or a
+partial overlap, reads `*`; neither carries a marker, so neither draws a pill), and the config's `[API key]`
+placeholders (not registered secrets).
 
 ## Open questions
 
