@@ -221,6 +221,19 @@ export function fakeSecretBytes(bytes: Uint8Array, forms: readonly FakedForm[]):
     return matches.length + tokens.length;
 }
 
+/**
+ * A text masked as {@link fakeSecretBytes} masks its UTF-8 bytes: for a worker-served input to a cell (a table's cells, a
+ * stored whole, ruling 133), with the forms of `sessionFakeForms(session)`. A match is a whole form's bytes, so the
+ * result is still valid UTF-8 and keeps the text's byte length.
+ * @param text the text
+ * @param forms the session's forms with their fakes
+ * @returns the text, unchanged when nothing matched
+ */
+export function fakeSecretText(text: string, forms: readonly FakedForm[]): string {
+    const bytes = utf8.encode(text);
+    return fakeSecretBytes(bytes, forms) ? new TextDecoder().decode(bytes) : text;
+}
+
 /** One slot in a written content: a fake (its form's place) or a marker (its text). */
 export interface Slot { at: number; end: number; form?: number; marker?: string }
 

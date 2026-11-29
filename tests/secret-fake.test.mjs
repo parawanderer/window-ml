@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-    sessionFakeKey, deriveFakes, formMatches, fakeOverlap, fakeSecretBytes, findSlots, resolveSlots, applySplice, FAKE_MIN, namedForms,
+    sessionFakeKey, deriveFakes, formMatches, fakeOverlap, fakeSecretBytes, findSlots, resolveSlots, applySplice, FAKE_MIN, namedForms, fakeSecretText,
 } from "../src/secret-fake.ts";
 import { secretFieldsOf, secretsOf } from "../src/secret-scrub.ts";
 
@@ -266,4 +266,15 @@ test("adding a registry entry leaves every earlier fake unchanged", async () => 
     const before = await derive(namedForms(fields, [{ name: "A", value: "value-aaaaaaaa" }]));
     const after = await derive(namedForms(fields, [{ name: "A", value: "value-aaaaaaaa" }, { name: "B", value: "value-bbbbbbbb" }]));
     for (const f of before) assert.equal(after.find((g) => g.find === f.find)?.fake, f.fake);
+});
+
+// --- a text masked for a worker-served input (ruling 133) ---
+
+test("fakeSecretText: a table cell reads its occurrence as the fake, keeps its byte length and its other characters, and is the same string when nothing matched", async () => {
+    const forms = await derive([nf("tok", "välue-1234567")]);
+    const cell = "naïve välue-1234567 ✓";
+    const out = fakeSecretText(cell, forms);
+    assert.equal(out, `naïve ${forms[0].fake} ✓`);
+    assert.equal(enc(out).length, enc(cell).length);
+    assert.equal(fakeSecretText("nothing here", forms), "nothing here");
 });
