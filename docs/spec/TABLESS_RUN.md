@@ -323,6 +323,13 @@ Shane asked for it by name (2026-11-23, through the coordinator), ahead of steps
   the tab's title on a run with a tab; between turns only, saying while a turn runs that picking waits for it to end.
   The no-tab banner loses "Bring it here". `detachedResume` is a new capability, because `detached` shipped meaning
   `agent.start` only; a runtime without it keeps the bar. The phone keeps the bar for now.
+- **An eviction between the resume and the next send** takes the hold: `bgRuns` and its note (`run.moved`, lost on
+  worker eviction) are worker memory, and a settled run writes no `ml_bgrun_` snapshot. The new worker lists the
+  session with no `background` and no tab, so the chat page resumes on the next send again; a send from the row the
+  page held before is refused (`unavailable`, "the tab this session ran on is closed") and keeps its text. The second
+  resume writes the note afresh (the first went, unread, with the eviction), so the model reads the line once. Nothing new is kept,
+  so `docs/dev/state.md` needs no row: the hold is its finished-run row's `bgRuns`, the note the declared `run.moved`.
+  Row: `tests/no-tab-run.test.mjs`, "a run resumed with no tab and evicted before its next message is not held".
 - Tests: `tests/no-tab-run.test.mjs`, "resuming with no tab"; `tests/chat-core.test.mjs`, `resumesOnSend` and the
   first send; `tests/e2e/chat-web.spec.mjs` and `tests/e2e/chat-page.spec.mjs` for the chip and the composer.
 

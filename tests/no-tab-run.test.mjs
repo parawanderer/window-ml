@@ -261,7 +261,16 @@ async function restarted({ script = [], pyHeld, tools } = {}) {
     assert.ok(await until(() => !first.live() && first.bodies().length >= 1), "the first turn settles");
     assert.ok(await storedRow(indexedDB, first.hash), "the session is in the store before the restart reads it");
     // A restart keeps local storage (the session index's rows, the handed-over runs) and the store; it loses worker memory.
-    const local = structuredClone(first.bg.localStore);
+    return boot({ indexedDB, from: first.bg, hash: first.hash, script, pyHeld });
+}
+
+/**
+ * A NEW worker over another's store and local storage, with its worker memory gone (the `ml_bgrun_` snapshots too: a
+ * settled run's is deleted when its turn ends), as an eviction leaves it. Tab 7 is gone; tab 8 is open.
+ * @returns as {@link restarted}
+ */
+async function boot({ indexedDB, from, hash, script = [], pyHeld }) {
+    const local = structuredClone(from.localStore);
     for (const k of Object.keys(local)) if (k.startsWith("ml_bgrun_")) delete local[k];
     const bg = loadBackground({
         indexedDB, local, ...(pyHeld ? { pyHeld } : {}),
@@ -278,7 +287,6 @@ async function restarted({ script = [], pyHeld, tools } = {}) {
     });
     const port = bg.connect("ml-sessions", PAGE);
     port.send({ type: "sessions" });
-    const hash = first.hash;
     const rows = () => {
         const map = new Map();
         for (const m of port.messages) {
@@ -299,7 +307,7 @@ async function restarted({ script = [], pyHeld, tools } = {}) {
     };
     const bodies = () => bg.calls.filter((c) => c.url.includes("/chat/completions")).map((c) => c.body);
     const live = () => bg.context.__mlRunStateForTest().controllers.includes(hash);
-    return { bg, hash, port, rows, command, bodies, live, script };
+    return { bg, hash, port, rows, command, bodies, live, script, indexedDB };
 }
 const session = (hash) => ({ runtime: "local", hash });
 /** The stored row of a saved session, once the worker has written it (tests/background-sessions.test.js `storedRow`). */
@@ -356,6 +364,30 @@ test("the resume note says the Python names are gone only when the offscreen sid
         assert.equal(/Its Python namespace was not kept: names defined in earlier cells are gone\./.test(note), said, `namespace held: ${held}; ${note}`);
         assert.ok(!/ {2}/.test(note), "no run of two spaces in the note");
     }
+});
+
+test("a run resumed with no tab and evicted before its next message is not held: its row drops noTab, a plain send is refused, and resuming again gives the model the line once", T, async () => {
+    const r = await restarted();
+    const res = await r.command({ type: "session.resume", session: session(r.hash), target: { kind: "detached" } });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.ok(await until(() => r.rows().get(r.hash)?.background?.noTab === true), "control: held with no tab");
+    // The hold and its note are worker memory (`bgRuns`, `moved`): nothing of them is stored, so the eviction takes both.
+    assert.ok(!Object.keys(r.bg.localStore).some((k) => k === `ml_bgrun_${r.hash}`), "the hold writes no run snapshot");
+    const e = await boot({ indexedDB: r.indexedDB, from: r.bg, hash: r.hash });
+    assert.ok(await until(() => e.rows().get(r.hash)), "the session is listed after the eviction");
+    assert.equal(e.rows().get(r.hash).background, undefined, "its row no longer says it is held with no tab");
+    assert.equal(e.rows().get(r.hash).page?.tabId, undefined, "nor on a tab: the chat page offers the resume on send again");
+    // A page that sends from the row it had before the eviction is refused, and keeps its text (`sendHeld`).
+    const stale = await e.command({ type: "session.send", session: session(r.hash), text: "go on" });
+    assert.equal(stale.ok, false, JSON.stringify(stale));
+    assert.equal(stale.error.code, "unavailable", JSON.stringify(stale));
+    assert.match(stale.error.message, /the tab this session ran on is closed/);
+    const again = await e.command({ type: "session.resume", session: session(r.hash), target: { kind: "detached" } });
+    assert.equal(again.ok, true, JSON.stringify(again));
+    const sent = await e.command({ type: "session.send", session: session(r.hash), text: "go on" });
+    assert.equal(sent.ok, true, JSON.stringify(sent));
+    assert.ok(await until(() => !e.live() && e.bodies().length >= 1), "the turn ends");
+    assert.equal(readText(e.bodies()[0]).split("[this session was resumed with no tab:").length - 1, 1, "the model reads the line once");
 });
 
 test("session.resume with no tab of a run held on an open tab is refused; one already held with no tab is answered as done", T, async () => {

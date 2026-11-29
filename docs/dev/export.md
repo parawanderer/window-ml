@@ -124,7 +124,7 @@ otherwise. `ExportPhaseKind` is open for the same reason; the variant in sight i
 ended up, since an in-process tool can reach a VM/container over IPC unobservably. When that endpoint ships
 it must report its own measured eval time, or the span is the tool plus the network as one number — the trap
 
-**Schema widening, 2026-11-26 (no version bump).** `ExportResume.url` is optional: a resume with NO tab
+**Schema widening, 2026-11-28 (no version bump).** `ExportResume.url` is optional: a resume with NO tab
 (`session.resume` with a `detached` target, TABLESS_RUN.md, "Resuming with no page") names no page, so the field is
 absent and `fromUrl` still says where it was. Both exports write it as "resumed with no tab". It only accepts more, so
 `x-schemaVersion` stays 1; a consumer that generated models from the old file should regenerate, since the field becomes
