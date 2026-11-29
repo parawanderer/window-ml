@@ -3048,6 +3048,24 @@
           ],
           "additionalProperties": true
         },
+        "stopped": {
+          "description": "JS worker cells inside: the bound that stopped the cell (since #2136 a trip is answered, not asked), as `budget` and the bound's name; absent for a cell that ran to its end.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "budget"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": true
+        },
         "lifted": {
           "description": "JS inside cells: the host functions called, largest charge first.",
           "type": "array",
@@ -3615,7 +3633,7 @@
       "description": "One resume: where the session went, where it had been, how long it sat, and what did not come with it.",
       "properties": {
         "url": {
-          "description": "The page it resumed ON.",
+          "description": "The page it resumed ON. Absent for a resume with NO tab (TABLESS_RUN.md, \"Resuming with no page\").",
           "type": "string"
         },
         "fromUrl": {
@@ -3646,7 +3664,6 @@
         }
       },
       "required": [
-        "url",
         "at",
         "afterMs",
         "dropped"

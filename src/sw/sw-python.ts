@@ -687,6 +687,18 @@ export function pythonBundlePresent(): Promise<boolean> {
 }
 
 /**
+ * Whether the run's Python namespace is still held in the offscreen document (offscreen.ts `PY_HAS_RUN`). With no
+ * offscreen document open there is none, and none is opened to ask.
+ * @param runId the run
+ * @returns true when some worker holds a dict for it; false when none does or the sandbox did not answer
+ */
+export async function pythonNamespaceHeld(runId: string): Promise<boolean> {
+    if (!(await chrome.offscreen?.hasDocument?.().catch(() => false))) return false;
+    const res = await Promise.resolve(chrome.runtime.sendMessage({ type: "PY_HAS_RUN", run: runId })).catch(() => undefined) as { held?: boolean } | undefined;
+    return res?.held === true;
+}
+
+/**
  * A tier 3 library op in a sandbox of its own (principal `library`, never a run's or a page's): `shape`, the card's
  * derived verdict, nothing of the library run; `load`, its load after the person's yes, whose check is the enforce layer.
  * @param op which

@@ -324,9 +324,11 @@ with the reason, and what was stored by then is released. The pointers ride `Sta
 page's own payload, honoured only on a worker-built run), so the shelf comes back after a worker eviction. A message
 to a run under way was refused a PDF then; "Every attachment to an agent run as a pointer" below lifted that.
 
-**Built (2026-11-12, `ml.dereference`).** Code reads an attached file as the tool does: `await
-ml.dereference("@file:3fa91c2", { pipe: "pages 3-5" })` answers the PDF's `<page>` sections (a text file's text), and
-the value's `file` says what it is (`name`, `type`, `bytes`, `turn`, and `pages` or `lines`); `tool` is `"attached"`.
+**Built (2026-11-12, `ml.dereference`; masked for code since #2199).** Code reads an attached file's text as the
+`/files` mount gives it: masked, with `file.name` the name a listing shows ("Names under `/files`", rule 5); the tool
+reads it unmasked, and its result crosses `forModel`. `await ml.dereference("@file:3fa91c2", { pipe: "pages 3-5" })`
+answers the PDF's `<page>` sections (a text file's text), and the value's `file` says what it is (`name`, `type`,
+`bytes`, `turn`, and `pages` or `lines`); `tool` is `"attached"`.
 It is read in the worker from the run's held rows, by a read-only survey, an approved exec's isolated world, or a
 Python cell over the wire; the store key never leaves the worker. An exec in the page's main world is refused it, as a
 stored text is not read whole there. The pointer macro stays `@tool:`'s alone. Held back: a `pages` array on the value
@@ -912,7 +914,12 @@ one mount type over the reader" holds the rule). So a masked value keeps its len
 file a text read's length equals `stat`'s size, and the model is not told which secret was hidden (the coordinator,
 2026-11-20 to 22). The exec's result then crosses `forModel` as every tool result does. The residual is the mask's
 (#2058): a value in another encoding (UTF-16) or inside a compressed or encoded container (a deflated zip member, gzip)
-is not matched.
+is not matched. `ml.dereference` of an attached file from code (a Python cell, an isolated exec, a survey) is masked by
+the same function, before any pipe runs (`derefWhole`, `src/sw/worker-readonly-ml.ts`). When the registered values
+cannot be read, a code caller gets a `Failed` answer and never the unmasked text, and the tool's head line, which names
+the file, never reaches code. What it masks is the file's
+extracted text, which for a PDF no stored bytes correspond to, so a value the extraction split or rewrote is not matched
+either: a line break or a hyphen inside it, columns interleaved, a ligature, a value the PDF reader drops.
 
 RULED 2026-11-22 (Shane, ruling 101), not built: the `*` becomes a per-secret fake value of the same length, and a
 fake or a marker written back to the file that holds the value is restored from that file's own bytes (ruling 100).
@@ -1011,6 +1018,19 @@ RULED 2026-11-17 (Shane's idea, the details the coordinator's calls, in the coor
    or host call from `src/chat/`. Any host of the renderer (the extension, a later VS Code extension) sends the
    identical command and gets the identical answer. The first item is hiding or unhiding a path as a secret; the
    command and its handler are files-host's hide-list spec's, and this spec only references them.
+   BUILT (slice 1b). On a shown row of the `/files/` shelf: Hide, which sends `policy.files` `add` `hide` with the row's
+   stored path as a literal `/files/…` source and scope `session`. On a hidden row: Show, which first asks the person
+   to confirm that the model can read the file from its next cell. Confirmed, it sends `remove` with `hiddenBy` when
+   `unhide` is `remove`, and a removal that answers `confirm` shows what else it exposes before it is sent again with
+   `confirm: true`. When `unhide` is `show`, it sends `add` `show` with the row's stored path and scope `session`. A
+   literal session `show` wins over a session `hide` on an ancestor or by a glob, and over every global rule and
+   default, so the directory's rule and the file's siblings stay hidden. A directory row whose `unhide` is `show` has
+   no Show, since a `show` releases what it matches and nothing under it; one whose `unhide` is `remove` has Show by
+   removal, whose confirmation says the model can read the folder and everything in it that no other rule hides. A
+   refusal is shown as its sentence. The menu is offered only on a page the runtime listed with `detail`, which is
+   this browser's, because a rule matches stored paths and a hub client holds only shown ones; with remote unhide
+   deferred (item 7), a hub client has no menu in 1b. No item is offered on a path whose stored segments hold `*`, `?`
+   or `[`, which a literal source would read as a glob. Global scope stays on the policy page in 1b.
 3. **A hidden file is listed by name, with its hidden state.** The browser never reads its bytes, to preview, size or
    anything else.
 4. **The menu is the person's gesture only.** No model tool, no `ml.fs` member and no page-started message reaches
@@ -2303,7 +2323,9 @@ is the one place every front end lists and opens through, so the rule is there.
    them only by their stored names, which it is never shown, and the person sees both in the panel, each under the
    one shown name with its real name beside it on this device (rule 9).
 5. An error names the path as the caller wrote it, never a stored name: open, stat, the write side, a commit's
-   refusal and a discarded file's report alike.
+   refusal and a discarded file's report alike. `ml.table`'s errors over a file name the source as written
+   (`@file:<id>` or the `/files` path), each code with its own sentence (`src/python/table-answer.ts`), and a code
+   caller's `ml.dereference` of an attached file gives the shown name in `file.name`, never the stored one.
 6. One lookup serves open, stat, opendir, unlink, rename (both ends), mkdir, rmdir and a create. A create on a shown
    name addresses that file (an exclusive create is `EEXIST`), never a second one.
 7. The cursor is not a path: it is the last entry's ordinal among those sharing its shown name, then that shown name
@@ -2318,8 +2340,8 @@ is the one place every front end lists and opens through, so the rule is there.
    a listing the extension's own pages ask for on this device (the offscreen caller the files panel adds). It never
    rides the hub, an event (`files-changed`), an export, the run log, `ml.fs` or the Python mount; over the hub the
    panel shows the shown name. The human-only state inspector (`session.files`) lists stored names, on the
-   extension's own pages only. NOT BUILT yet: the reader's `realName` option, off by default, lands in the PR after
-   this one; until then the panel has the shown name only.
+   extension's own pages only. The reader's `detail` option, off by default, adds `realName` (and a hidden entry's
+   deciding rule); only `files.list` from this browser's own pages sets it, and `ml.fs` and Python's mount never do.
 
 The exact match keeps two cases working: an attached name that holds the marker text itself, and a file written
 before the value in its name was registered, both open by the name the cell wrote. Python's mount lists both entries

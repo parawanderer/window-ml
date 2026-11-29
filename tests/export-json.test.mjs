@@ -470,3 +470,18 @@ test("a chat's JSON export carries its tool calls, each with its `turn`", () => 
     assert.equal(doc.session.steps[0].turn, "def-1");
     assert.equal(doc.session.steps[0].result, "text");
 });
+
+// --- a resume with no tab: the divider's `url` is absent (TABLESS_RUN.md, "Resuming with no page") ---
+
+test("UPGRADE: a resume with no tab carries no `url`, beside an old one that does", () => {
+    const doc = sessionToJson(agentSession({
+        resumes: [
+            { id: "abc12345-r1", ts: 1_700_086_400_000, url: "https://new.example/page", afterMs: 1000, dropped: ["approval grants"] },
+            { id: "abc12345-r2", ts: 1_700_172_800_000, fromUrl: "https://new.example/page", afterMs: 2000, dropped: ["approval grants"] },
+        ],
+    }));
+    const r = doc.session.resumes;
+    assert.equal(r[0].url, "https://new.example/page");
+    assert.equal("url" in r[1], false, "no page is named for a resume with no tab");
+    assert.equal(r[1].fromUrl, "https://new.example/page");
+});

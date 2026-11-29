@@ -141,7 +141,7 @@ export interface CommandDeps {
     removeFilesRule?(hash: string, id: string, confirmed: boolean): { removed: true } | { removed: false; why: "unknown" | "confirm"; exposes?: string[] };
     /** one page of one directory of a session's `/files/`, under its shown names, read in the offscreen document
      *  (files-list-serve.ts); the command's own failure with its sentence, or the page */
-    listFiles?(hash: string, path: string, opts: { cursor?: string; limit?: number }): Promise<{ ok: FilesListing } | { fail: "invalid" | "not-found"; message: string }>;
+    listFiles?(hash: string, path: string, opts: { cursor?: string; limit?: number; detail?: boolean }): Promise<{ ok: FilesListing } | { fail: "invalid" | "not-found"; message: string }>;
     /** name a session (a capped, non-empty title), or with null return it to a generated title */
     renameSession(hash: string, title: string | null): void;
     /** every event this runtime still holds for a session, oldest first; empty when it holds none */
@@ -157,8 +157,16 @@ export interface CommandDeps {
     runPolicyLabels?(hash: string): string[];
     /** The run policies a session LOST when it was archived, and when (sw-policies.ts), for the note's `dropped`. */
     archivedPolicyLoss?(hash: string): { at: number; labels: string[] } | undefined;
-    /** note in the session's own transcript that it has been picked up on another page */
-    noteResumed(hash: string, tabId: number, note: { id: string; url: string; fromUrl?: string; afterMs: number; dropped: string[]; kept?: string[] }): void;
+    /**
+     * Hand a saved run back to this worker with NO tab (`AgentTarget` `detached`, TABLESS_RUN.md step 4): held as a closed
+     * tab leaves a run, its next message a turn with no page. `"held"` when the worker holds it so now, or already did;
+     * `"on-tab"` when it holds it on an open tab. Absent where the runtime offers none (`capabilities.detachedResume`).
+     * `fromUrl`: the page it was last on, which the model's note names (the payload's `pageUrl` when absent).
+     */
+    resumeDetached?(hash: string, history: SessionHistory, fromUrl?: string): Promise<"held" | "on-tab" | "none">;
+    /** note in the session's own transcript that it has been picked up on another page, or with none (`url` and `tabId`
+     *  absent) */
+    noteResumed(hash: string, tabId: number | undefined, note: { id: string; url?: string; fromUrl?: string; afterMs: number; dropped: string[]; kept?: string[] }): void;
     /** start a run on a tab, assembled in the worker (`startUserRun`), never by the page it acts on; resolves with how it started */
     /** `error`: why nothing started, in words the person can act on */
     startAgent(tabId: number, opts: { task: string; images?: string[]; files?: SentFile[]; model?: string; maxSteps?: number; vision?: true; stream?: true; asIs?: string[] }, origin?: PromptOrigin): Promise<{ outcome: PageOutcome | "started"; hash?: string; error?: string }>;
@@ -336,8 +344,6 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
             catch (err) { return { error: fail("failed", `could not start on ${url} — ${(err as Error)?.message || err}`) }; }
         }
         if (target?.kind === "headless") return { error: fail("unsupported", "this browser has no headless runtime") };
-        // A resume with no tab is TABLESS_RUN.md's step 4, not built: said, never read as a malformed target.
-        if (target?.kind === "detached") return { error: fail("unsupported", "this browser cannot resume a session with no tab yet") };
         return { error: fail("invalid", "a run needs a target: a tab, or a blank tab") };
     };
 
@@ -358,6 +364,31 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
             if (e instanceof TurnUnreadable) return fail("unavailable", e.message);
             return fail("unavailable", "the page this session ran on is not reachable (reloaded, or the extension cannot run there)");
         }
+    };
+
+    /**
+     * Write the session's resume divider, on a page (`url`) or with none.
+     * @param hash the session
+     * @param summary its row as it was before the resume, for the page it left and how long it sat
+     * @param tabId the tab it is on now; absent for a resume with no tab
+     * @param url the page it is on now; absent for a resume with no tab
+     */
+    const noteResume = (hash: string, summary: SessionSummary, tabId?: number, url?: string): void => {
+        const at = deps.now();
+        const kept = deps.runPolicyLabels?.(hash) ?? [];
+        // An archive took its run policies (POLICIES.md, "Scopes"): said here, never silent.
+        const lost = deps.archivedPolicyLoss?.(hash);
+        const dropped: string[] = [...RESUME_DROPS, ...(lost ? [`its run policies, removed when the session was archived (${new Date(lost.at).toISOString()}): ${lost.labels.join("; ")}`] : [])];
+        deps.noteResumed(hash, tabId, {
+            // ONE resume, not one session: the index de-duplicates a note by its id, because two surfaces can
+            // report the same resume, and a session resumed twice would otherwise show one divider for both.
+            id: `${hash}-r${at}`,
+            ...(url ? { url } : {}),
+            ...(summary.page?.url ? { fromUrl: summary.page.url } : {}),
+            afterMs: Math.max(0, at - summary.lastTs),
+            dropped,
+            ...(kept.length ? { kept } : {}),
+        });
     };
 
     const handlers: { [T in CommandType]?: (c: Extract<Command, { type: T }>, from: CommandFrom) => Promise<CommandResult<T>> } = {
@@ -542,6 +573,23 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
                 ? { ...history, payload: { ...history.payload, maxSteps: c.maxSteps } }
                 : history;
 
+            // NO TAB (TABLESS_RUN.md, "Resuming with no page"): nothing to resolve or open, and nothing adopted. The run is
+            // held with no tab, as a closed tab leaves one, and the person's next message is its turn.
+            if ((c.target as { kind?: unknown } | undefined)?.kind === "detached") {
+                if (!deps.resumeDetached) return fail("unsupported", "this runtime cannot resume a session with no tab");
+                // The page it was last on is the row's, as the divider says (`noteResume`): the payload's `pageUrl` is the
+                // page it STARTED on, and a resume of a saved session onto a tab does not move it.
+                const held = await deps.resumeDetached(s.id.hash, resumed, summary.page?.url);
+                if (held === "on-tab") return fail("conflict", "that session is on a tab; bring it to another tab instead");
+                if (held !== "held") return fail("failed", "this browser could not hold that session with no tab");
+                noteResume(s.id.hash, summary);
+                if (c.maxSteps != null) {
+                    const carried = await viaPage(s.id.hash, "continue", { maxSteps: c.maxSteps });
+                    if (typeof carried !== "string") return carried;
+                    if (carried !== "continued" && carried !== "busy") return fail("failed", "the run is held with no tab but did not start; press Continue");
+                }
+                return ok({ session: s.id, ...(c.maxSteps != null ? { maxSteps: c.maxSteps } : {}) });
+            }
             const t = await resolveTarget(c.target as { kind?: unknown; tabId?: unknown; url?: unknown } | undefined);
             if (t.error) return t.error;
 
@@ -555,21 +603,7 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
             }
             // Only once the page holds it: a note about a resume that did not happen would be a lie in the place a
             // reader trusts (the divider and the exports; the model does not read the note).
-            const at = deps.now();
-            const kept = deps.runPolicyLabels?.(s.id.hash) ?? [];
-            // An archive took its run policies (POLICIES.md, "Scopes"): said here, never silent.
-            const lost = deps.archivedPolicyLoss?.(s.id.hash);
-            const dropped: string[] = [...RESUME_DROPS, ...(lost ? [`its run policies, removed when the session was archived (${new Date(lost.at).toISOString()}): ${lost.labels.join("; ")}`] : [])];
-            deps.noteResumed(s.id.hash, t.tabId, {
-                // ONE resume, not one session: the index de-duplicates a note by its id, because two surfaces can
-                // report the same resume, and a session resumed twice would otherwise show one divider for both.
-                id: `${s.id.hash}-r${at}`,
-                url: t.url,
-                ...(summary.page?.url ? { fromUrl: summary.page.url } : {}),
-                afterMs: Math.max(0, at - summary.lastTs),
-                dropped,
-                ...(kept.length ? { kept } : {}),
-            });
+            noteResume(s.id.hash, summary, t.tabId, t.url);
             // AND CARRY IT ON, when a budget said to. The page holds the run again by here, so this is the ordinary
             // continue — the same call the button makes, made for you. A refusal after the adopt is reported as
             // itself: the run IS back on a page, which is half of what was asked for and not worth undoing, and a
@@ -830,7 +864,7 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
             return fail("invalid", "op is add or remove");
         },
 
-        "files.list": async (c) => {
+        "files.list": async (c, from) => {
             const s = session(c);
             if (s.error) return s.error;
             if (!deps.listFiles) return fail("unsupported", "this runtime lists no files");
@@ -839,7 +873,10 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
             if (c.cursor !== undefined && typeof c.cursor !== "string") return fail("invalid", "the cursor is one this runtime gave");
             if (c.limit !== undefined && (typeof c.limit !== "number" || !Number.isInteger(c.limit) || c.limit < 1 || c.limit > 500)) return fail("invalid", "limit is a whole number from 1 to 500");
             let r;
-            try { r = await deps.listFiles(s.id.hash, c.path, { ...(c.cursor !== undefined ? { cursor: c.cursor } : {}), ...(c.limit !== undefined ? { limit: c.limit } : {}) }); }
+            // The stored names and the deciding rules go to this browser's own pages only, never to a hub device: the
+            // sender decides, never a field of the command (SESSION_CONTRACT.md, `files.list`).
+            const detail = from.via === "this browser";
+            try { r = await deps.listFiles(s.id.hash, c.path, { ...(c.cursor !== undefined ? { cursor: c.cursor } : {}), ...(c.limit !== undefined ? { limit: c.limit } : {}), ...(detail ? { detail } : {}) }); }
             catch { return fail("unavailable", "the session's files could not be read"); }
             if (!r || typeof r !== "object") return fail("unavailable", "the session's files could not be read");
             return "ok" in r ? ok(r.ok) : fail(r.fail, r.message);
