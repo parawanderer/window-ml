@@ -190,7 +190,8 @@ export class SessionIndex {
         // reads it would meet `undefined` where the contract promises a non-empty list.
         if (ev.kind === "session-resumed") {
             const note = ev as { url?: unknown; dropped?: unknown; kept?: unknown };
-            if (typeof note.url !== "string" || !note.url
+            // `url` absent is a resume with NO tab (TABLESS_RUN.md); present, it names a page.
+            if ((note.url !== undefined && (typeof note.url !== "string" || !note.url))
                 || !Array.isArray(note.dropped) || !note.dropped.length
                 || !note.dropped.every((d: unknown) => typeof d === "string")
                 || (note.kept !== undefined && (!Array.isArray(note.kept) || !note.kept.every((d: unknown) => typeof d === "string")))) return { accepted: false, reason: "invalid" };
@@ -234,7 +235,7 @@ export class SessionIndex {
         // A resume MOVES the session's page, which the fill above never does once a row has one: `pageGone` left it
         // the closed tab's url with no `tabId`, and `resumableHere` kept offering the resume. The worker's word only;
         // a page's copy of a note is its own claim about a url. The old title belonged to the old page.
-        if (ev.kind === "session-resumed" && src.trusted && src.tabId != null) { s.summary.page = { url: ev.url, tabId: src.tabId }; delete s.summary.currentPage; }
+        if (ev.kind === "session-resumed" && src.trusted && src.tabId != null && ev.url) { s.summary.page = { url: ev.url, tabId: src.tabId }; delete s.summary.currentPage; }
         this.fold(s, ev);
         this.coalesce(s, ev);
 

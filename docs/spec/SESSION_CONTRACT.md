@@ -356,8 +356,8 @@ command because `session.send` would reach a page that no longer holds the sessi
 #### A detached target (TABLESS_RUN.md)
 
 **Status: built on `agent.start` (2026-11-23, the `[window-ml move-run]` lane, TABLESS_RUN.md §As built, part 2),
-which also built the start form's "No tab". On `session.resume` it is still a proposal, answered `unsupported` until
-TABLESS_RUN.md step 4. The shape was read and accepted by the coordinator on #2094.**
+which also built the start form's "No tab". On `session.resume` built 2026-11-28 (TABLESS_RUN.md §As built, part 4),
+with `capabilities.detachedResume`. The shape was read and accepted by the coordinator on #2094.**
 A run can have NO page ([`TABLESS_RUN.md`](TABLESS_RUN.md)): started with none, or left with none when its tab closed.
 It reaches the contract as one additive member of an open enumeration, so nothing here breaks:
 
@@ -365,8 +365,11 @@ It reaches the contract as one additive member of an open enumeration, so nothin
   `session.resume` (sending to a session whose tab is gone resumes it with no page). A runtime that does not know it
   answers `unsupported`, as for any unknown `AgentTarget.kind` (the table above), so an older runtime refuses it
   rather than guessing a tab.
-- **`capabilities.detached`** says the runtime offers it; absent means no, and a client offers neither "No tab" nor a
-  composer-led resume without it. It needs `agent` as well, and not `tabs`: a detached run uses no tab.
+- **`capabilities.detached`** says the runtime offers it on `agent.start`; absent means no, and a client offers no "No
+  tab" without it. It needs `agent` as well, and not `tabs`: a detached run uses no tab.
+- **`capabilities.detachedResume`** says it offers it on `session.resume`; absent means no, and a client offers no
+  composer-led resume without it. Its own flag because runtimes shipped `detached` before the resume was built and
+  answer it `unsupported`.
 - **A detached session's rows**: `SessionSummary.page` is absent for one that started with no page, and keeps its
   last `url` and `title`, without `tabId`, for one whose tab closed. `background.noTab` (async's `TaskBackground`)
   says the run is still held with no tab, so a list can mark it alive; it is not a second field for the same fact.

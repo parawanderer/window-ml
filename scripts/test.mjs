@@ -83,7 +83,7 @@ const GENRES = {
     // offscreen document's source for it, the synchronous channel Python's mount is served over, and the mount itself.
     files: {
         about: "/files: the ranged reader and its write side, the store of run-made files, its source over the shelf, the channel, the Python mount, and files.list with its files-changed hint",
-        files: ["files-list-serve.test.mjs", "files-list-command.test.mjs", "ranged-reader.test.mjs", "files-attached.test.mjs", "files-channel-fake.test.mjs", "files-host.test.mjs", "files-mount-py.test.mjs", "files-mount-real.test.mjs", "ranged-reader-write.test.mjs", "agent-files.test.mjs", "sw-agent-files.test.mjs", "ml-fs.test.mjs", "ml-fs-parity.test.mjs"],
+        files: ["files-list-serve.test.mjs", "files-list-command.test.mjs", "ranged-reader.test.mjs", "files-attached.test.mjs", "deref-file-names.test.mjs", "files-channel-fake.test.mjs", "files-host.test.mjs", "files-mount-py.test.mjs", "files-mount-real.test.mjs", "ranged-reader-write.test.mjs", "agent-files.test.mjs", "sw-agent-files.test.mjs", "ml-fs.test.mjs", "ml-fs-parity.test.mjs"],
     },
     // Backup and restore (docs/dev/backup.md): the file format and the keys, the storage-key inventory held to the sources,
     // the settings collect/preview/apply, the backup file over the archive's SQLite, and the sequence that drives them.
@@ -101,7 +101,7 @@ const GENRES = {
     // summary, the `ml.table("…")` literals a cell names, and an `ml.table` answer made ready for the sandbox.
     table: {
         about: "tables: the parsers and the one table type, summaries, ml.table's literal scan and its answer's bytes",
-        files: ["table-data.test.mjs", "table-summary.test.mjs", "table-literals.test.mjs", "table-answer.test.mjs"],
+        files: ["table-data.test.mjs", "table-summary.test.mjs", "table-literals.test.mjs", "table-answer.test.mjs", "table-file-names.test.mjs"],
     },
     // The read-only exec dialect: the parser and mediated evaluator, and each member a survey may call for free
     // (`ml.pipe`, `ml.jsonPath`, `ml.current`). Four files, so a change to the dialect has its own suite; its rule

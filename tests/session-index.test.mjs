@@ -734,6 +734,17 @@ test("pageMoved leaves a page-hosted session, an ended one and another tab's alo
     assert.deepEqual(ix2.pageMoved(TAB_A, "https://site/11"), []);
 });
 
+test("a session-resumed note with no `url` is a resume with no tab: admitted, and it names no page; an empty or non-string `url` is not", () => {
+    const ix = index();
+    ix.ingest(start("aaaa0002"), { ...bg(TAB_A), page: { url: "https://site/11" } });
+    ix.ingest(result("aaaa0002"), bg(TAB_A));
+    const note = (over, id) => base("aaaa0002", "session-resumed", { id, fromUrl: "https://site/11", afterMs: 1, dropped: ["state"], ...over });
+    const before = structuredClone(ix.get("aaaa0002").page);
+    assert.equal(ix.ingest(note({}, "n1"), { trusted: true }).accepted, true);
+    assert.deepEqual(ix.get("aaaa0002").page, before, "it names no page, so the row's page is not rewritten");
+    for (const [url, id] of [["", "n2"], [7, "n3"]]) assert.equal(ix.ingest(note({ url }, id), { trusted: true }).accepted, false, JSON.stringify(url));
+});
+
 test("a trusted session-resumed clears currentPage; the page's copy of the note does not", () => {
     const ix = index();
     const note = (url, id = "n1") => base("aaaa0001", "session-resumed", { url, id, fromUrl: "https://site/11", afterMs: 1, dropped: ["state"] });

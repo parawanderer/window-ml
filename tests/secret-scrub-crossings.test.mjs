@@ -504,3 +504,43 @@ test("a change that arrives while the first read is in flight is not overwritten
         assert.equal((await forModel(`k ${VALUE}`)).text, `k ${MARK}`);
     });
 });
+
+// --- where the scrub cut: the step carries its cuts, and a forged marker gets none (SECRET_HANDLES.md, "Where the scrub cut") ---
+
+/**
+ * One step whose tool printed `out`, through the hook the worker installs (sw-run-host.ts): the scrubbed text with its
+ * count line, and the cuts beside it.
+ * @param out what the tool returned
+ * @returns the step's DONE event
+ */
+async function stepPrinting(out) {
+    const emits = [];
+    let turn = 0;
+    await runAgentLoop("go", { tools: [{ name: "probe" }], maxSteps: () => 3 }, {
+        callModel: async () => (turn++ === 0 ? { content: "", tool_calls: [{ id: "c1", name: "probe", arguments: {} }] } : { content: "done", tool_calls: [] }),
+        approve: async () => true, autoApprove: () => null,
+        buildMessages: (task) => [{ role: "user", content: task }],
+        pushAssistant: (m, msg) => m.push({ role: "assistant", ...msg }),
+        runTool: async () => ({ result: out }),
+        pushToolResult: (m, call, content) => m.push({ role: "tool", tool_call_id: call.id, content }),
+        emit: (ev) => emits.push(ev),
+        forModel: async (_n, r) => { const m = await forModel(r); return { text: m.text + redactedNote(m.counts), redactions: m.cuts }; },
+        scrubText: (t, live) => (live ? forLive(t) : forPerson(t)),
+    });
+    return emits.find((e) => e.tool === "probe" && e.result != null);
+}
+
+test("a step's DONE carries where the scrub cut, as [start, name] over its result; the value and its length are not in it", async () => {
+    const done = await stepPrinting(`a ${VALUE} b ${encodeURIComponent(VALUE)}`);
+    assert.deepEqual(done.redactions, [[2, NAME], [2 + MARK.length + 3, NAME]]);
+    for (const [start, name] of done.redactions) assert.ok(done.result.startsWith(`[REDACTED:${name}]`, start), `the marker is at ${start}`);
+    assert.ok(!leaks(JSON.stringify(done.redactions)));
+    assert.ok(!JSON.stringify(done.redactions).includes(String(VALUE.length)), "no length of the value");
+});
+
+test("a marker the tool printed itself is never a cut: only the value the scrub replaced is", async () => {
+    const done = await stepPrinting(`${MARK} then ${VALUE}`);
+    assert.deepEqual(done.redactions, [[MARK.length + 6, NAME]], "the forged one at 0 is not recorded");
+    const none = await stepPrinting(`only ${MARK} here`);
+    assert.equal(none.redactions, undefined, "nothing cut: no field");
+});
