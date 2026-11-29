@@ -122,6 +122,8 @@ export function runConfig(cell, env, dir, extra = {}) {
         surface: cellSurface(cell),
         sharedWatches: t.sharedWatches ?? [], watchNotes: t.watchNotes ?? {},
         ...(t.shell ? { shell: t.shell } : {}),
+        ...(t.files ? { files: t.files } : {}),
+        ...(t.secrets ? { secrets: t.secrets } : {}),
         backend: backend && isLocal(env.localModels, backend.model) ? { ...backend, agentStepMaxTokens: BENCH_STEP_MAX_TOKENS } : backend,
         dist: env.dist ?? null,
         artDir: dir,
@@ -162,6 +164,8 @@ export function cellKey(cell, fingerprint) {
             // Only when set, so adding these fields left every cache written before them valid.
             ...Object.fromEntries(["asks", "surface", "sharedWatches", "watchNotes", "incognito", "shell"]
                 .filter((k) => cell.task[k] != null).map((k) => [k, cell.task[k]])),
+            ...(cell.task.files ? { files: cell.task.files.map((f) => ({ name: f.name, type: f.type, sha: createHash("sha256").update(f.text).digest("hex") })) } : {}),
+            ...(cell.task.secrets ? { secrets: cell.task.secrets.map((e) => ({ name: e.name, sha: createHash("sha256").update(e.value).digest("hex") })) } : {}),
         },
     });
     return createHash("sha256").update(material).digest("hex").slice(0, 16);

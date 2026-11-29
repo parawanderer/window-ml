@@ -483,6 +483,10 @@ export const FACTORY_TOOLS = [["fetch_url", "fetchTool"], ["click", "clickTool"]
  *   is then ruled by `shLeaseDecide` and nothing else: `approve`, `hold` and `decide` are ignored, since an unattended yes
  *   to an ml.sh ask would hand the model any file the user can read. Needs a UI `surface` (ml.sh exists only in a run the
  *   worker built). The result's `shell` says where it ran and what was stored.
+ * @param {{ name: string, type: string, text: string }[] | null} [cfg.files] attached to the first message, as from the
+ *   HUD (`__mlStartUserRunForTest`'s `files`, the HUD's own attach path). Needs a UI `surface`.
+ * @param {{ name: string, value: string }[] | null} [cfg.secrets] put in the secret registry before the run, as Settings,
+ *   Secrets stores them: the worker reads the key through `storage.onChanged`, so every crossing scrubs them from the start.
  * @returns {Promise<{events, session, runMd, runJson, images, result, error, runMs, stepCount, approvals, transcript, finalUrl, startUrl, backendLabel, models, seedBoundaryStep, seedMs, captured, stream}>}
  *   `stream` is whether the run asked to stream; its `agent-stream` events say whether it did. `seedMs` is how long a
  *   seeded run's scripted first turn took (0 unseeded); `runMs` includes it.
@@ -494,7 +498,7 @@ export async function runOnce(cfg = {}) {
         backend = null, script = DEFAULT_SCRIPT, warm = true, warmAll = false,
         dist = null, artDir = null, approve = "auto", capture = "failure",
         focusSidebar = true, hold = false, synthetic = true, sharedWatches = [], watchNotes = {}, nextTurn = null, decide = null, surface = null, keep = null, window: windowMode = null, havePrice = null,
-        timeoutMs = followup ? 240000 : 120000, shell = null,
+        timeoutMs = followup ? 240000 : 120000, shell = null, files = null, secrets = null,
         log = () => {}, onEvent = null,
     } = cfg;
 
@@ -509,6 +513,7 @@ export async function runOnce(cfg = {}) {
     const wmlhost = shell ? wmlhostBinary() : null;
     if (shell && !wmlhost) throw new Error("runOnce: `shell` needs a built wmlhost (E2E_WMLHOST, or `cargo build --release` in a sibling window-ml-host)");
     if (shell && !surface) throw new Error("runOnce: `shell` needs a UI `surface`: ml.sh exists only in a run the worker built");
+    if (files && !surface) throw new Error("runOnce: `files` needs a UI `surface`: a console run has no session files");
     const profile = shell ? tempProfile() : "", workspace = shell ? tempWorkspace() : null;
     for (const [name, text] of Object.entries(shell?.files ?? {})) writeFileSync(path.join(/** @type {string} */ (workspace), name), text);
     const ext = await launchExtension({ dist, headful: !!(hold || cfg.headful || windowMode), incognito: !!cfg.incognito, ...(shell ? { userDataDir: profile } : {}) });
@@ -550,6 +555,8 @@ export async function runOnce(cfg = {}) {
         // both drive this profile, and neither is a person using the box.
         // `synthetic: false` is for a run a PERSON drives (watching, clicking the approvals), which is real use.
         if (synthetic) await ext.sw.evaluate(() => chrome.storage.local.set({ ml_synthetic_traffic: true }));
+        // Registered secrets, as Settings, Secrets stores them (sw-secret-registry.ts SECRET_REGISTRY_KEY).
+        if (secrets?.length) await ext.sw.evaluate((s) => chrome.storage.local.set({ ml_secret_registry: s }), secrets);
         // Watches SHARED with the model, as the Run state panel stores them when its eye is clicked: the run's
         // `ml.current.debug.userWatches` then carries them (src/sw/sw-shared-watches.ts).
         if (sharedWatches.length) await ext.sw.evaluate(([w, n]) => chrome.storage.local.set({ ml_runstate_watches: w, ml_runstate_shared: w, ml_runstate_watch_notes: n }),
@@ -750,7 +757,7 @@ export async function runOnce(cfg = {}) {
                     // approvalRouting "both": the gates stay in the UI and are ALSO ruled on through __mlApprovals, as a
                     // console run's are here. Only the SW-realm test hook can ask for it.
                     ({ hash: uiHash } = await ext.sw.evaluate(({ tabId, req }) => globalThis.__mlStartUserRunForTest(tabId, req, { approvalRouting: "both" }),
-                        { tabId, req: { task: t, surface, hud: "quiet", ...(stream ? { stream: true } : {}) } }));
+                        { tabId, req: { task: t, surface, hud: "quiet", ...(stream ? { stream: true } : {}), ...(files ? { files } : {}) } }));
                 } else {
                     const outcome = await ext.sw.evaluate(({ h, t, surface }) => globalThis.__mlUserRunActionForTest(h, "send", { text: t, surface }), { h: uiHash, t, surface });
                     if (outcome !== "turn") log(`  (the message started no new turn: ${outcome})`);

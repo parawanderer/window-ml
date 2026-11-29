@@ -88,6 +88,18 @@ export interface BenchTask {
      * every ml.sh ask is denied. Needs a UI `surface`. Part of the task's hash.
      */
     shell?: { files?: Record<string, string>; manifests?: Record<string, unknown>[] };
+    /**
+     * Files attached to the run's first message, as a person attaches them from the HUD: the run's session holds them and
+     * a worker-hosted run's Python reads them under /files/attached/ (a text file the message can hold whole is also
+     * framed into it, FILE_INLINE_MAX). Needs a UI `surface`. Their bytes are part of the task's hash.
+     */
+    files?: { name: string; type: string; text: string }[];
+    /**
+     * Entries put in the SECRET REGISTRY before the run, as Settings, Secrets stores them (`ml_secret_registry` in
+     * `chrome.storage.local`): every crossing into a script or the model then scrubs each value to `[REDACTED:<NAME>]`.
+     * A fixture's value is a fixed fake string, never a real credential. Part of the task's hash (names and the values' sha).
+     */
+    secrets?: { name: string; value: string }[];
     /** a SECOND measured turn in the same session */
     followup?: string;
     /**
