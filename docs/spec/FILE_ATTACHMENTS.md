@@ -2284,32 +2284,33 @@ backup and any commit-on-cell-success live in one place.
   allow, is not needed. `attached/` is read-only (EROFS). A write to `agent/` streams to the shelf chunk by chunk
   ("Writes", above), so the worker holds one chunk, not a cell's output, and lands at the commit point. A case the
   shelf cannot serve synchronously goes to the coordinator as a case, not as a second store.
-- **The scrub runs inside the mount's read**, chunked with an overlap of the longest registered form minus one byte, so
-  a registered value in a file never reaches the kernel. It preserves LENGTH: in the mount a match is replaced by the
-  same number of filler bytes (`*`, 0x2A), never by `[REDACTED:<NAME>]`, because Python seeks by offset and reads
-  `st_size`, and a replacement of another length would shift every later offset and corrupt a binary format (a zip, a
-  Parquet file, a pickle). The filler shows the value's length, which the hash-only store gives anyway
-  (SECRET_HANDLES.md, ruling 32). A write is not scrubbed: what the kernel writes it already held. AS BUILT (#2058): in
-  `RangedReader.read` in the offscreen document, the one path every read of both folders takes. Each read asks the
-  service worker for the forms (`FILES_SECRET_FORMS` with the session: the config's forms and every registry form,
-  plaintext, each with the session's fake, `sessionFakeForms` in `src/sw/sw-fake-key.ts`). The worker answers through
-  `isOffscreenSender`, the same check `FILES_ATTACHED` makes, and anyone else gets `{forms: null}`; the type has no
-  relay entry. The offscreen document asks at every read and holds the forms for that read only; the worker keeps each
-  session's derived fakes and drops them all at any registry or secret config change, so a secret added between two
-  reads through one descriptor is masked in the second. The read takes the range widened on each side by twice the
-  longest form's UTF-8 length less one byte (at least the GitHub token pattern's reach), clamped to the file's start and
-  end, writes each occurrence as its fake and every other match and the GitHub token pattern as 0x2A (`fakeSecretBytes`,
-  `src/secret-fake.ts`), and copies out the range alone: a match that crosses either edge is masked in the part inside
-  the range, and a form longer than the range, covering it and straddling both edges, masks the whole range. Forms that
-  cannot be read fail the read with `EIO`; nothing unmasked is served. The forms are never written to a log (the run
-  log, the housekeeping log, the console) and never appear in an error's text, the `EIO` path included: its message is
-  fixed. The values never reach the Pyodide worker. Matching is on BYTES: a form is matched as its UTF-8 bytes, and the
-  registry's forms already list its JSON-escaped, percent-encoded, base64 and shell-escaped spellings; ASCII letters
-  fold for a form marked case-insensitive. The residual is named: a value written in another encoding (a UTF-16 file) or
-  inside a compressed or encoded container (a deflated zip member, a gzip stream) is not seen, as a script that decodes
-  bytes itself is not (`ml.fs`, "The scrub"). Ruling 32's hash-only matcher is a stated gap: it is not built, the
-  registry stores plaintext values, so the plaintext forms cover every registered value; when it lands, the forms'
-  source changes and this read does not.
+- **The scrub runs inside the mount's read**, chunked with an overlap of twice the longest registered form less one
+  byte, so a registered value in a file never reaches the kernel. It preserves LENGTH: in the mount a match is replaced
+  by the same number of bytes, the session's fake for an occurrence and `*` (0x2A) for every other match, never by
+  `[REDACTED:<NAME>]`, because Python seeks by offset and reads `st_size`, and a replacement of another length would
+  shift every later offset and corrupt a binary format (a zip, a Parquet file, a pickle). The replacement shows the
+  value's length, which the hash-only store gives anyway (SECRET_HANDLES.md, ruling 32). A write is not scrubbed: what
+  the kernel writes it already held, and a fake or a marker written back to the file that holds the value is restored
+  from its bytes (ruling 100). AS BUILT (#2058): in `RangedReader.read` in the offscreen document, the one path every
+  read of both folders takes. Each read asks the service worker for the forms (`FILES_SECRET_FORMS` with the session:
+  the config's forms and every registry form, plaintext, each with the session's fake, `sessionFakeForms` in
+  `src/sw/sw-fake-key.ts`). The worker answers through `isOffscreenSender`, the same check `FILES_ATTACHED` makes, and
+  anyone else gets `{forms: null}`; the type has no relay entry. The offscreen document asks at every read and holds the
+  forms for that read only; the worker keeps each session's derived fakes and drops them all at any registry or secret
+  config change, so a secret added between two reads through one descriptor is masked in the second. The read takes the
+  range widened on each side by twice the longest form's UTF-8 length less one byte (at least the GitHub token pattern's
+  reach), clamped to the file's start and end, writes each occurrence as its fake and every other match and the GitHub
+  token pattern as 0x2A (`fakeSecretBytes`, `src/secret-fake.ts`), and copies out the range alone: a match that crosses
+  either edge is masked in the part inside the range, and a form longer than the range, covering it and straddling both
+  edges, masks the whole range. Forms that cannot be read fail the read with `EIO`; nothing unmasked is served. The
+  forms are never written to a log (the run log, the housekeeping log, the console) and never appear in an error's text,
+  the `EIO` path included: its message is fixed. The values never reach the Pyodide worker. Matching is on BYTES: a form
+  is matched as its UTF-8 bytes, and the registry's forms already list its JSON-escaped, percent-encoded, base64 and
+  shell-escaped spellings; ASCII letters fold for a form marked case-insensitive. The residual is named: a value written
+  in another encoding (a UTF-16 file) or inside a compressed or encoded container (a deflated zip member, a gzip stream)
+  is not seen, as a script that decodes bytes itself is not (`ml.fs`, "The scrub"). Ruling 32's hash-only matcher is a
+  stated gap: it is not built, the registry stores plaintext values, so the plaintext forms cover every registered
+  value; when it lands, the forms' source changes and this read does not.
 
 #### Names under `/files` (the coordinator's rulings, 2026-11-24)
 

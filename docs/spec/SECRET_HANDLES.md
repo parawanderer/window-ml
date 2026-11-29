@@ -1122,9 +1122,10 @@ shorter than 8 bytes has no fake.
   `put`, `name`, `index`, `fake` and `marker`, for the offscreen document only, as before; a message naming no session
   gets nothing. The model is not told the name on this path: a tool result that carries a fake carries no marker for
   it, since the fake is not the value.
-- *What the model is told.* What `RDCT…` is, and that writing it back to the file it was read from keeps the secret,
-  is in the API docs' Secrets section (the small-fixes lane), with the restore's scope: Python's mount at a file's close
-  and a rename onto the file; not `ml.fs` until its writes land, not an `ml.sh` program, not a host file.
+- *What the model is told.* What `RDCT…` is, and that writing it back to the file it was read from keeps the secret, is
+  to be in the API docs' Secrets section: NOT BUILT, the small-fixes lane's later PR, with the restore's scope: Python's
+  mount at a file's close and a rename onto the file; not `ml.fs` until its writes land, not an `ml.sh` program, not a
+  host file.
 
 **The splice.** A MEDIATED write is one whose bytes the extension hands to the holder of P as P's new content.
 
@@ -1164,10 +1165,13 @@ shorter than 8 bytes has no fake.
   another name (a hard link, `st_nlink` > 1) is refused as `HardLinked` at `store` or at the commit, with no retry,
   since reading P again cannot change its link count; the file is unchanged. The host declares `hello.splice = { max }`
   (1 MiB; null over the hub, where there are no mounts). A malformed `splice` (unsorted or overlapping parts, a part out
-  of range of the sent content or of P, more than 4096 parts, a landed size over the store's cap, a `splice` on a put's
-  commit) answers `BadRequest` and writes nothing; a P over `max` answers `EFBIG` with `size` and `cap`. `commit`'s
-  `size` and `sha256` describe the bytes that LANDED; the worker does not compare them with what it sent. Only a store's
-  commit takes a splice: a `put` targets a root path the worker cannot read. The host PR carries `@host-compat`.
+  of range of the sent content or of P, more than 4096 parts, a `splice` on a put's commit or on a store of a new file)
+  answers `BadRequest`, writes nothing and drops the store, since it is the client's defect and not a race to retry. A P
+  over `max` (its basis carries no hash) and a landed file over the store's cap answer `EFBIG` with `size` and `cap`. A
+  splice sent before all the store's bytes arrived is refused and the store stays open, so the rest can arrive and the
+  same store commit. `commit`'s `size` and `sha256` describe the bytes that LANDED; the worker does not compare them
+  with what it sent. Only a store's commit takes a splice: a `put` targets a root path the worker cannot read. The host
+  PR carries `@host-compat`.
 - *A host that cannot.* When a write to a host P has a slot with an occurrence and `hello.splice` is null, or P is over
   its `max`, the write is REFUSED by the worker before `store`, with a reason that names the cause ("this file holds a
   redacted value; update the process host to write it back" or "the file is too large to check"). It is never written
@@ -1187,12 +1191,13 @@ secrets."). A hash of a file that holds a registered value (a host's `stat` or `
 the rest of the file known it confirms a guessed value, so a short or guessable secret is not protected by the scrub: a
 stated limit, not a defect.
 
-**What the restore covers today.** Besides `/files` bytes, a cell reads some inputs RAW, and those values are not
-fakes: `ml.table` of a page table, a Sheet or a fetch-cache URL; a hoisted table; and a stored-whole `@tool:` table.
-A value a cell got that way and wrote to P lands as the value: it is the model holding
-the value, not a fake, and nothing is restored or refused. RULING 133 (Shane, 2026-11-29) masks every worker-served
-input to a cell with this fake (`sessionFakeForms`, `fakeSecretText`) before code sees it; when it is built these paths
-are gone from this list.
+**What the restore covers today.** Besides `/files` bytes, a cell reads some inputs RAW, and those values are not fakes:
+`ml.table` of a page table, a Sheet or a fetch-cache URL; a hoisted table; a stored-whole `@tool:` table;
+`ml.dereference` of a stored whole TEXT (a `@tool:` pointer, not an attached file); and the strings of `ml.ps` and
+`ml.info` (e4's probe table, rows 4 and 8). A value a cell got that way and wrote to P lands as the value: it is the
+model holding the value, not a fake, and nothing is restored or refused. RULING 133 (Shane, 2026-11-29) masks every
+worker-served input to a cell with this fake (`sessionFakeForms`, `fakeSecretText`) before code sees it; when it is
+built these paths are gone from this list.
 
 **Not caught, stated.** A fake or a marker the model changed (cut, re-cased, re-encoded) is text and stays as written.
 A marker of a `mask` entry (ruling 32, hash-only) would be restored like any other, since the bytes come from P (ruling
