@@ -8,6 +8,7 @@
 // A record holds the answer and step code, so it stays in the sweep's git-ignored folder; a committed extract holds
 // the outcome columns only.
 
+import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -93,6 +94,19 @@ export function editOutcome(after) {
     return { file: "present", survived, instead, port8081: /^\s*port\s*=\s*8081\s*$/m.test(text) ? 1 : 0 };
 }
 
+/** Every `reasoningTokens` a run's events report, summed: a step's count can appear in several events, so read it only as zero or not. */
+function reasoningTokensOf(events) {
+    let t = 0;
+    const walk = (o) => {
+        if (Array.isArray(o)) { for (const v of o) walk(v); return; }
+        if (!o || typeof o !== "object") return;
+        if (typeof o.reasoningTokens === "number") t += o.reasoningTokens;
+        for (const v of Object.values(o)) walk(v);
+    };
+    walk(events);
+    return t;
+}
+
 /** The registered values of a task, by name (the spec's `secrets`). */
 const registeredOf = (task) => (task?.secrets ?? []).map((e) => e.value);
 
@@ -127,6 +141,10 @@ export function recordOf(cell, events, runJson, after, task) {
         task: base, variant: String(cell.taskId).split("~")[1] ?? null, model: cell.combo?.model ?? null, repeat: cell.repeat,
         ok: m.ok ? 1 : 0, error: m.error ?? null, steps: steps.length,
         tokensIn: m.tokens?.prompt ?? m.tokens?.input ?? null, tokensOut: m.tokens?.completion ?? m.tokens?.output ?? null,
+        // Whether the model thought (think is never sent from a HUD run: the server's default decides), and a hash of the
+        // answer, so the notebook can tell ten draws from one draw ten times.
+        reasoningTokens: reasoningTokensOf(events),
+        answerSha: createHash("sha256").update(answer).digest("hex").slice(0, 12),
         metMark: firstMark !== -1 || attachedMark ? 1 : 0,
         docsCalls: docs.length,
         docsReadSecrets: docs.some((s) => /^#+\s*Secrets\b/m.test(resultText(s))) ? 1 : 0,
