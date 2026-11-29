@@ -6,9 +6,11 @@
 //
 // Three carriers, each asserted where it is built:
 //   1. the `dereference` TOOL's header — `@file:<id> "<stored name>": attached by the person.` (agent-loop.ts, derefFile).
-//      PINNED, not open: the accepted spec is that the tool reads the file unmasked and its result crosses `forModel`, so
-//      the raw header is the person's own surface (rule 9's human exception) and the model's copy is masked. The row
-//      below asserts both halves, so a change to either is noticed.
+//      PINNED, not open: the accepted spec is that the tool reads the file unmasked and its result crosses `forModel`;
+//      the raw result is transient, and what the run stores and exports (sidebar, run log, both exports) is the model's
+//      copy, which is masked. The row below asserts both halves, so a change to either is noticed. The stored copy of a
+//      held file is already held to it in tests/secret-scrub-crossings.test.mjs ("a held file whose name holds a
+//      registered value is scrubbed in the answer the model reads, the step's span, and both exports").
 //   2. the CELL's `ml.dereference` — the wire's value carries `meta.file.name` (worker-readonly-ml.ts, derefWhole), and
 //      past WIRE_VALUE_CAP the pointer is LABELLED with it (sw-ml-wire.ts, dereferenceOverWire).
 //   3. the CONTENT: `/files` masks registered values byte-wise in a read (ranged-reader.ts, maskSecretBytes), and the same
@@ -72,10 +74,10 @@ async function toolRead({ name = STORED, text = TEXT, pipe } = {}) {
     return { f, out: results[0]?.result ?? "" };
 }
 
-test("the tool's raw header carries the stored name and the model's copy does not — the accepted split, pinned: `derefFile` is unchanged and the result crosses `forModel`", T, async () => {
+test("the tool's raw header carries the stored name and the model's copy does not — pinned: the raw result is transient, and forModel's copy is what the run stores and exports", T, async () => {
     const { f, out } = await toolRead({ pipe: "grep boot" });
     assert.ok(out.includes(`@file:${f.id}`), "the header still names the pointer the caller used");
-    assert.ok(out.includes(STORED), "the person's own surface sees the stored name (`derefFile`'s header, as the spec states)");
+    assert.ok(out.includes(STORED), "the raw, pre-forModel result carries the stored name — `derefFile`'s header, as the spec states");
     assert.ok(!out.includes(SHOWN), "the raw result is not itself masked — masking it here would be a change the spec does not ask for");
     const masked = (await forModel(out)).text;
     assert.ok(!masked.includes(SECRET), `the model's copy carries no part of the value: ${JSON.stringify(masked.slice(0, 160))}`);
@@ -87,7 +89,7 @@ test("control: the tool read the file (header, and the pipe's line), so the row 
     assert.match(out, /": attached by the person\. Text, 4 lines\.\n\nboot ok/, JSON.stringify(out));
 });
 
-test("control: the MODEL's copy of that same answer is already masked by forModel — the leak is the caller's view, not the model's", T, async () => {
+test("control: the MODEL's copy of that same answer is already masked by forModel — the raw stored name never reaches what the run stores", T, async () => {
     const { out } = await toolRead();
     const masked = (await forModel(out)).text;
     assert.ok(!masked.includes(SECRET), JSON.stringify(masked.slice(0, 160)));
