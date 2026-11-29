@@ -2671,8 +2671,10 @@ is: `data` is the file as attached, and `doc` is its text with the turn scrub ap
 
 **"As attached," for text the page sent.** The client reads a text file with `TextDecoder("utf-8", { fatal: true })`
 (`decodeTextFile`), so the worker receives text, not bytes. `data` is that text encoded as UTF-8. That is the file's own
-bytes for every file the client accepts, with one exception: a leading byte-order mark, which the decoder drops. A file
-that is not valid UTF-8 is refused at the picker, as before, so no other encoding reaches the store.
+bytes for every file the client accepts, with one exception: a leading byte-order mark, which the decoder drops. For
+such a file the pointer's `sha256` differs from the hash of the file on the person's disk, and an `ml.sh.put` writes the
+file without the mark. A file that is not valid UTF-8 is refused at the picker, as before, so no other encoding reaches
+the store.
 
 **What each reader takes.**
 
@@ -2687,10 +2689,11 @@ that is not valid UTF-8 is refused at the picker, as before, so no other encodin
 | the run's exports (`run.md`, `run.json`) | neither: they carry the framed turn, which is `doc`'s text | — |
 | a backup's `files` tables (ruling 35, not built) | `data` | as stored, inside the backup's encryption |
 
-No reader takes `data` unmasked except `ml.sh.put`, which moves the file by its handle to the person's disk: the file
-there is the person's own, usable by the program it is for (coordinator's ruling, 2026-11-29). Before this, a put of a
-text file wrote `[REDACTED:<NAME>]` markers to disk. For a PDF, code's `ml.dereference` still reads `doc`, masked,
-since its `data` is bytes and not text.
+No reader takes `data` unmasked except two. `ml.sh.put` moves the file by its handle to the person's disk: the file
+there is the person's own, usable by the program it is for (coordinator's ruling, 2026-11-29). A backup (ruling 35, not
+built) copies it inside the backup's encryption to the person's own backup, which only a restore reads, back into the
+value store. Before this, a put of a text file wrote `[REDACTED:<NAME>]` markers to disk. For a PDF, code's
+`ml.dereference` still reads `doc`, masked, since its `data` is bytes and not text.
 
 **`chars` and `lines`** count `doc`. They are what the model is told about the file ("Text, N lines"), and the tool
 pipes `doc` line by line. A registered value holding a line break can make the two copies' line counts differ; the
@@ -2703,13 +2706,15 @@ text. The resolver's meta carries `data`'s key for this read (`agent-loop.ts`, t
 whole (`keepRefusal`) when the store cannot hold both. The per-message cap, `PDF_ATTACH_MAX` of PDFs and held text
 together, counts the attached bytes once: it is about what the person sent, not about how it is stored.
 
-**The cost (stated).** A value registered before the attach is now in the value store at rest, in `data`. A PDF's
-bytes already put it there, and so does a text file attached before the value was registered. Every reader of `data`
-masks it, and the model's copy never holds it. The pointer's `sha256` is a hash of `data`, the real bytes, and it
-reaches the model and code: with the rest of the file known, it confirms a guessed value offline, so a short or
-guessable secret is not protected by the mask (accepted, Shane, 2026-11-29). A registered value in an attached text
-file can now land in the workspace by an `ml.sh.put`, as a PDF's bytes already can; a later `ml.sh` read of it is
-scrubbed on the way to the model, as every program's output is.
+**The cost (stated).** A value registered before the attach is now in the value store at rest, in `data`. A PDF's bytes
+already put it there, and so does a text file attached before the value was registered. Every reader of `data` but the
+two above masks it. The model's copy does not hold it, except in one case: the same file attached again after the value
+was registered dedupes to a pointer whose `doc` was scrubbed before the value existed ("The two rows"). There, what
+covers the value is `forModel` on the dereference tool's result and the turn scrub of the newly framed text. The
+pointer's `sha256` is a hash of `data`, the real bytes, and it reaches the model and code: with the rest of the file
+known, it confirms a guessed value offline, so a short or guessable secret is not protected by the mask (accepted,
+Shane, 2026-11-29). A registered value in an attached text file can now land in the workspace by an `ml.sh.put`, as a
+PDF's bytes already can; a later `ml.sh` read of it is scrubbed on the way to the model, as every program's output is.
 
 **Ruling 113 (the masked file).** The masker reads the person's real bytes for an attachment as it does for any other
 file. Before this it would have got a text whose values registered at the attach were already `[REDACTED:<NAME>]`
