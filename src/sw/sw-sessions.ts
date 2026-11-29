@@ -40,7 +40,7 @@ import { forgetAgentFiles } from "./sw-agent-files";
 import { readPdfOffscreen } from "./sw-attach";
 import type { PdfMessage } from "../pdf/pdf-wire";
 import { pythonBundlePresent, deletePythonRun, pythonNamespaceHeld } from "./sw-python";
-import { resumedNoTabNote, isNoTab, NO_TAB } from "./no-tab";
+import { resumedNoTabNote, isNoTab, NO_TAB, offNoTab } from "./no-tab";
 import { cancelRelease, releaseRun } from "./sw-release";
 import { endTasks } from "./sw-tasks";
 import { recordHousekeeping, senderOrigin } from "./sw-housekeeping";
@@ -490,9 +490,9 @@ export function configureSessionCommands(run: RunDeps): void {
             // Put the run back where a resume looks for it. `RESUME_RUN` reads `bgRuns` and nothing else, and it is
             // worker MEMORY: a run that settled yesterday is not in it, which is the whole reason a saved session
             // keeps its own copy. Hydrating here means the resume path itself needs no second source.
-            bgRuns.set(hash, { p: history.payload, tabId, messages: history.messages, ...(history.sub ? { sub: history.sub } : {}), ...keptOnRebuild(hash) });
             // From here on the WORKER drives it: its next turn is started from here, never by the page it sits on.
-            bgRuns.set(hash, { p: history.payload, tabId, messages: history.messages, ...(history.sub ? { sub: history.sub } : {}), ...keptOnRebuild(hash) });
+            // On a tab now: a later resume with no tab tells the model again (`offNoTab`).
+            bgRuns.set(hash, { p: offNoTab(history.payload), tabId, messages: history.messages, ...(history.sub ? { sub: history.sub } : {}), ...keptOnRebuild(hash) });
             makeWorkerRun(hash);
             const rebuild = bgRuns.get(hash)!.p.rebuild;
             trackRun(tabId, hash, rebuild);
@@ -520,7 +520,10 @@ export function configureSessionCommands(run: RunDeps): void {
             const offers = (name: string): boolean => (p.tools ?? []).some((t) => t.name === name);
             const nsGone = offers("python_exec") && !(await pythonNamespaceHeld(hash));
             const snap = bgRuns.get(hash);
-            if (snap) snap.moved = resumedNoTabNote({ fromUrl: fromUrl ?? p.pageUrl, nsGone, navigate: offers("navigate") });
+            const note = resumedNoTabNote({ fromUrl: fromUrl ?? p.pageUrl, nsGone, navigate: offers("navigate") });
+            // Given once: a run told this already, with no tab since (`noTabTold`, cleared by every way onto a tab), is
+            // not told it again after each eviction. A note that reads differently (another page, its names gone since) is.
+            if (snap && p.noTabTold !== note) { snap.moved = note; snap.p = { ...snap.p, noTabTold: note }; }
             void refreshTaskRow(hash);
             return "held";
         },
@@ -684,6 +687,12 @@ defineState({
     id: "session.history", scope: "session", realm: "worker", audience: "human", lostOn: [],
     describe: "What a saved session would be continued from, as stored: one record per message in `history` and the payload in `runmeta` (form 2), or still on the session's row (form 1, until the upgrade moves it).",
     read: ({ runId }) => (runId ? sessionStore?.historyForm(runId) : undefined),
+});
+
+defineState({
+    id: "run.noTabTold", scope: "session", realm: "worker", audience: "model", lostOn: [],
+    describe: "The note a resume with no tab last gave the model, kept on the run's payload (and in a saved session's) until it takes a tab, so a later resume with no tab whose note reads the same gives none.",
+    read: ({ runId }) => (runId ? bgRuns.get(runId)?.p.noTabTold : undefined),
 });
 
 /** The background pass that re-encodes saved screenshots as lossless WebP once the store goes quiet. */
