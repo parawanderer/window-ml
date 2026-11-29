@@ -324,7 +324,7 @@ with the reason, and what was stored by then is released. The pointers ride `Sta
 page's own payload, honoured only on a worker-built run), so the shelf comes back after a worker eviction. A message
 to a run under way was refused a PDF then; "Every attachment to an agent run as a pointer" below lifted that.
 
-**Built (2026-11-12, `ml.dereference`; masked for code since <this PR>).** Code reads an attached file's text as the
+**Built (2026-11-12, `ml.dereference`; masked for code since #2199).** Code reads an attached file's text as the
 `/files` mount gives it: masked, with `file.name` the name a listing shows ("Names under `/files`", rule 5); the tool
 reads it unmasked, and its result crosses `forModel`. `await ml.dereference("@file:3fa91c2", { pipe: "pages 3-5" })`
 answers the PDF's `<page>` sections (a text file's text), and the value's `file` says what it is (`name`, `type`,
