@@ -1126,8 +1126,10 @@ in: the config's fields in a fixed order (the server, the prices, the API key, t
 current config first and then from each replaced one (`secretFieldsOf`, `secretFieldsNow`); then the registry's entries
 in their stored order (an add appends), each with its value's forms in `valueForms` order. A form already listed is not
 listed again, and a form's index counts every form of its name, so a duplicate dropped moves no other fake
-(`namedForms`, `src/secret-fake.ts`). A config changed mid-session gets new fakes for its new forms; the old forms keep
-theirs while the worker remembers the replaced config.
+(`namedForms`, `src/secret-fake.ts`). A config field changed mid-session gets new fakes for its new forms, and the
+replaced value's forms move to later indices, so their fakes change too: a fake of the replaced value read before the
+change is dead and lands as written (ruling 101's rule for a dead fake). The current value's fake does not depend on
+what the worker remembers, so it survives an eviction. Other fields' fakes do not move.
 
 **An occurrence (D5).** The rule is local, so a read of any range agrees with a read of the whole file once the range
 is widened by twice the longest form less one byte on each side. Over P's RAW BYTES, every match of every form is

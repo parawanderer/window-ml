@@ -268,6 +268,39 @@ test("adding a registry entry leaves every earlier fake unchanged", async () => 
     for (const f of before) assert.equal(after.find((g) => g.find === f.find)?.fake, f.fake);
 });
 
+test("a config field changed mid-session: the replaced value's fake moves, the new value's is a fresh worker's, another field's stays (D3, a stated limit)", async () => {
+    const fakesOf = (forms, find) => forms.filter((f) => f.find === find).map((f) => f.fake);
+    const server = "https://llm.example.com:8443/v1";
+    const oldKey = "sk-oldoldoldoldold";
+    const newKey = "sk-newnewnewnewnew";   // the same length, so only the index parts their fakes
+    // Before the change the old key is current. After it the new key is current, and the worker remembers the old key
+    // the way sw-scrub.ts does: a retired config holding only the field that changed.
+    const before = await derive(namedForms([secretFieldsOf({ chatUrl: server, apiKey: oldKey })], []));
+    const after = await derive(namedForms([secretFieldsOf({ chatUrl: server, apiKey: newKey }), secretFieldsOf({ apiKey: oldKey })], []));
+    const fresh = await derive(namedForms([secretFieldsOf({ chatUrl: server, apiKey: newKey })], []));
+    assert.ok(fakesOf(before, oldKey)[0] && fakesOf(after, oldKey)[0]);
+    assert.notDeepEqual(fakesOf(after, oldKey), fakesOf(before, oldKey), "the replaced value's fake changes: one read before the change is dead");
+    assert.deepEqual(fakesOf(after, newKey), fakesOf(fresh, newKey), "the current value's fake is the one a worker with no retired config derives");
+    for (const f of before.filter((g) => g.name === "window-ml-server")) {
+        assert.equal(after.find((g) => g.find === f.find)?.fake, f.fake, "another field's fakes do not move");
+    }
+    // An eviction empties `retired`: the current value's fake is the same before and after it.
+    const evicted = await derive(namedForms([secretFieldsOf({ chatUrl: server, apiKey: newKey })], []));
+    assert.deepEqual(fakesOf(evicted, newKey), fakesOf(after, newKey), "the current value's fake survives an eviction");
+    // A file holding the old key, read before the change and written back after it: the fake lands as written.
+    const P = `key=${oldKey}\n`;
+    const read = mask(P, before).text;
+    assert.equal(read, `key=${fakesOf(before, oldKey)[0]}\n`);
+    const w = write(read, P, after);
+    assert.equal(w.text, read, "the stored bytes are the fake, literally");
+    assert.equal(w.literal, 1);
+    assert.equal(w.parts.length, 0);
+    // The replaced value is still masked on a read after the change.
+    const later = mask(P, after).text;
+    assert.ok(!later.includes(oldKey), "the replaced value is masked after the change");
+    assert.equal(later, `key=${fakesOf(after, oldKey)[0]}\n`);
+});
+
 // --- a text masked for a worker-served input (ruling 133) ---
 
 test("fakeSecretText: a table cell reads its occurrence as the fake, keeps its byte length and its other characters, and is the same string when nothing matched", async () => {
