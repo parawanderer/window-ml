@@ -3,6 +3,7 @@
 // places that feed the DevTools panel, so the index holds what a panel would show for every tab at once
 // (docs/dev/chat-page.md §The local index).
 import { addFilesRule, removeFilesRule } from "./sw-files-hide";
+import { listSessionFiles } from "./sw-files-list";
 import { restoreChatRecord } from "../session/chat-record";
 import { forgetRunPolicies, runPolicies, archivedPolicyLoss } from "./sw-policies";
 import { hintSession, type SentFile } from "../contract/contract-run";
@@ -15,7 +16,7 @@ import { type StoredSession } from "../contract/contract-messages";
 import { SESSION_CONTRACT_VERSION, type Command, type CommandFrom, type CommandResult, type CommandType, type ArchiveCapability, type BlankStartCapability, type RuntimeInfo, type SessionSummary, type TabGroupInfo, type TabInfo } from "../session/session-host";
 import { FaviconCache, stripOrder } from "./tab-favicons";
 import { tabReadyFailure } from "./tab-ready";
-import { browserInfo } from "../util";
+import { browserInfo, withinMs } from "../util";
 import { SessionIndex, type IngestSource } from "../session/session-index";
 import { SESSIONS_PORT, SessionServer } from "../session/session-server";
 import { STORE_MAX_SESSIONS, SessionStore, indexedDbBackend, type SessionHistory, type WriteFailure } from "../session/session-store";
@@ -34,7 +35,7 @@ import { forModel, forModelMessages, forTurn, redactedNote } from "./sw-scrub";
 import { workerMl } from "./worker-ml";
 import { ocrRequest } from "../ml/ml-vision";
 import { planImages } from "../image-gate";
-import { ensureOffscreen } from "./sw-offscreen";
+import { ensureOffscreen, forgetOffscreen, isOffscreenSender } from "./sw-offscreen";
 import { forgetAgentFiles } from "./sw-agent-files";
 import { readPdfOffscreen } from "./sw-attach";
 import type { PdfMessage } from "../pdf/pdf-wire";
@@ -146,7 +147,7 @@ function localRuntime(): RuntimeInfo {
         // backend behind it); `pythonBench` is MEASURED, because a checkout without the wheels builds a bundle whose
         // bench would fail at run time. `localSettings`: this browser's pages may edit its settings, which only the
         // extension's own pages can (a phone over the hub reports the capability and holds nothing to edit with).
-        capabilities: { chat: true, agent: true, tabs: true, highlight: true, screenshots: true, sideCalls: utilityModelSet, persistence: !!sessionStore, resourcePanel: true, pythonBench: pythonBundled, localSettings: true, switchModel: true, detached: true, attachFiles: true, attachPdf: true, ...archiveCapability(), ...blankStartCapability(), ...shellCapabilities(), ...(attentionCodes().length ? { attention: attentionCodes() } : {}) },
+        capabilities: { chat: true, agent: true, tabs: true, highlight: true, screenshots: true, sideCalls: utilityModelSet, persistence: !!sessionStore, resourcePanel: true, pythonBench: pythonBundled, localSettings: true, switchModel: true, detached: true, attachFiles: true, attachPdf: true, listFiles: true, ...archiveCapability(), ...blankStartCapability(), ...shellCapabilities(), ...(attentionCodes().length ? { attention: attentionCodes() } : {}) },
         // This browser's own pages hold every scope.
         grants: [{ scope: "view" }, { scope: "drive" }, { scope: "approve" }, { scope: "screen" }],
     };
@@ -431,6 +432,7 @@ export function configureSessionCommands(run: RunDeps): void {
         pinSession,
         addFilesRule,
         removeFilesRule,
+        listFiles: listSessionFiles,
         renameSession,
         ...(sessionStore ? { storageReport } : {}),
         listModels: async () => {
@@ -840,6 +842,17 @@ try {
     });
 } catch { /* no storage (a test harness) */ }
 
+/**
+ * FILES_COMMITTED: a commit through Python's channel changed a session's `/files/`, so every page and hub watching it
+ * hears `files-changed`. Only the offscreen document's word, and only for a session the index holds.
+ * @param message `{ session }`, the channel's session hash
+ * @param sender the message's sender
+ */
+export function filesCommitted(message: { session?: unknown }, sender: chrome.runtime.MessageSender): void {
+    if (!isOffscreenSender(sender) || typeof message.session !== "string") return;
+    sessionServer.filesChanged(message.session);
+}
+
 /** Sessions asked for before the index had heard of them. A run mints its hash just BEFORE its first event, so a
  *  request to keep it can arrive first; a hash is held here until an event for it turns up. Bounded, because the
  *  request reaches the worker from a page and a page can name a hash that never arrives. */
@@ -893,12 +906,27 @@ export async function recordStorageSnapshot(): Promise<void> {
     if (next) await chrome.storage.local.set({ [HISTORY_KEY]: next });
 }
 
-/** `storage.stats`, and the DevTools Storage section: the history, today's picture, and the largest sessions. */
+/** How long the report waits for the archive's `stats` before leaving that part out: the offscreen document or its SQLite worker may be down, and a message to either is never answered. */
+const ARCHIVE_STATS_MS = 5_000;
+/** How long the report waits for the store's rows (an IndexedDB that is blocked or very slow) before it fails with a reason. */
+const STORE_READ_MS = 20_000;
+
+/**
+ * `storage.stats`, and the DevTools Storage section: the history, today's picture, and the largest sessions. The
+ * archive's part is left out (unknown, never zero) when it does not answer in time; a store that does not answer fails
+ * the report with a message, so a page is never left waiting.
+ */
 export async function storageReport(): Promise<StorageReport> {
     const store = sessionStore!;
-    const [history, now, largest] = await Promise.all([storageHistory(), store.snapshot(), store.largest()]);
+    const [history, now, largest] = await withinMs(Promise.all([storageHistory(), store.snapshot(), store.largest()]), STORE_READ_MS, "the session store");
     // Only when it is on: asking would start SQLite for a page that has never used the archive.
-    const archive = archiveOn ? await archiveCall<NonNullable<StorageReport["archive"]>>("stats").catch(() => undefined) : undefined;
+    const archive = archiveOn
+        ? await withinMs(archiveCall<NonNullable<StorageReport["archive"]>>("stats"), ARCHIVE_STATS_MS, "the archive").catch((e) => {
+            // A call that never answered may have left the offscreen document's creation stuck: ask for a fresh one next time.
+            if (/did not answer/.test(String(e?.message))) forgetOffscreen();
+            return undefined;
+        })
+        : undefined;
     // A largest session's title leaves as a row's title does (a hub's `storage.stats` asks for this report too).
     const shown = largest.map(({ title, ...r }) => { const t = title ? forRowText(title) : undefined; return { ...r, ...(t ? { title: t } : {}) }; });
     return { history, now, largest: shown, ...(archive ? { archive } : {}) };

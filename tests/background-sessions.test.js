@@ -130,7 +130,7 @@ test("an unknown command is answered unsupported", T, async () => {
         url: "https://parawanderer.github.io/window-ml/agent-start.html", granted: true, browser: caps.blankStart.browser,
     });
     // `detached`: `agent.start` takes a target with no tab at all (TABLESS_RUN.md), which needs nothing of the harness.
-    assert.deepEqual({ ...caps, blankStart: undefined }, { chat: true, agent: true, tabs: true, highlight: true, screenshots: true, sideCalls: false, persistence: false, resourcePanel: true, pythonBench: false, localSettings: true, switchModel: true, detached: true, attachFiles: true, attachPdf: true, blankStart: undefined });
+    assert.deepEqual({ ...caps, blankStart: undefined }, { chat: true, agent: true, tabs: true, highlight: true, screenshots: true, sideCalls: false, persistence: false, resourcePanel: true, pythonBench: false, localSettings: true, switchModel: true, detached: true, attachFiles: true, attachPdf: true, listFiles: true, blankStart: undefined });
 });
 
 test("a live background run, driven from the chat page: steered while its gate is open, then approved through approval.answer", T, async () => {
@@ -963,6 +963,28 @@ test("the storage history is recorded at startup, answered over the contract, an
     assert.equal(reply.result.data.largest[0].hash, "5709a001");
 
     assert.match((await next.send({ type: "STORAGE_HISTORY" }, tab(7))).error, /Refused/);
+});
+
+// --- a storage report while the archive never answers ---
+
+test("the storage report resolves without its archive part when the archive never answers", T, async () => {
+    const { IDBFactory } = require("fake-indexeddb");
+    const idb = new IDBFactory();
+    // `stats` hangs forever (a SQLite worker that never replies); every other op answers.
+    const bg = loadBackground({
+        config: { ...config, sessionArchive: true }, indexedDB: idb,
+        onArchiveOp: (msg) => (msg.op === "stats" ? new Promise(() => {}) : { ok: true, result: msg.op === "list" ? [] : null }),
+    });
+    bg.context.__mlKeepSessionForTest("5709b001");
+    void bg.send({ type: "ML_DEBUG_EVENT", event: start("5709b001") }, tab(7));
+    for (let i = 0; i < 100 && !((await storedRow(idb, "5709b001", 1))?.count >= 1); i++) await new Promise((r) => setTimeout(r, 20));
+    const reply = await Promise.race([
+        bg.send({ type: "STORAGE_HISTORY" }, { url: "chrome-extension://test/settings.html" }),
+        new Promise((r) => setTimeout(() => r("HUNG"), 9000)),
+    ]);
+    assert.notEqual(reply, "HUNG", "the report must not wait forever on the archive");
+    assert.equal(reply.data.largest[0].hash, "5709b001");
+    assert.equal(reply.data.archive, undefined, "unknown, not zero");
 });
 
 test("the archive's folder state rides the runtime's description: read at startup, sent again when it changes, gone when the archive is switched off", T, async () => {
