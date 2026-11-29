@@ -66,14 +66,14 @@ export function detachFiles(principal: string): void {
  * @param max the most bytes read; a larger file rejects with EFBIG before a byte of it is read
  * @returns the bytes
  * @throws the reader's `FsError` (ENOENT, EACCES for a hidden file, EISDIR, …), or one with code `ENOFILES` when this
- *   principal has no `/files`, or `EFBIG`
+ *   principal has no `/files`, or `EFBIG` with the file's `size` and the `max`
  */
 export async function readWholeFile(principal: string, path: string, max: number): Promise<ArrayBuffer> {
     const s = served.get(principal);
     if (!s) throw { code: "ENOFILES", syscall: "open", path, message: "this sandbox has no /files" };
     const { fd, size } = await s.channel.open(path);
     try {
-        if (size > max) throw { code: "EFBIG", syscall: "read", path, message: `'${path}' is ${size} bytes, past the ${max} a table read takes` };
+        if (size > max) throw { code: "EFBIG", syscall: "read", path, size, max, message: `'${path}' is ${size} bytes, past the ${max} a table read takes` };
         const out = new Uint8Array(size);
         let at = 0;
         while (at < size) {

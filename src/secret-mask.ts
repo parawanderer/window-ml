@@ -68,6 +68,18 @@ export function maskSecretBytes(bytes: Uint8Array, forms: readonly SecretForm[])
 }
 
 /**
+ * A text with every registered secret replaced as `/files` replaces it in a read ({@link maskSecretBytes}): each matched
+ * byte becomes `*`, so the text keeps its length in bytes. What a code caller's `ml.dereference` of a file answers.
+ * @param text the text to mask
+ * @param forms the secrets' forms
+ * @returns the masked text, `text` itself when nothing matched
+ */
+export function maskSecretText(text: string, forms: readonly SecretForm[]): string {
+    const bytes = utf8.encode(text);
+    return maskSecretBytes(bytes, forms) ? new TextDecoder().decode(bytes) : text;
+}
+
+/**
  * A file's name as `/files` shows it (FILE_ATTACHMENTS.md, "Names under `/files`"): every match of a form becomes that
  * form's `put`, the longest form at each position first, and every GitHub token its marker, as the turn's scrub writes
  * the framed task. Matched on the string, ASCII letters in any case when `ci`.

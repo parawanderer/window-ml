@@ -64,11 +64,16 @@ export async function tableAnswerBytes(answer: unknown, deps: TableAnswerDeps): 
         }
     }
     const path = String(data.path ?? "");
+    // The source as the caller wrote it (`@file:<id>`, or the /files path): the path read may hold a stored name a
+    // listing masks, so no sentence here prints it (FILE_ATTACHMENTS.md, "Names under `/files`", rule 5).
+    const label = (a.value?.source as { label?: unknown } | undefined)?.label;
+    const src = JSON.stringify(typeof label === "string" ? label : path);
     let buffer: ArrayBuffer;
     try { buffer = await deps.file(path.replace(/^\/files\//, "")); }
     catch (e) {
-        const err = e as { code?: unknown; message?: unknown };
-        return fail(typeof err?.code === "string" ? err.code : "Failed", `ml.table(${JSON.stringify(path)}): ${String(err?.message ?? e)}`);
+        const err = e as { code?: unknown };
+        const code = typeof err?.code === "string" ? err.code : "Failed";
+        return fail(code, `ml.table(${src}): ${fileReadSaid(code, e)}`);
     }
     const bytes = new Uint8Array(buffer);
     const { path: _path, kind: _kind, ...opts } = data;
@@ -80,11 +85,36 @@ export async function tableAnswerBytes(answer: unknown, deps: TableAnswerDeps): 
     const head = binary ? null : new TextDecoder().decode(bytes.subarray(0, HEAD_BYTES));
     const given = typeof data.delimiter === "string" ? data.delimiter : null;
     const delimiter = given ?? (head === null ? null : sniffDelimiter(head));
-    if (head === null || delimiter === null) return fail("NotATable", `ml.table(${JSON.stringify(path)}): this file is not delimited text, Parquet or Arrow, so it is not a table. Read it with ml.dereference, or open it in the cell.`);
+    if (head === null || delimiter === null) return fail("NotATable", `ml.table(${src}): this file is not delimited text, Parquet or Arrow, so it is not a table. Read it with ml.dereference, or open it in the cell.`);
     // The head's last line may be cut mid-row, so it is left out of the header decision.
     const rows = parseDelimited(head.slice(0, Math.max(head.lastIndexOf("\n"), 0)) || head, delimiter, 200).rows;
     const header = typeof data.header === "boolean" ? data.header : hasHeaderRow(rows);
     return value({ format: "csv", delimiter, ...(header ? {} : { headerless: true }) });
+}
+
+/**
+ * Why a `/files` read for `ml.table` failed, by its code alone. The reader's own message names the path it was handed,
+ * which may hold a stored name, so it is never passed on: a code with no sentence here gets the default one.
+ * @param code the reader's errno, or `Failed`
+ * @param e the reader's error: EFBIG's `size` and `max`, and EACCES's message shape (hidden, or a shown name shared)
+ * @returns the sentence, with no path in it
+ */
+export function fileReadSaid(code: string, e: unknown): string {
+    const err = e as { size?: unknown; max?: unknown; message?: unknown } | null;
+    switch (code) {
+        case "EFBIG": return typeof err?.size === "number" && typeof err?.max === "number" ? `the file is ${err.size} bytes, past the ${err.max} a table read takes.` : "the file is past the size a table read takes.";
+        case "ENOENT": return "no such file.";
+        case "EISDIR": return "that is a folder, not a file.";
+        case "ENOTDIR": return "a folder on that path is a file.";
+        case "ENOFILES": return "this sandbox has no /files.";
+        case "EACCES": {
+            const shared = /is ambiguous, (\d+) files/.exec(String(err?.message ?? ""));
+            if (shared) return `that name is shared by ${shared[1]} files.`;
+            if (/is hidden/.test(String(err?.message ?? ""))) return "that file is hidden.";
+            return `the file could not be read (${code}).`;
+        }
+        default: return `the file could not be read (${code}).`;
+    }
 }
 
 /** The sentence a page-started cell gets for a source the page did not read before it (ML_TABLE.md, "Page callers"). */
