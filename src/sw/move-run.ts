@@ -14,7 +14,7 @@ import { recordRunLog } from "./sw-run-log";
 import { toPageUi } from "./sw-side-panel";
 import { relayDebugEvent } from "./sw-debug";
 import { defineState } from "../state-registry";
-import { isNoTab } from "./no-tab";
+import { isNoTab, offNoTab } from "./no-tab";
 import { refreshTaskRow } from "./sw-task-rows";
 
 /** The replay ring's cap, as `bufferReplay` keeps it (sw-runs.ts). */
@@ -124,7 +124,7 @@ export async function moveRun(runId: string, toTabId: number, opts: { nav?: NavM
     const left = { title: snap.p.pageTitle, url: snap.p.pageUrl };
     snap.tabId = toTabId;
     const origin = new URL(url).origin;
-    snap.p = { ...snap.p, pageOrigin: origin, pageUrl: url, pageTitle: tab.title || undefined };
+    snap.p = { ...offNoTab(snap.p), pageOrigin: origin, pageUrl: url, pageTitle: tab.title || undefined };
     // The person choosing the tab is the consent the cross-domain gate asks for (agent-tools.md, "Variant B"). A tab the
     // run's navigate opened is no one's choice: its card granted the page it named, and the page it landed on gets nothing.
     if (!opts.nav) grantRunOrigin(runId, origin);
@@ -281,7 +281,7 @@ export async function applyLiveMove(runId: string, turn: LiveTurn): Promise<{ no
     const snap = bgRuns.get(runId);
     if (snap) {
         snap.tabId = to;
-        snap.p = { ...snap.p, pageOrigin: origin, pageUrl: url, pageTitle: tab.title || undefined };
+        snap.p = { ...offNoTab(snap.p), pageOrigin: origin, pageUrl: url, pageTitle: tab.title || undefined };
     }
     // Brought back to a tab it left, that tab is its own again. A first turn has no `bgRuns` entry yet: its turn's end
     // takes them from `firstTurnLeftTabs` (`keptOnRebuild`).

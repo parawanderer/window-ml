@@ -13,19 +13,21 @@
 //      registered value is scrubbed in the answer the model reads, the step's span, and both exports").
 //   2. the CELL's `ml.dereference` — the wire's value carries `meta.file.name` (worker-readonly-ml.ts, derefWhole), and
 //      past WIRE_VALUE_CAP the pointer is LABELLED with it (sw-ml-wire.ts, dereferenceOverWire).
-//   3. the CONTENT: `/files` masks registered values byte-wise in a read (ranged-reader.ts, maskSecretBytes), and the same
-//      file through `ml.dereference` comes back raw — so the two reads disagree, and a pipe can grep the value. Measured
-//      with the value registered AFTER the attach (the attach's turn scrub, sw-attach.ts, ruling 39, masks one it has
-//      already seen), so the stored row is raw and the mask is the read's job; the equality compares the two reads of
-//      that one stored row.
+//   3. the CONTENT: `/files` masks each occurrence of a registered value as the SESSION's fake (ranged-reader.ts with
+//      secret-fake.ts `fakeSecretBytes`, ruling 100), and the same file through `ml.dereference` must answer that same
+//      text — otherwise the two reads disagree and a pipe can grep the value. Measured with the value registered AFTER
+//      the attach (the attach's turn scrub, sw-attach.ts, ruling 39, masks one it has already seen), so the stored row is
+//      raw and the mask is the read's job; the equality compares the two reads of that one stored row. The mount is given
+//      the answer the real one asks for (FILES_SECRET_FORMS for the run), since deriving the forms in the test would
+//      stand a different key and a different fake.
 //
 // The PAGE client's path needs no rows here: ML_CALL is never relayed from a page and a hostile sender is refused
 // (tests/redteam-ml-wire.test.mjs), so what is measured is the extension-side carriers above.
 //
-// Each OPEN row (carriers 2 and 3) states the defended outcome and is `{ todo }` until the repair lands (rule 5's shape:
-// the read names the source the CALLER wrote, `@file:<id>`); the controls beside it prove the fixture attached the file
-// and that the model's own copy is already masked by forModel (sw-scrub.ts), so what is measured is the CALLER's view,
-// not the model's.
+// Carriers 2 and 3 were open rows (`{ todo }`) until #2199 landed: the read names the source the CALLER wrote,
+// `@file:<id>`, and never a stored name, and the content is masked as `/files` masks it. The controls beside each row
+// prove the fixture attached the file and that the model's own copy is already masked by forModel (sw-scrub.ts), so
+// what is measured is the CALLER's view, not the model's.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -49,7 +51,7 @@ const { _setRegistryForTest } = await import("../src/sw/sw-secret-registry.ts");
 const { forModel } = await import("../src/sw/sw-scrub.ts");
 const { RangedReader } = await import("../src/session/ranged-reader.ts");
 const { AgentFiles } = await import("../src/session/agent-files.ts");
-const { wireRun, wireCall } = await import("./ml-wire-harness.mjs");
+const { wireRun, wireCall, OFFSCREEN, plain } = await import("./ml-wire-harness.mjs");
 const { WIRE_VALUE_CAP } = await import("../src/sw/sw-ml-wire.ts");
 
 const SECRET = "sekret-one";
@@ -114,11 +116,15 @@ test("control: a plain-named file's header names it as itself — the property i
  *  cover. Registering before the attach would prove only that the attach scrubbed. */
 async function cellRead({ name = STORED, text = TEXT, pipe } = {}) {
     let answer;
-    const { hash } = await wireRun(async (wire, bg) => {
+    const { bg, hash } = await wireRun(async (wire, bg) => {
         bg.setLocal({ ml_secret_registry: REGISTRY });
         answer = await wireCall(bg, wire, "dereference", [`@file:${fileId(wire.run, 1)}`, ...(pipe ? [{ pipe }] : [])]);
     }, { files: [{ name, type: "text/plain", text }], calls: [{ name: "python_exec", args: { code: "print(1)" } }], store: true });
-    return { answer, hash };
+    // `/files` is answered by the offscreen document from the WORKER's forms for the run (files-source.ts asks
+    // FILES_SECRET_FORMS at every read), so the mount below is given exactly that answer: deriving the forms here
+    // instead would give the mount a different key and a different fake.
+    const forms = plain(await bg.send({ type: "FILES_SECRET_FORMS", session: hash }, { ...OFFSCREEN })).forms;
+    return { answer, hash, forms };
 }
 
 test("control: the cell's ml.dereference really reads the file — its value is the body, so the rows below measure a populated answer", T, async () => {
@@ -154,15 +160,15 @@ test("control: a plain-named file's value carries its own name, and the model's 
     assert.ok(!masked.includes(SECRET), "the model never reads the value, whatever the caller was handed");
 });
 
-// --- 3: the CONTENT — /files masks the value, the deref read does not ---
+// --- 3: the CONTENT — /files masks the value as the session's fake, and the deref read must agree ---
 
-/** What `/files` answers for the same attachment: a reader over a real store, its one row the attached file. */
-async function mountRead(text) {
+/** What `/files` answers for the same attachment: a reader over a real store, its one row the attached file, given the
+ *  forms the offscreen document is handed for the run (the same shapes `derefWhole` masks with). */
+async function mountRead(text, forms) {
     const agent = new AgentFiles({ idb: new IDBFactory(), dbName: "t" });
-    const forms = [{ find: SECRET, put: K }];
     const bytes = new TextEncoder().encode(text);
-    const source = { forms, attached: async () => [{ handle: "h1", name: STORED, key: "k1", bytes: bytes.length, sha256: "sha-h1", attachedMs: 5000 }],
-        blob: async () => new Blob([bytes]), secretForms: async () => source.forms };
+    const source = { attached: async () => [{ handle: "h1", name: STORED, key: "k1", bytes: bytes.length, sha256: "sha-h1", attachedMs: 5000 }],
+        blob: async () => new Blob([bytes]), secretForms: async () => forms };
     const reader = new RangedReader({ source, now: () => 123, onLost: () => {}, agent });
     const ch = reader.openChannel("files");
     ch.setSession("s1");
@@ -174,10 +180,12 @@ async function mountRead(text) {
 }
 
 test("RED TEAM (deref name): a file's content read through ml.dereference is the same text /files gives — the value masked both ways", T, async () => {
-    const mounted = await mountRead(TEXT);
-    assert.ok(mounted.includes("*"), `control: /files masked the value: ${JSON.stringify(mounted)}`);
+    const { answer, forms } = await cellRead();
+    const mounted = await mountRead(TEXT, forms);
+    // The read's mask is the session's FAKE, not a run of `*` (ruling 100): /files and the cell see the same stand-in.
+    assert.match(mounted, /RDCT[A-Za-z0-9]{4,}/, `control: /files stood a fake in the value's place: ${JSON.stringify(mounted)}`);
     assert.ok(!mounted.includes(SECRET));
-    const { answer } = await cellRead();
+    assert.ok(!mounted.includes("*"), `control: the value reads as its fake, not as filler: ${JSON.stringify(mounted)}`);
     assert.equal(answer.value?.text, mounted, "the cell's dereference of the file is what /files answers for it");
 });
 
@@ -189,8 +197,8 @@ test("RED TEAM (deref name): a pipe on the value finds nothing — what /files c
 
 test("control: a file whose content holds no registered value reads the same both ways, so the row above pins the VALUE, not the read", T, async () => {
     const plain = "boot ok\nplain line\nretry\n";
-    const mounted = await mountRead(plain);
-    const { answer } = await cellRead({ text: plain });
+    const { answer, forms } = await cellRead({ text: plain });
+    const mounted = await mountRead(plain, forms);
     assert.equal(mounted, plain);
     assert.equal(answer.value?.text, plain);
 });
