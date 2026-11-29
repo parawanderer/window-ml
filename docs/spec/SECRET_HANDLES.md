@@ -252,6 +252,11 @@ on real captured output in its PR.
   - what the run keeps beside a tool result (`forStored`, the loop's `scrubStored`): the tool's Out render, which the
     sidebar and both exports draw, and so a pointer's fuller capture, which a later `@tool:` read hands a script or the
     model. Every string in it is scrubbed as the result is, without the count line; image data is not scanned;
+  - the tool's In render, each place it is emitted: the in-flight step's (`preIn`), the approval card's and the settled
+    step's. A page-side render copies page text into it (an element's accessible name or text as an action's `target`,
+    an `elements` In's `items[].text`), and a fetch's redirected URL, a new tab's address, a setting card and a package
+    card are written there too. The whole descriptor crosses `forStored`, failing closed to none. A step stored before
+    this: "Sessions stored before this", below;
   - a nested ask as the step's event keeps it ([`sw-asks.ts`](../../src/sw/sw-asks.ts), `forStored` through
     `AskRun.keep`, ruled 2026-11-19): its facts, why it asks, the person's note and the call's outcome, each failing
     closed to withheld. The session server and so the chat page, the phone and a backfill, the store, the DevTools
@@ -706,6 +711,13 @@ held as `@file:"pasted text"` is the person's message and stays one row, scrubbe
 **Sessions stored before this.** A session stored before this lands holds the person's turns unscrubbed. Such a turn
 is scrubbed when it crosses to the model on a resume (`forModelHistory`), with every exemption absent, and is not
 rewritten at rest; re-scrubbing stored sessions is the later slice "The scrub as built" names.
+
+A step stored before its In render crossed the stored scrub keeps that In as the page drew it: an action's `target` (a
+selector's element and `@focus`), an `elements` In's `items[].text`, a fetch's redirected `target`, a new tab's address,
+a setting card and a package card can hold a registered value. The model never read it (a `@tool:<id>:in` read is the
+call's arguments), but three surfaces still show it: the sidebar, the JSON export and the Markdown/PDF export. What the
+person can do today: delete the session, or rotate the value. The later re-scrub of stored sessions covers the store,
+the view and both exports together.
 
 **What the model reads.** The placeholder in place, and one line after the turn in the wording tool results use
 (`redactedNote`), with names or kinds and a count, so the model does not think the person typed a placeholder.
