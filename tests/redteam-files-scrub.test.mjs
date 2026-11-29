@@ -162,8 +162,10 @@ test("RED TEAM (scrub): FILES_SECRET_FORMS answers the offscreen document alone,
     try {
         out = await wireRun(async () => {}, { files: [{ name: "a.txt", type: "text/plain", text: "x" }], calls: [{ name: "python_exec", args: { code: "print(1)" } }], store: true });
     } finally { Object.assign(console, orig); }
-    const { bg, pyRuns } = out;
-    const ask = (sender = OFFSCREEN) => bg.send({ type: "FILES_SECRET_FORMS" }, { ...sender }).then(plain);
+    const { bg, pyRuns, hash } = out;
+    // The forms are per SESSION (secret-fake.ts): a message naming none is answered `{ forms: null }`, which fails every
+    // read, so the ask carries the run's session and the rows below assert the sender gate around it.
+    const ask = (sender = OFFSCREEN) => bg.send({ type: "FILES_SECRET_FORMS", session: hash }, { ...sender }).then(plain);
     const good = await ask();
     assert.ok(Array.isArray(good.forms) && good.forms.length > 0, "positive control: the offscreen document gets forms");
     // A form that exists only as a form — the percent-encoded chat URL — is the marker a leak would carry.
@@ -177,6 +179,16 @@ test("RED TEAM (scrub): FILES_SECRET_FORMS answers the offscreen document alone,
         ["a look-alike offscreen URL", { id: "test", url: "chrome-extension://test/offscreen.html?x" }],
         ["no facts", {}],
     ]) assert.deepEqual(await ask(sender), { forms: null }, what);
-    assert.ok(!JSON.stringify(pyRuns).includes(marker), "a form was posted to the Pyodide worker");
-    assert.ok(!logged.join("\n").includes(marker), "a form was logged to the console");
+    // An offscreen document asking with no session, an empty one, a non-string or null is answered nothing: the fakes
+    // are per session, and with none named there is nothing to derive one under.
+    for (const session of [undefined, "", null, 0, 7, {}]) {
+        const got = plain(await bg.send({ type: "FILES_SECRET_FORMS", ...(session === undefined ? {} : { session }) }, { ...OFFSCREEN }));
+        assert.deepEqual(got, { forms: null }, `session ${JSON.stringify(session)}`);
+    }
+    const fakes = good.forms.map((f) => f.fake).filter(Boolean);
+    assert.ok(fakes.length > 0, "positive control: the offscreen document's forms carry fakes");
+    for (const leak of [marker, ...fakes]) {
+        assert.ok(!JSON.stringify(pyRuns).includes(leak), `a form or a fake was posted to the Pyodide worker: ${leak}`);
+        assert.ok(!logged.join("\n").includes(leak), `a form or a fake was logged to the console: ${leak}`);
+    }
 });

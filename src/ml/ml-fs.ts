@@ -35,7 +35,7 @@ const PAGE = 500;
 const DESC: Record<string, string> = {
     ENOENT: "no such file or directory", ENOTDIR: "not a directory", EISDIR: "illegal operation on a directory",
     EBADF: "bad file descriptor", EACCES: "permission denied", EROFS: "read-only file system", EEXIST: "file already exists",
-    ENOSPC: "no space left on device", ENOTEMPTY: "directory not empty", EINVAL: "invalid argument", EIO: "i/o error",
+    ENOSPC: "no space left on device", ENOTEMPTY: "directory not empty", EINVAL: "invalid argument", EIO: "i/o error", EAGAIN: "resource temporarily unavailable",
 };
 
 /** The encodings a read decodes to; anything else is refused by name. */

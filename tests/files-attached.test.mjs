@@ -54,9 +54,9 @@ test("FILES_ATTACHED is not a page's message: the relay has no entry for it", ()
 const API_KEY = "sk-live-0123456789abcdef";
 const REGISTERED = "hunter2-correct-horse";
 const REGISTRY = { ml_secret_registry: [{ name: "DB_PASS", value: REGISTERED }] };
-const askForms = (bg, sender = OFFSCREEN) => bg.send({ type: "FILES_SECRET_FORMS" }, { ...sender }).then(plain);
+const askForms = (bg, sender = OFFSCREEN, session = "s1") => bg.send({ type: "FILES_SECRET_FORMS", ...(session === null ? {} : { session }) }, { ...sender }).then(plain);
 
-test("FILES_SECRET_FORMS answers the config's and the registry's forms to the offscreen document, and null to anyone else", { timeout: 30000 }, async () => {
+test("FILES_SECRET_FORMS answers the config's and the registry's forms with the session's fakes to the offscreen document, and null to anyone else or with no session", { timeout: 30000 }, async () => {
     const { bg } = await wireRun(async () => {}, { calls: [{ name: "python_exec", args: { code: "print(1)" } }], configExtra: { apiKey: API_KEY }, local: REGISTRY });
     const { forms } = await askForms(bg);
     const finds = forms.map((f) => f.find);
@@ -64,12 +64,24 @@ test("FILES_SECRET_FORMS answers the config's and the registry's forms to the of
     assert.ok(finds.includes(REGISTERED), "the registered value");
     for (const f of valueForms(REGISTERED)) assert.ok(finds.includes(f), `the registered value's form ${f}`);
     assert.ok(forms.some((f) => f.ci === true && /host/.test(f.find)), "the server URL, in any case");
-    for (const f of forms) assert.deepEqual(Object.keys(f).filter((k) => k !== "ci"), ["find", "put"], "a form carries its text, its case rule and the marker a name shows");
+    for (const f of forms) assert.deepEqual(Object.keys(f).filter((k) => !["ci", "fake", "marker"].includes(k)).sort(), ["find", "index", "name", "put"], "a form carries its text, its case rule, its name and place, the marker a name shows, and its fake and write marker when it has them");
+    for (const f of forms) if (new TextEncoder().encode(f.find).length >= 8) assert.match(f.fake, /^RDCT[A-Za-z0-9]+$/, `a fake for ${f.name}`);
+    for (const f of forms) if (f.fake) assert.equal(f.fake.length, new TextEncoder().encode(f.find).length, "a fake keeps the form's length");
+    assert.equal(forms.find((f) => f.find === REGISTERED).marker, "[REDACTED:DB_PASS]", "a registered value's marker restores");
+    assert.equal(forms.find((f) => f.find === API_KEY).marker, "[REDACTED:window-ml-api-key]", "the saved key's marker restores");
+    assert.equal(forms.find((f) => f.ci === true && /host/.test(f.find)).marker, undefined, "[server] does not restore");
     for (const f of forms.filter((x) => valueForms(REGISTERED).includes(x.find) || x.find === REGISTERED)) assert.equal(f.put, "[REDACTED:DB_PASS]", "a registered value's marker names it, as the person's turn does");
     assert.equal(forms.find((f) => f.find === API_KEY).put, "[REDACTED:window-ml-api-key]", "the saved key's marker, as the person's turn writes it");
     assert.equal(forms.find((f) => f.ci === true && /host/.test(f.find)).put, "[server]", "a form the turn does not scrub keeps the config's marker");
     assert.equal(new Set(finds).size, finds.length, "each form once");
-    assert.deepEqual([...finds].sort((a, b) => b.length - a.length), finds, "longest first");
+    const names = [...new Set(forms.map((f) => f.name))];
+    assert.deepEqual(names, ["window-ml-server", "window-ml-api-key", "DB_PASS"], "the stable order: the config's fields, then the registry's entries");
+    const again = await askForms(bg);
+    assert.deepEqual(again.forms.map((f) => f.fake), forms.map((f) => f.fake), "the same fakes at every read of one session");
+    const other = await askForms(bg, OFFSCREEN, "s2");
+    assert.notDeepEqual(other.forms.map((f) => f.fake), forms.map((f) => f.fake), "another session's fakes differ");
+    assert.deepEqual(await askForms(bg, OFFSCREEN, null), { forms: null }, "no session named");
+    assert.deepEqual(await askForms(bg, OFFSCREEN, ""), { forms: null }, "an empty session");
     assert.deepEqual(await askForms(bg, PAGE), { forms: null }, "a page's tab sender");
     assert.deepEqual(await askForms(bg, { url: "chrome-extension://test/popup.html" }), { forms: null }, "another extension page");
     assert.deepEqual(await askForms(bg, { url: "chrome-extension://test/offscreen.html", tab: { id: 1 } }), { forms: null }, "the offscreen URL on a tab");
@@ -142,16 +154,24 @@ test("attached: the store's rows are scanned once per new key, not at every list
     assert.equal(scans, 2, "a new key scans again");
 });
 
-test("secretForms: asks the worker at every call, keeps a form's text and case rule only, and throws a fixed message on a failed or malformed answer", async () => {
+test("secretForms: asks the worker for the session at every call, keeps a form's text, case rule, name, place, marker and a well-formed fake only, and throws a fixed message on a failed or malformed answer", async () => {
     const asked = [];
-    let answer = { forms: [{ find: "s3cr3t-value", ci: false, extra: 1 }, { find: "Host.Example", ci: true }] };
+    let answer = { forms: [
+        { find: "s3cr3t-value", ci: false, extra: 1, name: "A", index: 0, fake: "RDCTabcdefgh", marker: "[REDACTED:A]" },
+        { find: "Host.Example", ci: true, name: "window-ml-server", index: 2, fake: "RDCTshort" },
+        { find: "another-value", name: "B", index: 1, fake: "not-a-fake-x1" },
+    ] };
     const src = createFilesSource({ store: () => fakeStore([]), send: async (m) => { asked.push(m); if (answer instanceof Error) throw answer; return answer; } });
-    assert.deepEqual(await src.secretForms(), [{ find: "s3cr3t-value" }, { find: "Host.Example", ci: true }]);
-    await src.secretForms();
-    assert.deepEqual(asked, [{ type: "FILES_SECRET_FORMS" }, { type: "FILES_SECRET_FORMS" }], "no cache: one ask per call");
+    assert.deepEqual(await src.secretForms("s1"), [
+        { find: "s3cr3t-value", name: "A", index: 0, fake: "RDCTabcdefgh", marker: "[REDACTED:A]" },
+        { find: "Host.Example", name: "window-ml-server", index: 2, ci: true },
+        { find: "another-value", name: "B", index: 1 },
+    ], "a fake of the wrong length or shape is dropped, and the form reads `*`");
+    await src.secretForms("s2");
+    assert.deepEqual(asked, [{ type: "FILES_SECRET_FORMS", session: "s1" }, { type: "FILES_SECRET_FORMS", session: "s2" }], "no cache: one ask per call, naming the session");
     for (const bad of [new Error("boom s3cr3t-value"), undefined, { forms: null }, { forms: "x" }, { forms: [{ find: 7 }] }, { forms: [null] }]) {
         answer = bad;
-        await assert.rejects(() => src.secretForms(), (e) => e.message === "the secrets could not be read", JSON.stringify(String(bad)));
+        await assert.rejects(() => src.secretForms("s1"), (e) => e.message === "the secrets could not be read", JSON.stringify(String(bad)));
     }
 });
 

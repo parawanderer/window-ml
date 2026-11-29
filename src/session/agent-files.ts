@@ -31,9 +31,11 @@ export interface AgentNode {
     blob?: string;
 }
 
-/** One change of a commit, applied in order, each against what the ones before it left. */
+/** One change of a commit, applied in order, each against what the ones before it left. A put with `ifVersion` lands
+ *  only when the path holds that version when the put is applied (null: holds nothing), else the commit is EAGAIN: the
+ *  splice of a fake read the file before the transaction (SECRET_HANDLES.md, rulings 100 and 101). */
 export type AgentOp =
-    | { op: "put"; path: string; data: Blob }
+    | { op: "put"; path: string; data: Blob; ifVersion?: string | null }
     | { op: "mkdir"; path: string }
     | { op: "rmdir"; path: string }
     | { op: "unlink"; path: string }
@@ -54,7 +56,7 @@ export const LOST_KEPT = 50;
 
 /** A commit refused by what is stored: the errno and the path (relative to `agent/`) it names. */
 export class AgentFilesError extends Error {
-    constructor(readonly code: "ENOENT" | "EEXIST" | "ENOTDIR" | "EISDIR" | "ENOTEMPTY" | "EINVAL" | "ENOSPC", readonly path: string) {
+    constructor(readonly code: "ENOENT" | "EEXIST" | "ENOTDIR" | "EISDIR" | "ENOTEMPTY" | "EINVAL" | "ENOSPC" | "EAGAIN", readonly path: string) {
         super(`${code}: ${path}`);
     }
 }
@@ -159,7 +161,8 @@ export class AgentFiles {
      * The LAST commit of a path wins: a put replaces whatever the path holds now, whoever wrote it. With `maxBytes`, the
      * session's files after the commit are measured inside the same transaction, so a commit landing between this
      * one's check and its write cannot take the session past it.
-     * @throws {AgentFilesError} the first change what is stored refuses; ENOSPC, naming the last file put, past `maxBytes`
+     * @throws {AgentFilesError} the first change what is stored refuses; ENOSPC, naming the last file put, past `maxBytes`;
+ *  EAGAIN, naming the path, when a put's `ifVersion` is not what the path holds
      */
     async commit(session: string, ops: readonly AgentOp[], opts: { maxBytes?: number } = {}): Promise<void> {
         if (!ops.length) return;
@@ -182,6 +185,7 @@ export class AgentFiles {
                     await dirOk(parentOf(o.path));
                     const old = await get(o.path);
                     if (old?.kind === "dir") throw new AgentFilesError("EISDIR", o.path);
+                    if (o.ifVersion !== undefined && (old?.version ?? null) !== o.ifVersion) throw new AgentFilesError("EAGAIN", o.path);
                     if (old) dropFile(old);
                     const key = mint("b");
                     blobs.put(o.data, key);
