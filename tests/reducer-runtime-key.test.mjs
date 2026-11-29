@@ -48,6 +48,18 @@ test("keys split on the LAST colon, since a session key may itself contain one",
     assert.deepEqual(splitStepKey("abcd1234:3"), { session: "abcd1234", seq: 3 });
 });
 
+test("UPGRADE: a resume note with no `url` (a resume with no tab) is kept with no `url` key, beside an old one with one", () => {
+    sessionMap.clear();
+    onDebug({ ...agentStart("abcd1299", "buy the thing"), pageUrl: "https://shop.example/item" }, "local");
+    const note = { kind: "session-resumed", session: { hash: "abcd1299" }, fromUrl: "https://shop.example/item", afterMs: 1, dropped: ["approval grants"] };
+    onDebug({ ...note, id: "abcd1299-r1", ts: 5000, url: "https://unrelated.example/" }, "local");
+    onDebug({ ...note, id: "abcd1299-r2", ts: 9000 }, "local");
+    const [old, none] = sessionMap.get("local:abcd1299").resumes;
+    assert.equal(old.url, "https://unrelated.example/");
+    assert.equal("url" in none, false);
+    assert.equal(none.fromUrl, "https://shop.example/item");
+});
+
 test("a resume note is a divider, not a move: it never rewrites where the run started", () => {
     sessionMap.clear();
     onDebug({ ...agentStart("abcd1234", "buy the thing"), pageUrl: "https://shop.example/item", pageTitle: "Item" }, "local");

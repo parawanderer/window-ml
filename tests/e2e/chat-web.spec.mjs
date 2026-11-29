@@ -40,6 +40,11 @@ async function open(viewport, hash = "", prefs = null) {
     await page.locator(".chat").waitFor();
     return { page, errors };
 }
+/** The demo runtime as one from before step 4 (TABLESS_RUN.md) reports itself: every capability but `detachedResume`, so
+ *  a run whose tab closed gets the closed-tab bar and the "Resume this run" dialog, as such a runtime and the phone do. */
+async function beforeDetachedResume(page) {
+    await page.evaluate(() => globalThis.__chatFake.setRuntime("laptop", { capabilities: { chat: true, agent: true, tabs: true, detached: true, screenshots: true, highlight: true, sideCalls: true, persistence: true, switchModel: true, attachFiles: true, attachPdf: true } }));
+}
 /** The reading view with the ORDINARY fold rule — the conservative one, which groups only a run of the same tool.
  *  Named because five tests are about that rule and none of them should break the day its default moves again:
  *  "group all tool calls" is ON by default now, and these are the tests of what it replaced. */
@@ -850,6 +855,7 @@ test("desktop: a run says which tab it is driving, and peeks at it", async () =>
 
 test("desktop: a run whose tab has closed still says which page it was on", async () => {
     const { page } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
+    await beforeDetachedResume(page);
     await expect(page.locator(".chat-lede-sub .chat-page")).toHaveText("flights.example");
     // No tab to capture, so nothing offers to look at one.
     await expect(page.locator(".chat-peek")).toHaveCount(0);
@@ -859,6 +865,7 @@ test("desktop: a run whose tab has closed still says which page it was on", asyn
 
 test("desktop: a run whose page has gone offers a resume instead of a composer, and picks where", async () => {
     const { page, errors } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
+    await beforeDetachedResume(page);
 
     // The capped run has no open tab, so sending to it would end at a tab that is closed. The page offers the one
     // thing that would work instead, and not both.
@@ -1227,6 +1234,7 @@ test("desktop: a picker inside a dialog opens against its own pill, not somewher
     // their containing block instead, and the list lands a whole card away from the pill that opened it. Nothing
     // about that is visible in the markup, so it is asserted geometrically.
     const { page, errors } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
+    await beforeDetachedResume(page);
     await page.locator(".chat-resume").click();
     const pill = page.locator(".chat-dialog .tp-pill-tab");
     await pill.click();
@@ -3076,12 +3084,14 @@ test("the session list reads as the phone's: status first, one line, and what ne
 // longer holds this run" and the press does nothing. The bolder of the two buttons was the one that could not.
 test("a capped run offers the one way forward that works, not both", async () => {
     const { page, errors } = await open(DESKTOP, `#/s/${encodeURIComponent(CAPPED_HERE)}`);
+    await beforeDetachedResume(page);
     // Its tab is open, so it carries on in place — and there is nothing to resume onto.
     await expect(page.locator(".continue-wrap")).toBeVisible();
     await expect(page.locator(".chat-resume")).toHaveCount(0);
 
     // Its page has gone, so the offer is to put it back on one. Continue would reach nothing.
     await page.goto(`${server.url}#/s/${encodeURIComponent(CAPPED)}`);
+    await beforeDetachedResume(page);
     await expect(page.locator(".chat-resume")).toBeVisible();
     await expect(page.locator(".continue-wrap")).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -3092,6 +3102,7 @@ test("a capped run offers the one way forward that works, not both", async () =>
 // intention: you opened this to make it go.
 test("resuming a run picks its budget and carries it on in one press", async () => {
     const { page, errors } = await open(DESKTOP, `#/s/${encodeURIComponent(CAPPED)}`);
+    await beforeDetachedResume(page);
     await page.getByRole("button", { name: "Resume on a page" }).click();
     const dialog = page.locator(".chat-dialog");
     await expect(dialog.locator("h2")).toHaveText("Resume this run");
@@ -3948,30 +3959,97 @@ test("a row marks its background tasks in both views, and draws nothing for a lo
     }
 });
 
-test("a run with no tab shows a banner in place of the 'tab closed' bar, and Bring it here opens the resume form", async () => {
+test("a run with no tab shows a banner, keeps the composer, and the page chip beside send opens the attach form", async () => {
     const { page, errors } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
-    // UPGRADE: no `background` key, so today's bar.
-    await expect(page.locator(".chat-resume")).toBeVisible();
-    await expect(page.locator(".chat-notab")).toHaveCount(0);
+    // The demo runtime resumes with no tab (`detachedResume`), so a run whose tab closed keeps its composer, not the bar.
+    await expect(page.locator(".chat-resume")).toHaveCount(0);
+    await expect(page.locator(".composer .chat-pagepick-go")).toHaveText("page: none ▾");
 
     await setBackground(page, CAPPED, { running: 1, waiting: 0, noTab: true });
     await expect(page.locator(".chat-notab")).toContainText("This run has no tab. 1 running in background. A result is read at its next turn.");
-    await expect(page.locator(".chat-resume")).toHaveCount(0);
-    // A run with no tab is not resumable (`resumableHere`), so the composer is drawn and the banner says what a message does.
-    await expect(page.locator(".composer")).toBeVisible();
     await expect(page.locator(".chat-notab")).toContainText("A message sent here starts its next turn, with no page.");
+    // The banner says; the chip acts. "Bring it here" is gone.
+    await expect(page.locator(".chat-notab button")).toHaveCount(0);
+    await page.locator(".composer .chat-pagepick-go").click();
+    await expect(page.locator(".chat-dialog h2")).toHaveText("Pick a tab");
+    await expect(page.locator(".chat-dialog .tp-pill-tab")).toBeVisible();
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+test("a run whose tab closed, on the demo runtime (detachedResume), still says which page it was on and offers the composer and its chip, not the bar", async () => {
+    const { page, errors } = await open(DESKTOP, `#/s/${encodeURIComponent(CAPPED)}`);
+    // The twin of the closed-tab rows pinned to `beforeDetachedResume`: what the default runtime draws on the same state.
+    await expect(page.locator(".chat-lede-sub .chat-page")).toHaveText("flights.example");
+    await expect(page.locator(".chat-peek")).toHaveCount(0);
+    await expect(page.locator(".chat-resume")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Resume on a page" })).toHaveCount(0);
+    await expect(page.locator(".composer")).toBeVisible();
+    await expect(page.locator(".composer .chat-pagepick-go")).toHaveText("page: none ▾");
+    // One way forward, not two (the pinned row's rule): a send resumes it with no tab, so Continue is not offered.
+    await expect(page.locator(".continue-wrap")).toHaveCount(0);
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+test("UPGRADE: a runtime without detachedResume keeps the 'tab closed' bar and the banner's Bring it here", async () => {
+    const { page, errors } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
+    // The demo runtime's capabilities as a runtime from before step 4 sent them: `detached` meant `agent.start` only.
+    await page.evaluate(() => globalThis.__chatFake.setRuntime("laptop", { capabilities: { chat: true, agent: true, tabs: true, detached: true, persistence: true } }));
+    await expect(page.locator(".chat-resume")).toBeVisible();
+    await expect(page.locator(".chat-pagepick")).toHaveCount(0);
+    await setBackground(page, CAPPED, { running: 0, waiting: 0, noTab: true });
     await page.locator(".chat-notab .chat-resume-go").click();
     await expect(page.locator(".chat-dialog .tp-pill-tab")).toBeVisible();
     expect(errors).toEqual([]);
     await page.close();
 });
 
-test("a no-tab banner offers no Bring it here to a device without the grant to resume", async () => {
+test("the first send to a run whose tab closed resumes it with no tab; a refused resume keeps the text and sends nothing", async () => {
+    const { page, errors } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
+    const sent = async () => (await commands(page)).filter((c) => c.session?.hash === CAPPED.split(":")[1]).map((c) => c.type);
+    // REFUSED: the runtime could not hold it. The composer keeps what was typed, and no `session.send` goes out.
+    await page.evaluate(() => {
+        const fake = globalThis.__chatFake, send = fake.send.bind(fake);
+        fake.__send = send;
+        fake.send = async (c, o) => (c.type === "session.resume" ? (fake.commands.push(c), { ok: false, error: { code: "failed", message: "this browser could not hold that session with no tab" } }) : send(c, o));
+    });
+    const box = page.locator(".composer .cinput");
+    await box.fill("carry on from there");
+    await box.press("Enter");
+    await expect(box).toHaveValue("carry on from there");
+    expect(await sent()).toEqual(["session.resume"]);
+
+    // ACCEPTED: one press resumes it with no tab, then sends; the chip still reads no page.
+    await page.evaluate(() => { const fake = globalThis.__chatFake; fake.send = fake.__send; });
+    await box.press("Enter");
+    await expect.poll(sent).toEqual(["session.resume", "session.resume", "session.send"]);
+    await expect(box).toHaveValue("");
+    await expect(page.locator(".chat-notab")).toContainText("This run has no tab.");
+    await expect(page.locator(".composer .chat-pagepick-go")).toHaveText("page: none ▾");
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+test("the page chip waits for a running turn to end, and reads the tab's title on a run with a tab", async () => {
+    const { page, errors } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
+    await page.evaluate((k) => globalThis.__chatFake.updateSummary(k, { status: "running" }), CAPPED);
+    await expect(page.locator(".composer .chat-pagepick-wait")).toHaveText("page: none · picking a tab waits for the turn to end");
+    await expect(page.locator(".composer .chat-pagepick-go")).toHaveCount(0);
+    await page.evaluate((k) => globalThis.__chatFake.updateSummary(k, { status: "capped", page: { url: "https://fares.example/search", title: "Fare search", tabId: 9 } }), CAPPED);
+    await expect(page.locator(".composer .chat-pagepick")).toHaveText("Fare search");
+    await expect(page.locator(".composer button.chat-pagepick")).toHaveCount(0);
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+test("a device without the grant to resume gets no page picker and no Bring it here", async () => {
     const { page, errors } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
     await page.evaluate(() => globalThis.__chatFake.setRuntime("laptop", { grants: [{ scope: "view" }] }));
     await setBackground(page, CAPPED, { running: 0, waiting: 0, noTab: true });
     await expect(page.locator(".chat-notab")).toHaveText("This run has no tab.");
-    await expect(page.locator(".chat-notab .chat-resume-go")).toHaveCount(0);
+    await expect(page.locator(".chat-pagepick-go")).toHaveCount(0);
+    await expect(page.locator(".chat-notab button")).toHaveCount(0);
     expect(errors).toEqual([]);
     await page.close();
 });

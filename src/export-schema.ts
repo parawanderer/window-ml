@@ -191,8 +191,8 @@ export interface ExportSession {
 
 /** One resume: where the session went, where it had been, how long it sat, and what did not come with it. */
 export interface ExportResume {
-    /** The page it resumed ON. */
-    url: string;
+    /** The page it resumed ON. Absent for a resume with NO tab (TABLESS_RUN.md, "Resuming with no page"). */
+    url?: string;
     /** The page it last ran on, when that was known. */
     fromUrl?: string;
     at: IsoTimestamp;

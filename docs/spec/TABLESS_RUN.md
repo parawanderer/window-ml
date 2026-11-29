@@ -1,7 +1,8 @@
 # A run that starts with no tab
 
 **Status: Order item 2 built (2026-11-23): a closed tab's worker run goes on with no tab (§As built, part 1), and a
-run can start with none, "No tab" in the start form (§As built, part 2); the rest is a proposal (2026-11-14, from Shane's idea in the window-ml-9b session; the tab invariant read
+run can start with none, "No tab" in the start form (§As built, part 2); `navigate` from no tab (§As built, part 3);
+resuming with no page, without the kernel line (§As built, part 4, 2026-11-28); the rest is a proposal (2026-11-14, from Shane's idea in the window-ml-9b session; the tab invariant read
 by the `[window-ml move-run]` lane on move-run-b 0e0b6707; the build is that lane's, after MOVE_RUN slice 2, by the
 coordinator's ruling of 2026-11-16).** It changes a decision in [`CHAT_PAGE.md`](CHAT_PAGE.md) ("an agent chat needs a
 primary page") and extends [`MOVE_RUN.md`](MOVE_RUN.md) shape (a). It waits on that shape, not on shape (b). Resuming a
@@ -131,8 +132,8 @@ What main does NOT have (read by the async lane, main 43f88825):
 
 ## Resuming with no page
 
-**Status: amendment, proposal, nothing built (2026-11-17, the `[window-ml move-run]` lane; the defect that started it
-is #1946).** What Shane said, on 2026-11-14 in the `[window-ml move-run]` session (0b684e12), reporting that "Resume
+**Status: amendment (2026-11-17, the `[window-ml move-run]` lane; the defect that started it is #1946). Built
+except the kernel line (§As built, part 4).** What Shane said, on 2026-11-14 in the `[window-ml move-run]` session (0b684e12), reporting that "Resume
 on a page" was broken: the end of a resume should be starting and resuming without pages, "just a chat input
 bubble"; on startup a line saying the kernel(s) are being re-initialised "with X objects or whatever"; the model then
 goes to a page either because it is told to navigate, or through a control the person uses that picks from their
@@ -300,6 +301,40 @@ Shane asked for it by name (2026-11-23, through the coordinator), ahead of steps
   turn's move is queued instead of being refused as a resume (`bringHere`).
 - Tests: `tests/no-tab-run.test.mjs`, "navigate from no tab" and "a running turn with no tab, brought to a tab".
 
+## As built, part 4 (2026-11-28): resuming with no page
+
+- **`session.resume` with a `detached` target** (`session-commands.ts`): the runtime's `resumeDetached` puts the saved
+  run in the worker's `bgRuns` on `NO_TAB` (`sw-sessions.ts`) and opens and adopts no tab. A run already held with no
+  tab answers ok; one on an open tab answers `conflict`; a runtime without the dep answers `unsupported`. With
+  `maxSteps` it continues, as a tab resume does. The `session-resumed` divider has no `url` (every reader and both
+  exports take it, "resumed with no tab"); `fromUrl` is the page it was on.
+- **The model's line**, at the head of its next turn (the moved-note slot, `takeMovedNote`): "[this session was
+  resumed with no tab: the tab it ran on (<url>) is not open. The tools that need a page answer that they need one;
+  the others work.]", then, for a run with `python_exec` whose Python namespace the offscreen document does not hold
+  (`PY_HAS_RUN`, asked without opening the document), "Its Python namespace was not kept: names defined in earlier
+  cells are gone.", then the `navigate` clause for a run that has it (`resumedNoTabNote`, `no-tab.ts`). The URL is
+  the page the session was last on, the row's (`summary.page.url`), as its divider's `fromUrl` is: the payload's
+  `pageUrl` is the page it started on, and a resume of a saved session onto a tab does not move it.
+- **The kernel line is NOT built** (deferred, Order): the divider says nothing of a namespace. With it is deferred a
+  gap: a resume onto a TAB after a release tells the model nothing of its namespace (the release's `PY_DELETE_RUN`
+  writes no `nsLoss`, so no "namespace reset" line reaches it).
+- **The chat page** (chat-page.md, "Resuming a saved run on another page"): on a runtime with
+  `capabilities.detachedResume` the closed-tab bar is gone and the composer stays; the first send resumes detached and
+  then sends, and a refused resume sends nothing and leaves the text in the composer. The page chip beside send
+  (`PagePick`) reads `page: none ▾` and opens the tab pick (`ResumeSession` with `attach`: no step budget, no turn), or
+  the tab's title on a run with a tab; between turns only, saying while a turn runs that picking waits for it to end.
+  The no-tab banner loses "Bring it here". `detachedResume` is a new capability, because `detached` shipped meaning
+  `agent.start` only; a runtime without it keeps the bar. The phone keeps the bar for now.
+- **An eviction between the resume and the next send** takes the hold: `bgRuns` and its note (`run.moved`, lost on
+  worker eviction) are worker memory, and a settled run writes no `ml_bgrun_` snapshot. The new worker lists the
+  session with no `background` and no tab, so the chat page resumes on the next send again; a send from the row the
+  page held before is refused (`unavailable`, "the tab this session ran on is closed") and keeps its text. The second
+  resume writes the note afresh (the first went, unread, with the eviction), so the model reads the line once. Nothing new is kept,
+  so `docs/dev/state.md` needs no row: the hold is its finished-run row's `bgRuns`, the note the declared `run.moved`.
+  Row: `tests/no-tab-run.test.mjs`, "a run resumed with no tab and evicted before its next message is not held".
+- Tests: `tests/no-tab-run.test.mjs`, "resuming with no tab"; `tests/chat-core.test.mjs`, `resumesOnSend` and the
+  first send; `tests/e2e/chat-web.spec.mjs` and `tests/e2e/chat-page.spec.mjs` for the chip and the composer.
+
 ## Order
 
 1. MOVE_RUN shape (a) on main.
@@ -307,7 +342,8 @@ Shane asked for it by name (2026-11-23, through the coordinator), ahead of steps
    A closed tab detaches its run, with the grace period: the async lane's task predicate first, then the release.
 3. `navigate` from the detached state, with its tests. Built (§As built, part 3).
 4. Resuming with no page: the closed-tab bar goes, the composer resumes detached, the kernel line, the person's tab
-   pick. It needs 2 and the async lane's release; the pick needs only 2.
+   pick. It needs 2 and the async lane's release; the pick needs only 2. Built without the kernel line (§As built,
+   part 4).
 5. The `ml.sh` bench, and a worker `exec` world only if it says so.
 
 Deferred by the coordinator (2026-11-23), unless Shane asks for them: item 5 whole, and the kernel line in item 4.
