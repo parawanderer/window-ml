@@ -2,6 +2,7 @@
 
 import { API_KEY_SLUG, GITHUB_TOKEN, type SecretField } from "./secret-scrub";
 import { valueForms } from "./secret-registry";
+import { byteString, foldAscii } from "./secret-mask";
 
 /** One form of one secret, in the stable order fakes are derived in: the config's fields in a fixed order, then the
  *  registry's entries in their stored order, each name's forms in their own order. `name` is the registry name or the
@@ -65,20 +66,6 @@ const UNBIASED_BELOW = 248;
 const STAR = 0x2a;
 
 const utf8 = new TextEncoder();
-
-/**
- * Bytes as a string of one character per byte (codes 0 to 255), so a native string search finds byte offsets.
- * @param b the bytes
- * @returns the string, `b.length` long
- */
-function byteString(b: Uint8Array): string {
-    let s = "";
-    for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
-    return s;
-}
-
-/** ASCII letters lowered and nothing else, so a folded string keeps every byte's offset. */
-const foldAscii = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.toLowerCase());
 
 /**
  * The session's fake key: HMAC-SHA256 under the master key over the session's hash.

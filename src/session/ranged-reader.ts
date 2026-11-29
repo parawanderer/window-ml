@@ -1,8 +1,8 @@
 // ranged-reader.ts — the ONE ranged reader under `/files` (FILE_ATTACHMENTS.md, "`/files/` read by range, and
 // `ml.fs`", slice 1): a session's files read by range through channels, nothing loaded whole, for every front end.
 
-import { maskName, maskOverlap, maskSecretBytes, type SecretForm } from "../secret-mask";
-import { applySplice, findSlots, resolveSlots, type FakedForm } from "../secret-fake";
+import { maskName, maskOverlap, type SecretForm } from "../secret-mask";
+import { applySplice, fakeOverlap, fakeSecretBytes, findSlots, resolveSlots, type FakedForm } from "../secret-fake";
 import { GITHUB_TOKEN_PUT } from "../secret-scrub";
 import { FILES_CHUNK, type DirPage, type FileStat, type FilesChannel, type FsError, type FsErrorCode, type Txn, type WriteFlags } from "../python/files-reader";
 import { AgentFilesError, type AgentFiles, type AgentOp, type LostWrite } from "./agent-files";
@@ -579,14 +579,15 @@ export class RangedReader {
                 const n = Math.min(length, f.blob.size - position, dest.length);
                 if (n <= 0) return 0;
                 // The scrub inside the mount's read (FILE_ATTACHMENTS.md, "Python's view: two mounts"): the range is
-                // read widened on each side by the longest form less one byte, clamped to the file, so a match that
-                // overlaps it is seen whole; its bytes become `*`, and only the range is copied out. The forms are held
-                // for this read only.
+                // read widened on each side by twice the longest form less one byte (and a GitHub token's reach),
+                // clamped to the file, so each match is classified as the whole file classifies it; an occurrence
+                // becomes the session's fake, every other match `*`, and only the range is copied out. The forms are
+                // held for this read only.
                 const forms = await formsNow(s);
-                const lap = maskOverlap(forms);
+                const lap = Math.max(fakeOverlap(forms), maskOverlap(forms));
                 const from = Math.max(0, position - lap);
                 const window = new Uint8Array(await f.blob.slice(from, Math.min(f.blob.size, position + n + lap)).arrayBuffer());
-                maskSecretBytes(window, forms);
+                fakeSecretBytes(window, forms);
                 const bytes = window.subarray(position - from, position - from + n);
                 // A descriptor closed, or a channel ended, while the range was read writes nothing into `dest`: the
                 // window may already be another request's.

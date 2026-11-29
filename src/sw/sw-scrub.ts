@@ -1,7 +1,7 @@
 // sw-scrub.ts — the worker's crossings for text that leaves it: a page's answer (its error strings: the config's secrets, and each registered value as a bare `[REDACTED]`), a page-started model request (every message, bare `[REDACTED]`), a run's model input, a script's input, the run's stored renders and pointers (the config's secrets and each registered value as `[REDACTED:<NAME>]`), the live output and the run log's key (registered values only), and what a person or a page sends where it becomes a turn (`forTurn`: registered values and the extension's own key). `GET_CONFIG`'s data is not among them (SECRET_HANDLES.md, Known limits).
 
 import { getConfig } from "./sw-llm";
-import { mapErrorStrings, mergeSecrets, scrubSecrets, secretFieldsOf, secretsOf, type SecretField, type SecretSub } from "../secret-scrub";
+import { API_KEY_SLUG, mapErrorStrings, mergeSecrets, scrubSecrets, secretFieldsOf, secretsOf, type SecretField, type SecretSub } from "../secret-scrub";
 import type { MlConfig } from "../contract/contract-config";
 import type { NeutralMessage, ToolCall } from "../contract/contract-chat";
 import { findSpans, heldTail, redactedLine, scrubRegistry, TurnUnreadable, type RegistrySub } from "../secret-registry";
@@ -225,7 +225,7 @@ export function redactedNote(counts: Record<string, number>): string {
 
 /** The name the extension's own saved API key is redacted under in a person's turn: a lowercase slug, so it never meets a
  *  registry name, which is upper case by its bound (SECRET_HANDLES.md, "The extension's own key, with no registration"). */
-export const OWN_KEY_NAME = "window-ml-api-key";
+export const OWN_KEY_NAME = API_KEY_SLUG;
 
 /** The scrub of one turn's input, its substitutions read once: every text of the turn goes through the same one, and
  *  the note counts them all. */
