@@ -1379,23 +1379,29 @@ ruling 101's rule for a dead fake. The test is on the written value alone, never
 person may have changed the value, and its length, between the model's read and its write, and a stale fake must still
 restore the person's new value instead of landing over it. `K` is in the derivation, so a fake moved to another key
 lands as a fake. Any other value lands as written: that is the model setting a key, which the write's own policy judged.
-A key not in the new content is removed; a new key lands. A written line that does not parse restores the current file's
-k-th unparseable line when it is a well-formed whole-line fake of `#k` (at the line's own length, its newline excluded),
-or a run of 1 to 7 `*` at the ordinal k among the new content's unparseable lines; any other line that does not parse
-lands as written. When the current file has no k-th unparseable line the write is refused, naming the line, since the
-fake would otherwise land in the person's file. A k past the file's last `K` takes the first `K`'s value, the default of
-ruling 100's open point. Bytes are restored only into the file they came from, resolved by the holder: a fake written to
-any other path stays a fake, so a copy of a masked file made from a read, to a path no mask decides, is a file of fakes.
-A fake read from file B is the same as file A's at the same key and length, so writing it into A restores A's value,
-from A: no value crosses between files. A value of 1 to 7 `*` meant literally restores the current value, whatever its
-length: a stated limit.
+A key not in the new content is removed; a new key lands. A written line that does not parse is restored by the ordinal
+its fake derives to, not by its position: the holder derives the current file's whole-line fakes once, as a read does,
+and a written line equal to the fake of `#j` restores the current file's j-th unparseable line wherever it sits in the
+new content. A line copied twice restores the same bytes twice, from the same file. So a line inserted or deleted above
+moves no other line's restore, which matters because a `mask` on a JSON, YAML or TOML file makes every line a `#k` fake.
+A written `RDCT…` line equal to no current fake is a dead fake and lands as written, as ruling 101 states. Two stated
+limits: a line the person changed in length between the model's read and its write no longer has the fake the model
+holds, so that stale fake lands as written over the person's line; and a run of 1 to 7 `*` carries no ordinal, so it
+restores by position, the k-th unparseable line of the new content taking the current file's k-th, and a line inserted
+or deleted above it shifts it. Any other line that does not parse lands as written. A k past the file's last `K` takes
+the first `K`'s value, the default of ruling 100's open point. Bytes are restored only into the file they came from,
+resolved by the holder: a fake written to any other path stays a fake, so a copy of a masked file made from a read, to a
+path no mask decides, is a file of fakes. A fake read from file B is the same as file A's at the same key and length, so
+writing it into A restores A's value, from A: no value crosses between files. A value of 1 to 7 `*` meant literally
+restores the current value, whatever its length: a stated limit.
 
 - *The offscreen document as holder* splices inside the store's commit, as under rulings 100 and 101.
 - *The host as holder* splices at the store's `commit`, not at `store`: `store` only resolves the target, judges its
   basis and holds the parent directory, and the bytes arrive in `write` chunks. At `commit` the host reads the current
   file through the held parent descriptor (no symlink followed), splices, and renames the result over it, as ruling
-  100's splice does (window-ml-host PROTOCOL.md, "The splice"). A read at `store` would race the person's own edit. No
-  value crosses to the worker.
+  100's splice does (window-ml-host PROTOCOL.md, "The splice"). A file changed between `store` and `commit` is not
+  spliced: the commit is refused as `ChangedSinceJudged` (row 14). A read at `store` would race the person's own edit.
+  No value crosses to the worker.
 - *The protocol change.* `store` does not refuse a dotenv target: `stat` reports it `secret: true` and the worker's
   judge asks on it (`judgeMount`, "the name looks like a secret"). A by-key write says so (`mask: true` on the `store`),
   and the host accepts the flag only when a `mask` entry of that `store` decides the target. A `store` to a target a
@@ -1627,6 +1633,9 @@ the pin. None is scheduled; the red team gets this section as its target before 
 18. A `store` whose target a `mask` entry of that store decides, sent without `mask: true`, is refused by the host
     (`BadRequest`) and the file is unchanged; the worker sets the flag for every such target, so no click on the secret
     ask lands a fake in a masked file; a dotenv name no `mask` decides stores plainly after `judgeMount`'s ask.
+19. A masked file whose lines all fail to parse (a `mask` on a JSON file): a written copy of the read with one line
+    inserted above, and one with a line deleted above, leave every other line restored byte for byte; a `RDCT…` line
+    equal to no current fake lands as written.
 
 The red team's properties are rows 5 and 8, that a page-started caller reaches none of it, and that no reader of a
 masked file exists outside the list in row 2.

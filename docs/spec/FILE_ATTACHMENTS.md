@@ -1490,9 +1490,12 @@ tell the person what it cannot, for example in the inbox. The shape, for whoever
 - **When it checks.** At each mount, the host creates, writes, reads back and deletes a probe file in the session's
   folder, in `agent/` and in `attached/`. It checks again when a real read or write in the folder fails with a
   permission error mid-run, so a change made while the session is open is caught at the call that meets it.
-- **What it repairs.** Only the modes of the directories the host made itself (`window-ml-files/`, the session's
-  folder, `attached/`, `agent/`), back to what it created them with. Never a file or folder the person made, never an
-  owner, never anything outside `window-ml-files/`.
+- **What it repairs.** Only the modes of the directories the host made itself (`window-ml-files/`, the session's folder,
+  `attached/`, `agent/`), back to what it created them with. Never a file or folder the person made, never an owner,
+  never anything outside `window-ml-files/`. One repair is built (RULED 2026-11-29, the coordinator, host slice 1): a
+  mount of an existing session folder remakes a missing `attached/` or `agent/`, empty, with mkdirat under the folder's
+  held descriptor, and refuses one whose place holds a symlink or a non-directory (`MountRefused`); it writes no exclude
+  line. Only the session folder's own absence is `FolderGone`.
 - **What it reports.** Anything else becomes one item in the person's attention inbox (`src/chat/attention.ts`) naming
   the folder, what failed (read, write or delete) and the step that fixes it. The causes to tell apart: a mode or
   owner the host may not change; macOS privacy permissions (the host binary not allowed into Documents, Desktop or
