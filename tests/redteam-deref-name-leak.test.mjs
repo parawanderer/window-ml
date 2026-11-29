@@ -127,19 +127,19 @@ test("control: the cell's ml.dereference really reads the file — its value is 
     assert.match(answer.value?.text ?? "", /^boot ok\n.*in the body\nretry\n$/s, JSON.stringify(answer).slice(0, 200));
 });
 
-test("RED TEAM (deref name): a cell's ml.dereference of an @file: carries no part of the stored name in its answer", { ...T, todo: "open: worker-readonly-ml.ts derefWhole answers `meta: rest` with `file.name` = FilePointer.name, the STORED name (the same name ranged-reader.ts masks in a listing); sw-ml-wire.ts returns {text, meta} unscrubbed — the wire scrubs only error strings (sw-scrub.ts, scrub)" }, async () => {
+test("RED TEAM (deref name): a cell's ml.dereference of an @file: carries no part of the stored name in its answer", T, async () => {
     const { answer } = await cellRead();
     assert.ok(!JSON.stringify(answer).includes(SECRET), `the stored name is in the answer: ${JSON.stringify(answer.value?.meta)}`);
     assert.equal(answer.value?.meta?.file?.name === undefined || !answer.value.meta.file.name.includes(SECRET), true, "no spelling of it under meta.file.name");
 });
 
-test("RED TEAM (deref name): the same through a pipe — a smaller value still carries the stored name", { ...T, todo: "open: the pipe runs over the body (derefWhole) and the answer's meta is the same rest, `file.name` included" }, async () => {
+test("RED TEAM (deref name): the same through a pipe — a smaller value still carries the stored name", T, async () => {
     const { answer } = await cellRead({ pipe: "grep boot" });
     assert.equal(answer.value?.text, "boot ok", "control: the pipe ran");
     assert.ok(!JSON.stringify(answer).includes(SECRET), JSON.stringify(answer.value?.meta));
 });
 
-test("RED TEAM (deref name): past the wire's cap the answer is a pointer LABELLED with the stored name", { ...T, todo: "open: sw-ml-wire.ts dereferenceOverWire builds wirePointer({ token: '@file:<id>', label: read.meta.file.name }) — the stored name is the label the cell reads" }, async () => {
+test("RED TEAM (deref name): past the wire's cap the answer is a pointer LABELLED with the stored name", T, async () => {
     const big = "a".repeat(WIRE_VALUE_CAP + 1000);
     const { answer } = await cellRead({ text: big });
     assert.ok(answer.pointer, `control: the read was past the cap: ${JSON.stringify(answer).slice(0, 160)}`);
@@ -173,7 +173,7 @@ async function mountRead(text) {
     return new TextDecoder().decode(dest.subarray(0, n));
 }
 
-test("RED TEAM (deref name): a file's content read through ml.dereference is the same text /files gives — the value masked both ways", { ...T, todo: "open: ranged-reader.ts read masks every form's bytes to `*` (maskSecretBytes), and derefWhole reads the held row RAW (worker-readonly-ml.ts, readStoredText), so one attached file reads two ways" }, async () => {
+test("RED TEAM (deref name): a file's content read through ml.dereference is the same text /files gives — the value masked both ways", T, async () => {
     const mounted = await mountRead(TEXT);
     assert.ok(mounted.includes("*"), `control: /files masked the value: ${JSON.stringify(mounted)}`);
     assert.ok(!mounted.includes(SECRET));
@@ -181,7 +181,7 @@ test("RED TEAM (deref name): a file's content read through ml.dereference is the
     assert.equal(answer.value?.text, mounted, "the cell's dereference of the file is what /files answers for it");
 });
 
-test("RED TEAM (deref name): a pipe on the value finds nothing — what /files cannot answer, ml.dereference must not either", { ...T, todo: "open: the pipe runs at the store over the RAW body (derefWhole), so `grep <the value>` matches text /files would have masked" }, async () => {
+test("RED TEAM (deref name): a pipe on the value finds nothing — what /files cannot answer, ml.dereference must not either", T, async () => {
     const { answer } = await cellRead({ pipe: `grep ${SECRET}` });
     assert.equal(answer.value?.text, "", `the pipe found the value: ${JSON.stringify(answer.value?.text)}`);
     assert.ok(!JSON.stringify(answer).includes(SECRET));

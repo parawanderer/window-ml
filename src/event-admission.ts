@@ -38,10 +38,24 @@ export function pageMayWrite(kind: unknown, claim: WorkerClaim): boolean {
 /** A PAGE's event with the fields only the worker may say removed: why a call asks (`askWhy`, a nested ask's `why`) is
  *  the extension's voice, so a page cannot write it onto its own run's card either. A copy; the event is untouched. */
 export function withoutPageWhy<T>(ev: T): T {
-    const e = ev as { askWhy?: unknown; asks?: unknown } | null;
-    if (!e || typeof e !== "object" || (!("askWhy" in e) && !Array.isArray(e.asks))) return ev;
+    const e = withoutPageCuts(ev) as { askWhy?: unknown; asks?: unknown } | null;
+    if (!e || typeof e !== "object" || (!("askWhy" in e) && !Array.isArray(e.asks))) return e as T;
     const { askWhy: _w, ...rest } = e;
     return { ...rest, ...(Array.isArray(rest.asks) ? { asks: rest.asks.map((a) => { if (!a || typeof a !== "object") return a; const { why: _y, ...r } = a as { why?: unknown }; return r; }) } : {}) } as T;
+}
+
+/** A PAGE's event with the scrub's cuts removed (a step's `redactions`, a turn's `display.cuts`): only the worker's scrub says where it cut, and a view
+ *  draws a pill there, so a page that could supply one could dress its own `[REDACTED:<NAME>]` as the extension's
+ *  (SECRET_HANDLES.md, "Where the scrub cut"). A copy when anything is removed; the event is untouched. */
+export function withoutPageCuts<T>(ev: T): T {
+    const e = ev as { redactions?: unknown; display?: unknown } | null;
+    if (!e || typeof e !== "object") return ev;
+    const d = e.display as { cuts?: unknown } | null | undefined;
+    const displayCut = !!d && typeof d === "object" && "cuts" in d;
+    if (!("redactions" in e) && !displayCut) return ev;
+    const { redactions: _r, ...rest } = e;
+    if (displayCut) { const { cuts: _c, ...dr } = d!; (rest as { display?: unknown }).display = dr; }
+    return rest as T;
 }
 
 /** The session an event belongs to: its `session.hash`, or its `id` for an event that carries no session. */

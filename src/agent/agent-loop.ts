@@ -37,6 +37,7 @@ import { FILE_PREFIX } from "../pointers/token-prefixes";
 import type { PdfDoc } from "../pdf/pdf-read";
 import { CITABLE_TOOLS } from "../tools/tool-params";
 import { tableLiterals } from "../python/table-literals";
+import type { RedactionCut } from "../secret-registry";
 
 export type Approval = "readonly" | "sandbox" | "same-origin" | "consented" | "self-source" | "user" | "denied" | "skipped" | "cancelled";
 /** What the loop knows about a tool besides running it: its name, whether it asks first, and where it runs. */
@@ -122,7 +123,7 @@ export interface AgentLoopDeps {
      *  the request goes out, so a surface can draw the call while it happens rather than back-dating a
      *  finished block over memory it already drew. Optional: a host that has no live surface omits it. */
     emitTurn?(ev: { step: number; phases?: import("../contract").GenPhase[] }): void;
-    emit?(ev: { step: number; seq?: number; pending?: boolean; thought?: string; reasoning?: unknown; tool?: string; arguments?: Record<string, unknown>; result?: string; modelResult?: string; token?: string; approval?: Approval; renderIn?: RenderDescriptor; renderOut?: RenderDescriptor; feedback?: ToolFeedback; usage?: unknown; elements?: unknown[]; reused?: import("../contract").ReusedGrant[]; streamOutput?: string; streamMarks?: [number, number][]; remoteMs?: import("../contract").RemoteTiming; shCalls?: import("../contract").ShCallSpan[]; cell?: import("./cell-facts").CellFacts }): void;
+    emit?(ev: { step: number; seq?: number; pending?: boolean; thought?: string; reasoning?: unknown; tool?: string; arguments?: Record<string, unknown>; result?: string; modelResult?: string; token?: string; approval?: Approval; renderIn?: RenderDescriptor; renderOut?: RenderDescriptor; feedback?: ToolFeedback; usage?: unknown; elements?: unknown[]; reused?: import("../contract").ReusedGrant[]; streamOutput?: string; streamMarks?: [number, number][]; remoteMs?: import("../contract").RemoteTiming; shCalls?: import("../contract").ShCallSpan[]; redactions?: RedactionCut[]; cell?: import("./cell-facts").CellFacts }): void;
     // Mid-run STEERING (a.say()): drained at each step boundary (before the model call) — returns any user
     // messages queued since the last step, injected via pushUser so the model sees them on its next turn.
     // Omit → no steering. The queue lives in the caller's world (page handle / SW inbox).
@@ -141,8 +142,9 @@ export interface AgentLoopDeps {
     toolThrew?(name: string, phase: ToolThrowPhase, error: unknown): void;
     /** A step's result as the model will read it, applied once to whatever the step produced (a tool's answer, a
      *  read-only try, a precheck, a thrown dispatch, a denial) before the transcript, the log, pointers or the model see
-     *  it: the worker's one crossing into model context (sw-scrub.ts). Omitted → the result unchanged. */
-    forModel?(name: string, result: string): Promise<string>;
+     *  it: the worker's one crossing into model context (sw-scrub.ts). Omitted → the result unchanged. With `redactions`,
+     *  where the scrub cut in the returned text, which the step carries for the views' pills. */
+    forModel?(name: string, result: string): Promise<string | { text: string; redactions?: RedactionCut[] }>;
     /** The same crossing for text that cannot wait for it: a live output's view (`live`: a tail that begins a secret
      *  is held back), and the lines the loop appends after `forModel` (the `@tool:` line, the cut line, the budget
      *  line). Synchronous: it runs on every delta. Omitted → the text unchanged. */
@@ -1168,8 +1170,13 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
             if (stoppedMidCall) stopRun = true;
             result = String(result);
             if (gateWhy && approval !== "cancelled") result += `\n${gateWhy}`;
+            let redactions: RedactionCut[] | undefined;
             if (deps.forModel) {
-                try { result = String(await deps.forModel(call.name, result)); }
+                try {
+                    const r = await deps.forModel(call.name, result);
+                    if (typeof r === "string") result = r;
+                    else { result = String(r.text); if (r.redactions?.length) redactions = r.redactions; }
+                }
                 catch { result = `Error: the "${call.name}" call's result could not be checked before you read it, so it is withheld.`; }
             }
             // What the run keeps beside the result crosses the same scrub, or the panel, the exports and a pointer
@@ -1322,7 +1329,7 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
             if (deps.cellFacts && (call.name === "exec" || call.name === "python_exec")) {
                 try { cell = await deps.cellFacts(call.name, s, approval); } catch { cell = undefined; }
             }
-            deps.emit?.({ step, seq: s, tool: call.name, arguments: args, result, ...(tokenId ? { token: tokenId } : {}), ...(forModel !== result ? { modelResult: forModel } : {}), approval, renderIn: renderInWithDiff, renderOut: tr?.renderOut, feedback: tr?.feedback, elements: tr?.elements, reused: tr?.reused, ...(lastToolMs != null ? { toolMs: lastToolMs } : {}), ...(lastApproveMs != null ? { approveMs: lastApproveMs } : {}), ...(lastDispatchMs ? { dispatchMs: lastDispatchMs } : {}), ...(tr?.remoteMs ? { remoteMs: tr.remoteMs } : {}), ...(tr?.shCalls?.length ? { shCalls: tr.shCalls } : {}), ...(cell ? { cell } : {}) });   // DONE (patches the START)
+            deps.emit?.({ step, seq: s, tool: call.name, arguments: args, result, ...(tokenId ? { token: tokenId } : {}), ...(forModel !== result ? { modelResult: forModel } : {}), approval, renderIn: renderInWithDiff, renderOut: tr?.renderOut, feedback: tr?.feedback, elements: tr?.elements, reused: tr?.reused, ...(lastToolMs != null ? { toolMs: lastToolMs } : {}), ...(lastApproveMs != null ? { approveMs: lastApproveMs } : {}), ...(lastDispatchMs ? { dispatchMs: lastDispatchMs } : {}), ...(tr?.remoteMs ? { remoteMs: tr.remoteMs } : {}), ...(tr?.shCalls?.length ? { shCalls: tr.shCalls } : {}), ...(redactions ? { redactions } : {}), ...(cell ? { cell } : {}) });   // DONE (patches the START)
             pushed(() => deps.pushToolResult(messages, call, forModel), { seq: s, tool: call.name, truncated: cutBeforeModel(tr?.renderOut) });
             if (tr?.image) pendingImages.push({ image: tr.image, label: tr.imageLabel || "screenshot" });
             // Multiple images from one call (look's overlay + no-overlay) → each becomes its own inline image.

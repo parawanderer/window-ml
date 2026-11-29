@@ -243,7 +243,7 @@ export function onDebug(input: MlDebugEvent | SiteRunEvent, runtime?: string): v
         }
         // `ts` is kept because a step is a point on the machine's TIMELINE as well as a row in a transcript: the
         // resource panel's event lane places it against what memory was doing at that moment.
-        const step = { step: ev.step, localStep: ev.localStep, seq: ev.seq, ...(ev.turn != null ? { turn: ev.turn } : {}), toolMs: ev.toolMs, approveMs: ev.approveMs, remoteMs: ev.remoteMs, shCalls: ev.shCalls, cell: ev.cell, ts: ev.ts, pending: ev.pending, awaitingApproval: ev.awaitingApproval, thought: ev.thought, reasoning: ev.reasoning, tool: ev.tool, arguments: ev.arguments, result: ev.result, modelResult: ev.modelResult, streamMarks: ev.streamMarks, token: ev.token, elements: ev.elements, renderIn: ev.renderIn, renderOut: ev.renderOut, feedback: ev.feedback, argIssues: ev.argIssues, approval: ev.approval, usage: ev.usage, subUsage: ev.subUsage, grants: ev.grants, askWhy: ev.askWhy, reused: ev.reused, asks: ev.asks };
+        const step = { step: ev.step, localStep: ev.localStep, seq: ev.seq, ...(ev.turn != null ? { turn: ev.turn } : {}), toolMs: ev.toolMs, approveMs: ev.approveMs, remoteMs: ev.remoteMs, shCalls: ev.shCalls, redactions: ev.redactions, cell: ev.cell, ts: ev.ts, pending: ev.pending, awaitingApproval: ev.awaitingApproval, thought: ev.thought, reasoning: ev.reasoning, tool: ev.tool, arguments: ev.arguments, result: ev.result, modelResult: ev.modelResult, streamMarks: ev.streamMarks, token: ev.token, elements: ev.elements, renderIn: ev.renderIn, renderOut: ev.renderOut, feedback: ev.feedback, argIssues: ev.argIssues, approval: ev.approval, usage: ev.usage, subUsage: ev.subUsage, grants: ev.grants, askWhy: ev.askWhy, reused: ev.reused, asks: ev.asks };
         const steps = s.steps || [];
         // A step with no `seq` (a thought) cannot be patched, so the same one delivered twice (a replay into an app that
         // already has it, which a page can trigger at will) would show twice. It is the same row if it is the same step at
@@ -415,7 +415,7 @@ export function onDebug(input: MlDebugEvent | SiteRunEvent, runtime?: string): v
         // Both sides can report one resume, and events repeat around a reconnect: a second note for the same id is
         // the same resume, and two would be two dividers.
         if ((s.resumes ?? []).some((r) => r.id === ev.id)) return;
-        s.resumes = [...(s.resumes ?? []), { id: ev.id, ts: ev.ts, url: ev.url, ...(ev.fromUrl ? { fromUrl: ev.fromUrl } : {}), afterMs: ev.afterMs, dropped: ev.dropped, ...(ev.kept?.length ? { kept: ev.kept } : {}) }];
+        s.resumes = [...(s.resumes ?? []), { id: ev.id, ts: ev.ts, ...(ev.url ? { url: ev.url } : {}), ...(ev.fromUrl ? { fromUrl: ev.fromUrl } : {}), afterMs: ev.afterMs, dropped: ev.dropped, ...(ev.kept?.length ? { kept: ev.kept } : {}) }];
         s.lastTs = Math.max(s.lastTs, ev.ts);
         // `pageUrl` is the page the run STARTED on, which is what the export's schema promises and what the index's
         // row says (both first-wins). Moving it here made the JSON say the resume page with the original page's

@@ -558,6 +558,25 @@ test("agent run: a session picked up on another page renders a RESUME divider, a
     assert.doesNotMatch(div.textContent, /navigated to/);
 });
 
+test("UPGRADE: a resume divider with a page (the old form) and one with no tab (no `url`) both render, each saying where it went", async () => {
+    const w = await loadSidebarWorld();
+    const t0 = Date.now();
+    await w.dispatch({ ...agentStart("res9", "read the headline"), ts: t0 });
+    await w.dispatch({ ...agentResult("res9", "Done.", 1), ts: t0 + 2 });
+    const note = (id, over) => ({ kind: "session-resumed", id, save: false, session: { hash: "res9", turn: 0 }, fromUrl: "https://old.example/", afterMs: 60_000, dropped: ["approval grants"], ...over });
+    await w.dispatch(note("res9-r1", { ts: t0 + 60_000, url: "https://new.example/page" }));
+    await w.dispatch(note("res9-r2", { ts: t0 + 120_000 }));
+    w.shadow.querySelector(".row").click();
+    await w.tick();
+    const divs = [...w.shadow.querySelectorAll(".resume-divider")];
+    assert.equal(divs.length, 2);
+    assert.match(divs[0].textContent, /resumed on/);
+    assert.match(divs[0].querySelector(".nav-url").textContent, /new\.example\/page/);
+    assert.match(divs[1].textContent, /resumed with no tab · after 1m/);
+    assert.equal(divs[1].querySelector(".nav-url"), null, "no page is named for a resume with no tab");
+    assert.doesNotMatch(divs[1].textContent, /undefined/);
+});
+
 test("agent run: two resumes are two dividers, and a repeat of one is not", async () => {
     const w = await loadSidebarWorld();
     const t0 = Date.now();

@@ -170,8 +170,14 @@ wrapped in a `SessionEventEnvelope`: `v`, the global `session` id, an `epoch` an
   body.
 - **`files-changed` is a live hint on the subscription, beside `gone`, never an event**: `{ type: "files-changed",
   session, dirs? }`, with no cursor, never kept in the session's history, backfill or export, so a client that was not
-  connected lists on open. Sent at most once per commit (a cell's or tool step's `commitTx`) or attach, coalesced, never
-  once per file. `dirs` holds at most 16 shown paths; absent means every open directory. It carries no names below
+  connected lists on open. Sent at most once per commit (a cell's or tool step's `commitTx`), attach, or hiding-rule
+  change, coalesced, never once per file. A hiding-rule change sends it with no `dirs`, after the offscreen reader has
+  dropped its lists (`FILES_HIDE_CHANGED`), to the watchers of each session whose resolved hiding rules changed: a
+  session rule reaches that session's, a global rule that of every session listed since the browser started (the worker
+  keeps what it compares against across an eviction, for the 256 most recently listed), and a page that resumes a
+  subscription is sent the hint once. Over a hub it carries the session alone. Known limit: a browser restart clears
+  what the worker compares against, and a hub client, connected to the hub throughout, does not list again when the
+  runtime comes back, so its open tree may show a stale hidden or shown mark until it next lists. `dirs` holds at most 16 shown paths; absent means every open directory. It carries no names below
   `dirs`, no counts and no bytes. Over a hub it rides the sealed body as `gone` and `reset` do (`encodeStreamFrame`),
   since `dirs` holds paths: the hub never reads it, and a hint its ring replays costs only a re-list. Additive: a client
   that does not know the type ignores it and loses nothing but freshness.
@@ -230,7 +236,7 @@ runtime answers a type or option it does not offer with `unsupported`.
 | `page.highlight`: a selector, a canvas token, or clear | drive | `highlight` | `__mlHighlight` → `ML_HL_REMOTE` |
 | `side.call`: a utility-model call about a session | drive | `sideCalls` | `FETCH_LLM` with `extend: "utility"` |
 | `policy.files`: add a hiding rule for a session's files (`op: "add"`, `effect` `hide` or `show`, a path or glob `source`, `scope` `session` or `global`), or remove one by `id` (`op: "remove"`; removing a `hide` widens and answers `confirm` until sent with `confirm: true`); POLICIES.md, "Hiding files" | approve | | nothing |
-| `files.list`: one page of one directory under a session's `/files/` (FILE_ATTACHMENTS.md, "The file browser shows the mounts, and its menu sends commands"): `{ path, cursor?, limit?, mount? }` answers `{ entries, next? }`, each entry `{ name, kind: "file" \| "dir", size, mtimeMs, hidden, readonly }` under its SHOWN name ("Names under `/files`"; two entries may share one, so a client keys rows by position). A `path` through a shown name two stored entries share is refused `invalid`, with a reason saying the name is shared, never resolved to the first, as the mount refuses it (rule 4); on-device `realName` is what lifts it. At most 500 entries (`limit` at most 500) and 256 KiB of JSON a page; `next` is an opaque cursor; a well-formed cursor the runtime did not give lists the entries after the name it holds, in the same session and path, nothing else. A directory that changes between pages may repeat or skip an entry, never a snapshot: the client lists again from the start on `files-changed`. The root (`path: ""`) also answers `count: { attached, agent? }`, and a client never presents `attached` alone as the total. A hidden entry is listed with its size from stored metadata; its bytes are never read. `mount` defaults to `files`, and any other is `unsupported`; a path outside the mount, a file's path ("not a directory") or a cursor not of the runtime's form is `invalid`, a path that does not resolve `not-found`. From the person's own clients only: no model tool, `ml.fs` member or page-started message reaches it. Reserved (slice 1b): `realName`, the stored name where it differs from `name`, only to the extension's own pages on this device, never to a hub client, in an event or in an export | view | `listFiles` | nothing |
+| `files.list`: one page of one directory under a session's `/files/` (FILE_ATTACHMENTS.md, "The file browser shows the mounts, and its menu sends commands"): `{ path, cursor?, limit?, mount? }` answers `{ entries, next? }`, each entry `{ name, kind: "file" \| "dir", size, mtimeMs, hidden, readonly }` under its SHOWN name ("Names under `/files`"; two entries may share one, so a client keys rows by position). A `path` through a shown name two stored entries share is refused `invalid`, with a reason saying the name is shared, never resolved to the first, as the mount refuses it (rule 4); on-device `realName` is what lifts it. At most 500 entries (`limit` at most 500) and 256 KiB of JSON a page; `next` is an opaque cursor; a well-formed cursor the runtime did not give lists the entries after the name it holds, in the same session and path, nothing else. A directory that changes between pages may repeat or skip an entry, never a snapshot: the client lists again from the start on `files-changed`. The root (`path: ""`) also answers `count: { attached, agent? }`, and a client never presents `attached` alone as the total. A hidden entry is listed with its size from stored metadata; its bytes are never read. `mount` defaults to `files`, and any other is `unsupported`; a path outside the mount, a file's path ("not a directory") or a cursor not of the runtime's form is `invalid`, a path that does not resolve `not-found`. From the person's own clients only: no model tool, `ml.fs` member or page-started message reaches it. An entry also carries `realName`, the stored name, only where it differs from `name`; a hidden entry also carries `hiddenBy`, the id of the rule that decides it (a policy id, or a default's `default:<name>`; for a file under a hidden directory, that directory's rule), and `unhide`, `remove` when that rule is a session `hide` whose source is exactly this entry's stored path and `show` otherwise; and the page then carries `detail: true`. All four are set by the runtime from the command's sender alone, never from a field of the command: only to a sender that is this browser's own pages (`CommandFrom.via` is `this browser`), never to a hub sender, in `files-changed`, in an event or in an export, and absent, never `false`, otherwise. A client offers the hide and show menu only on a page with `detail` (FILE_ATTACHMENTS.md, "The file browser shows the mounts, and its menu sends commands") | view | `listFiles` | nothing |
 | `file.put`: one chunk of a file sent ahead of the message that names it (a PDF, or a text file that will not go whole, `sentWhole`), over the hub only: `{ runtime, sha256, index, count, bytes }`, the chunk's raw bytes after the JSON and a zero byte in the sealed body. Answers `{ held, complete }`; `complete` once every chunk is in and the bytes hash to `sha256`. At most 4 unanswered (FILE_ATTACHMENTS.md, "Over the hub") | drive | (the hub path; `unsupported` from a runtime that takes none, and the client sends inline) | nothing |
 | `file.have`: which chunks of a file this runtime holds, `{ held, count, complete }`, so a client sends only the rest | drive | (as `file.put`) | nothing |
 | `device.list` | admin | `devices` | nothing |
@@ -350,8 +356,8 @@ command because `session.send` would reach a page that no longer holds the sessi
 #### A detached target (TABLESS_RUN.md)
 
 **Status: built on `agent.start` (2026-11-23, the `[window-ml move-run]` lane, TABLESS_RUN.md §As built, part 2),
-which also built the start form's "No tab". On `session.resume` it is still a proposal, answered `unsupported` until
-TABLESS_RUN.md step 4. The shape was read and accepted by the coordinator on #2094.**
+which also built the start form's "No tab". On `session.resume` built 2026-11-28 (TABLESS_RUN.md §As built, part 4),
+with `capabilities.detachedResume`. The shape was read and accepted by the coordinator on #2094.**
 A run can have NO page ([`TABLESS_RUN.md`](TABLESS_RUN.md)): started with none, or left with none when its tab closed.
 It reaches the contract as one additive member of an open enumeration, so nothing here breaks:
 
@@ -359,8 +365,11 @@ It reaches the contract as one additive member of an open enumeration, so nothin
   `session.resume` (sending to a session whose tab is gone resumes it with no page). A runtime that does not know it
   answers `unsupported`, as for any unknown `AgentTarget.kind` (the table above), so an older runtime refuses it
   rather than guessing a tab.
-- **`capabilities.detached`** says the runtime offers it; absent means no, and a client offers neither "No tab" nor a
-  composer-led resume without it. It needs `agent` as well, and not `tabs`: a detached run uses no tab.
+- **`capabilities.detached`** says the runtime offers it on `agent.start`; absent means no, and a client offers no "No
+  tab" without it. It needs `agent` as well, and not `tabs`: a detached run uses no tab.
+- **`capabilities.detachedResume`** says it offers it on `session.resume`; absent means no, and a client offers no
+  composer-led resume without it. Its own flag because runtimes shipped `detached` before the resume was built and
+  answer it `unsupported`.
 - **A detached session's rows**: `SessionSummary.page` is absent for one that started with no page, and keeps its
   last `url` and `title`, without `tabId`, for one whose tab closed. `background.noTab` (async's `TaskBackground`)
   says the run is still held with no tab, so a list can mark it alive; it is not a second field for the same fact.

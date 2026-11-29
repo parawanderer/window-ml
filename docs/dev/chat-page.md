@@ -733,8 +733,20 @@ card's words), and that a result is read at its next turn. Two gates, each on wh
 opens the resume form above and asks the `session.resume` grant directly (`mayBringHere`), not `resumableHere`, which
 is false for such a run once the worker holds it (the composer reaches it). The sentence "A message sent here starts
 its next turn, with no page" is added only when the composer is drawn under the banner, so the banner never points at
-a composer that is not there; `capabilities.detached` gates nothing here. The banner's buttons are a row at its end,
-where the release's Stop will sit. The phone draws the same banner from `SessionChrome.noTabText`/`canBringHere`.
+a composer that is not there. The banner's buttons are a row at its end, where the release's Stop will sit. The phone
+draws the same banner from `SessionChrome.noTabText`/`canBringHere`.
+
+**A runtime that resumes with no tab keeps the composer** (`capabilities.detachedResume`, TABLESS_RUN.md §As built,
+part 4). There the "tab closed" bar is not drawn and the banner has no "Bring it here": a run whose tab closed keeps
+its composer, and its first send is `session.resume` with a `detached` target and then the `session.send`
+(`resumesOnSend`, in `sendToSession`). A refused resume returns `ok: false` before anything is sent, so `sendHeld` puts
+the text back in the composer. The page chip beside send (`PagePick`, page-chip.tsx, through `composerTools`) is the
+way to a tab: `page: none ▾` opens `ResumeSession` with `attach` ("Pick a tab": no step budget, no turn taken, the
+next message is the turn), and on a run with a tab it is that tab's title, read-only. It works between turns only:
+while the run is going it says that picking a tab waits for the turn to end. A device without the `session.resume`
+grant reads `page: none` with no picker. `detachedResume` is its own flag because `detached` shipped meaning
+`agent.start` only, and a runtime from then refuses the resume; such a runtime keeps the bar and "Bring it here". The
+phone keeps the bar for now (`SessionChrome.canResume`).
 
 The WHERE picker is one component (`useTargetPick`), shared with the start page. Resuming is a navigation from the
 agent's side, so offering it a different set of places to go than a fresh run would be a difference with nothing

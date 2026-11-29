@@ -320,6 +320,49 @@ on real captured output in its PR.
 - **Deferred to the handles slice**: reading values from a listed `.env` (a new host message), the keychain, a handle's
   value, and the `echoes` refusal.
 
+### Where the scrub cut: the redaction pill (2026-11-29)
+
+Where the scrub cut, the rendered views draw a pill (Shane's request, the coordinator's design review of 2026-11-29). The
+registry scrub (`scrubRegistry`) records each cut it makes as `[start, name]`: `start` is the offset of its
+`[REDACTED:<NAME>]` in the text it RETURNS, in UTF-16 code units of that stored string, and `name` the entry's name. It
+never records the value, and never the length of what it cut, which differs with the form matched (as written,
+JSON-escaped, percent-encoded, base64, shell-escaped): the placeholder's own length is the only length a cut implies.
+The loop's hook keeps a tool result's cuts on the step as `redactions`, over `result` (`modelResult` only appends, so
+they hold for it too). The turn scrub (`forTurn`) keeps the cuts in the words the bubble shows as the turn's
+`display.cuts` (`withAsIs`). A view draws a pill ONLY at a recorded cut, and only where the text at that offset is
+exactly `[REDACTED:<name>]` with the recorded name (`splitCuts`). Anything else is dropped, and the text draws as written:
+a cut out of bounds, before or inside the previous one, with a name the registry's own rule refuses, or over text that is
+not its placeholder. The name rule is the registry's (`REGISTRY_NAME`, `[A-Z0-9_]{1,40}`, src/secret-registry.ts), plus
+the turn scrub's `window-ml-api-key`; if the registry ever admits a name the pattern drops, the registry's rule wins and
+the pattern follows it. So `[REDACTED:X]` printed by a page, a tool or a file name draws as plain text, and a page that
+supplies `redactions` or `display.cuts` has them removed by the worker and by the content-script shell
+(`withoutPageCuts`).
+
+What is stored and exported stays what the model saw. The raw view keeps the literal token and draws no pill. The JSON
+export carries `redactions` and `display.cuts`; the Markdown export keeps the token. `redactions` reaches the chat page,
+the phone and a hub client with the step, and `display.cuts` with the turn's event, which the session relay forwards
+whole; each carries nothing the text does not: an offset into it and a name already written there. No surface gains a value. A step or turn stored before this has no cuts and draws no pill. That includes
+a person's turn, whose bubble drew its markers by matching the text before this (`splitMarks`, now removed): a page
+could forge one there through a site's turn.
+
+The pill's hover line is "A secret was stripped here: the value of `NAME`. The model saw only this placeholder. Click to
+open it in Secrets." A click opens Settings at Secrets, scrolled to that name, with the header's back arrow returning to
+the session. Where Secrets cannot be opened (the phone, the web build, a hub client: no `openAddress`), and for the
+extension's own key, the last sentence is "Secrets are managed in the extension's Settings." and there is no click. A
+secret since removed lands on Secrets with the line "No secret is named `NAME` now; it was removed after this run." The
+name is the registry's only key, so a name removed and added again points at the entry of that name now.
+
+**Real cuts that draw as plain text until slice 2.** A cut in a tool's result draws a pill when the loop's hook made it,
+which covers an `exec` or `python_exec` result printing a registered value it read anywhere but through `ml.sh`.
+`forModel` also runs INSIDE some paths, before the hook, and the hook steps over the markers it finds already written,
+so those cuts are not recorded and their placeholders draw as plain text: `ml.sh` and `ml.sh.read` output handed to a
+script (the script's code then decides what reaches the result, so a position cannot be carried through it), a
+detached `python_exec`'s tail, a task's tail and its outcome (`task`, and the inbox line). Most real cuts come through
+`ml.sh`, so this slice alone is not the feature. Also without a
+pill: the stored Out render and `ml.sh` spans (`forStored`, each string scrubbed apart), the live stream (`forLive`, which
+scrubs after the stream's clip and holds a tail; the settled step draws the pill), session rows (`forRow`), the run log
+(`forPerson`), the mount's `*` filler (no name) and the config's `[API key]` placeholders (not registered secrets).
+
 ## Open questions
 
 - Is per-API scoping bearable to set up, or does it need presets (GitHub read-only, one Google Sheet)?
@@ -650,10 +693,15 @@ since the page reads the reply. An image is not scrubbed (the known limit of "Th
 string now crosses the shape detector and, under ruling 32, the `mask` confirm, so the timing-oracle remedy of "A
 secret the model never uses is stored hash-only" is required on this crossing as on the others.
 
-**An attachment at rest, and `/files`.** What is scrubbed at rest is the extracted text `sw-attach.ts` writes to the
-value store. The file's bytes under `/files` (the `/files` section of `FILE_ATTACHMENTS.md`) are not altered: that
-copy is the person's file as attached, and a read of it through the mount is a different crossing, with that
-section's same-length filler.
+**An attachment at rest, and `/files`.** What is scrubbed at rest is the text `sw-attach.ts` writes to the value
+store, and what that is differs by kind. A PDF is stored twice: its bytes as attached, which are what `/files` serves
+(the `/files` section of `FILE_ATTACHMENTS.md`) and what its pointer's `bytes` and `sha256` describe, and its
+extracted text, scrubbed, which the dereference tool and code's `ml.dereference` read. A text file is stored ONCE, and
+scrubbed before it is stored: its `/files` copy is that scrubbed text, with each value registered by then as its
+`[REDACTED:<NAME>]`, and its pointer's `bytes`, `sha256` and `chars` are of the scrubbed text, so a hash of the
+`/files` copy, or a file written from it, is of the scrubbed text too, and two texts that differ only in such a value
+are one pointer. A long paste held as `@file:"pasted text"` is a text file in all of this. A read of either through the mount is a different crossing, with that section's same-length filler,
+which is what masks a value registered after the attach.
 
 **Sessions stored before this.** A session stored before this lands holds the person's turns unscrubbed. Such a turn
 is scrubbed when it crosses to the model on a resume (`forModelHistory`), with every exemption absent, and is not

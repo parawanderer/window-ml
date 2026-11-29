@@ -4,6 +4,8 @@
 // registered values in it (an offset pair, the entry's name and an opaque token), never a value. The composer shows one chip
 // per distinct value, and a send carries the tokens of the values the person chose to send as is. Pure: no DOM, no chrome.
 
+import { REGISTRY_NAME } from "../../secret-registry";
+
 /** One registered value found in a text. Defined as `ScanSpan` in src/sw/sw-scrub.ts (worker code, not imported into a UI bundle). */
 export interface ScanSpan { start: number; end: number; name: string; token: string }
 
@@ -166,19 +168,34 @@ export function textsToScan(typed: string, docs: readonly { text?: string; data?
 /** A stretch of a person's message: plain text, or the marker the scrub left where a registered value was. */
 export type MarkPart = { text: string } | { mark: string };
 
+/** The name the turn scrub gives the extension's own saved API key: `OWN_KEY_NAME` in src/sw/sw-scrub.ts (worker code, not imported into a UI bundle). */
+export const API_KEY_MARK = "window-ml-api-key";
+/** A name a recorded cut may carry: the registry's own rule (`REGISTRY_NAME`, secret-registry.ts), and the extension's
+ *  saved API key, the one name the turn scrub writes that the registry does not hold. */
+const CUT_NAME = (name: string): boolean => REGISTRY_NAME.test(name) || name === API_KEY_MARK;
+
 /**
- * Split a person's message at its `[REDACTED:<NAME>]` markers, so a bubble can draw each as a chip. The marker is what the
- * model read in place of the value; the text of the message is not changed (the raw view shows it as it is).
- * @param text the message as stored
- * @returns the parts in order; a message with no marker is one text part
+ * Split a text at the cuts the worker's scrub RECORDED (SECRET_HANDLES.md, "Where the scrub cut"), never at a marker
+ * found in the text: a page, a tool or a file name can print `[REDACTED:<NAME>]`, and that draws as written. A cut is
+ * kept only when it is `[start, name]` with an integer `start` past the previous cut's end, a name the registry's rule
+ * admits, and the text at `start` is exactly that cut's `[REDACTED:<name>]`; any other is dropped, and the text there
+ * draws as plain text.
+ * @param text the stored text the cuts were recorded over
+ * @param cuts the recorded cuts, as stored (untrusted shape)
+ * @returns the parts in order; no valid cut is one text part
  */
-export function splitMarks(text: string): MarkPart[] {
+export function splitCuts(text: string, cuts: unknown): MarkPart[] {
     const out: MarkPart[] = [];
     let at = 0;
-    for (const m of text.matchAll(/\[REDACTED:([A-Za-z0-9_-]{1,64})\]/g)) {
-        if (m.index > at) out.push({ text: text.slice(at, m.index) });
-        out.push({ mark: m[1] });
-        at = m.index + m[0].length;
+    if (Array.isArray(cuts)) for (const c of cuts) {
+        if (!Array.isArray(c) || c.length !== 2) continue;
+        const [start, name] = c as unknown[];
+        if (typeof start !== "number" || !Number.isInteger(start) || start < at || typeof name !== "string" || !CUT_NAME(name)) continue;
+        const mark = `[REDACTED:${name}]`;
+        if (!text.startsWith(mark, start)) continue;
+        if (start > at) out.push({ text: text.slice(at, start) });
+        out.push({ mark: name });
+        at = start + mark.length;
     }
     if (at < text.length || !out.length) out.push({ text: text.slice(at) });
     return out;

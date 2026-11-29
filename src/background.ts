@@ -72,7 +72,7 @@ import { FilesRefused, cleanFiles, isPdfFile, pdfToPageRun, textFiles } from "./
 import { adoptOnTab } from "./sw/adopt-run";
 import { pageRebuild } from "./agent/run-assembly";
 import { runControlPayloadError } from "./sw/run-payload-check";
-import { asIsTokens, forBackendFromPage, forPage, forTurn, scanTurn } from "./sw/sw-scrub";   // error text bound for a page, without the config's secrets; a page's model request, without a registered secret
+import { asIsTokens, forBackendFromPage, forPage, forTurn, scanTurn, withAsIs } from "./sw/sw-scrub";   // error text bound for a page, without the config's secrets; a page's model request, without a registered secret
 import { TurnUnreadable } from "./secret-registry";
 import { secretRegistryOp } from "./sw/sw-secret-registry";
 import { filesHideList, signalFilesHideChanges } from "./sw/sw-files-hide";
@@ -1625,7 +1625,7 @@ configureSessionCommands({
     steer: async (hash, text, origin, asIs) => {
         const scrub = await forTurn({ asIs: asIsTokens(asIs) });
         const said = scrub.text(text), note = scrub.note(), kept = scrub.sentAsIs();
-        return steerRun(hash, `${said}${note}`, origin, note || kept.length ? { typed: said, context: [], ...(kept.length ? { asIs: kept } : {}) } : undefined);
+        return steerRun(hash, `${said}${note}`, origin, note || kept.length ? withAsIs({ typed: said, context: [] }, scrub) as import("./contract/contract-run").PromptDisplay : undefined);
     },
     startUserRun: (tabId, req, opts) => startUserRun(tabId, req, opts),
     userRunAction: (hash, action, body, fromTabId, origin) => userRunAction(hash, action, body, fromTabId, origin),
@@ -1679,8 +1679,8 @@ function rightClickedContext(tabId: number): Promise<unknown> {
 // A redirect hop's target, read for the worker's judged fetches (sw-redirects.ts); registered at the top level, so a
 // fetch in a worker that just woke still sees its hop.
 watchRedirects();
-// The `/files` reader's hiding rules: a policy change makes the offscreen reader ask for its lists again (sw-files-hide.ts).
-signalFilesHideChanges();
+// The `/files` reader's hiding rules: a policy change makes the offscreen reader ask for its lists again, then hints each listed session whose rules changed (sw-files-hide.ts).
+signalFilesHideChanges((hash) => { sessionServer.filesChanged(hash); });
 
 chrome.runtime.onInstalled?.addListener((details) => {
     // A deliberate reload or an update (NOT an idle SW respawn — that never fires onInstalled): invalidate any

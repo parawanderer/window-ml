@@ -48,3 +48,20 @@ export function needsPage(name: string, args?: Record<string, unknown>, remote =
 export const noPageText = (name: string, canNavigate = false): string =>
     `Error: "${name}" needs a page, and this run has no tab. The tools that need no page still work. ` +
     (canNavigate ? "A `navigate` to an absolute http(s) URL opens a tab once the person approves, or the person can bring this session to a tab." : "The person can bring this session to a tab.");
+
+/** Appended to {@link NO_TAB_CONTEXT} for a run that has `navigate`, which from no tab opens a tab (no-tab-nav.ts). */
+export const NO_TAB_NAV_CLAUSE = " `navigate` to an absolute http(s) URL opens a tab there once the person approves, and the run goes on there.";
+
+/** What a run resumed with no tab is told of its Python names when its namespace is gone (offscreen.ts `PY_HAS_RUN`). */
+const NS_GONE_CLAUSE = " Its Python namespace was not kept: names defined in earlier cells are gone.";
+
+/**
+ * The note a run resumed with NO tab reads at the head of its next turn (TABLESS_RUN.md, "Resuming with no page"): its
+ * page context still describes the page it was on, so it is told that tab is not open. A system message, the
+ * worker's words, through the moved-note slot (move-run.ts `takeMovedNote`).
+ * @param o the page it ran on (its URL, printed as `movedNote` prints one), whether its Python namespace is gone, and
+ *   whether it has `navigate`
+ * @returns the note
+ */
+export const resumedNoTabNote = (o: { fromUrl?: string; nsGone: boolean; navigate: boolean }): string =>
+    `[this session was resumed with no tab: the tab it ran on${o.fromUrl ? ` (${o.fromUrl})` : ""} is not open. The tools that need a page answer that they need one; the others work.${o.nsGone ? NS_GONE_CLAUSE : ""}${o.navigate ? NO_TAB_NAV_CLAUSE : ""}]`;
