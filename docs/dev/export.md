@@ -140,6 +140,12 @@ nothing was cut and in every export of a step stored before it. The Markdown exp
 `[REDACTED:<NAME>]` the model read. It only accepts more, so `x-schemaVersion` stays 1. `tests/redaction-pill.test.mjs`,
 section "the exports".
 
+**Schema widening, 2026-11-29, slice 2 (no version bump).** `ExportStep.strippedInside` is new and optional: how many
+registered values the worker's scrub took out of what crossed into the step's script (an `ml.sh` stream's head, an
+`ml.sh.read`), per name. Names and counts only, no offset: the script decided what reached `result`, so it can name a
+secret `result` does not show (SECRET_HANDLES.md, "Where no position can be carried"). Absent when there were none and on
+every step stored before it. The Markdown export does not draw it. `tests/redaction-inner-cuts.test.mjs`.
+
 **A resume is in every surface, and it is not a step.** A session picked up again on a different page
 (`session.resume`) shows as a divider in the log, a `---` + `**→ resumed on …**` in `run.md`, and
 `session.resumes[]` in `run.json`. It is a fact about the SESSION rather than something in a turn, so it is

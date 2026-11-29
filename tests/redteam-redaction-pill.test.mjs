@@ -7,9 +7,10 @@
 //   1. a FILE NAME — a string the person did not write and an attachment's name can hold. The dereference tool prints it
 //      in its header (`@file:<id> "<name>": attached by the person.`), the step carries a REAL cut from the same result,
 //      and the name's marker must draw as text beside it.
-//   2. a tool that scrubbed INSIDE itself (python_exec, a shell manifest, a task; slice 1 records no cuts at that
-//      crossing): the marker the tool's own scrub left is not the loop's cut, so the step has none and the text draws
-//      as written. A registered value in the same result is the control: the loop's own pass still records it.
+//   2. a tool that scrubbed INSIDE itself and carried no cuts up (a result with no `redactions`: python_exec's attached
+//      result, a shell manifest; slice 2's carried cuts are tests/redteam-redaction-inner-cuts.test.mjs): the marker the
+//      tool's own scrub left is not the loop's cut, so the step has none and the text draws as written. A registered
+//      value in the same result is the control: the loop's own pass still records it.
 //
 // Not a page's route here: a page's `redactions`/`display.cuts` are measured where they are removed
 // (tests/redteam-redaction-page-cuts.test.mjs, event-admission.ts and shell.ts `feedDebug`). A hub relay publishes what
@@ -98,7 +99,7 @@ test("control: the same file with a plain name draws its header as itself, and t
     assert.ok(parts.some((p) => "text" in p && p.text.includes(`"server.log"`)));
 });
 
-// --- 2: slice 1 — a tool's own scrub is not the loop's cut ---
+// --- 2: a tool's own scrub, with no cuts carried up, is not the loop's cut ---
 
 test("RED TEAM (slice 1): a python_exec result the tool already masked carries NO cut at the loop, so its marker draws as text", T, async () => {
     const step = await stepOf({ name: "python_exec", out: `cell printed ${MARK}\n` });
