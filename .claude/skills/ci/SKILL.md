@@ -473,6 +473,38 @@ Recently removed, recorded so nobody re-adds them from memory:
   out the crop. `#b` now sits at (400, 50), centre (500, 100), clear of every card state on that viewport. The
   invariants hold: the crop is still 100 rows, 200 columns, blue; the cast still lands at #b's centre.
 
+### Measured by the flaky-CI lane, 2026-11-28/29
+
+The first two rows were red on main itself and on PRs that touched neither, which is the signature of a
+test measuring the runner. Read each row's state before assuming a red is yours.
+
+- **`chat-two-execs.spec.mjs:18` › `two gated execs in one turn…`** — repair: #2196 (open). It sampled
+  `requestAnimationFrame` and judged motion from the samples, so on a loaded runner — frames 100–700 ms
+  apart, most of a 260 ms fade — a correct ease read as "drawn, then gone", and the "a height change must
+  take ≥60 ms between frames" rule was satisfied by a snap between any two frames. Failed on main in run
+  46057853782 on both attempts. It now pauses and seeks each animation to 10–90 % of its duration and
+  asserts on the curve. Until the repair merges, a `failed` on this row is this flake: a rerun is right,
+  and main shows it too.
+- ~~`chart-gestures.test.mjs:241` › `a history denser than the plot is drawn at most four points a column…`~~
+  — **fixed** in #2194 (`d4207e3e`). 2001 points against the 1602 bound is exactly 2×1000+1: the polyline
+  of the chart's first render, drawn at `plotPx`'s 1000 px default before its measuring effect writes the
+  800 px box. The test now waits, bounded, for the redrawn line; the bound is unchanged.
+- **`python-bench-stop.test.mjs`** — the file's own per-cell watchdog (180 s, `5cc8002b`) has fired once
+  on a loaded runner (run 46136275529, head `a6d8caad`: cell 2 SIGKILLed, the file reporting 197 s), while
+  the same commit took 10.4 s locally and passed on `gh run rerun --failed`. One occurrence: rerun. A
+  second, on another head, is a real hang — or the cell budget is sized for an idle box, and that needs
+  measuring, not widening blind.
+- **`cell-labels` › `test_classify.py`** — local only, and not this list's kind: the test shells out to a
+  bare `python3`, and where that is CommandLineTools' 3.9 the notebook's `str | None` fails to import (the
+  corpus is 8/8 under 3.12). CI's python is 3.10+, so a CI red here is something else. Owned by #2193.
+- **`chat-web.spec.mjs:2284` @mobile › `phone (touch): tapping a step's dot opens its tip`** — a PRODUCT
+  race, one sighting, repair owned by the chat page session; not known-bad, and do not name over a red on
+  it. Cause, from the probe of run 46139651961 (job 140962739070): the tap opens the step, stick-to-bottom
+  scrolls the transcript, and the dot leaves the viewport (its rect top 335 → -121 while `.astep` count
+  held at 2), so `tooltip-layer.ts`'s off-screen rule drops the held tip. Nothing re-mounts. The spec
+  asserts the tip is still there 500 ms later; the repair is the chat page's, and the off-screen rule stays.
+  Remove this row when the repair merges.
+
 A failure that is genuinely not yours goes in the PR body, named, with the evidence — never silently
 ignored, and never "fixed" by re-running until it passes.
 

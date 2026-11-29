@@ -3082,6 +3082,24 @@
           ],
           "additionalProperties": true
         },
+        "stopped": {
+          "description": "JS worker cells inside: the bound that stopped the cell (since #2136 a trip is answered, not asked), as `budget` and the bound's name; absent for a cell that ran to its end.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "budget"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "additionalProperties": true
+        },
         "lifted": {
           "description": "JS inside cells: the host functions called, largest charge first.",
           "type": "array",
