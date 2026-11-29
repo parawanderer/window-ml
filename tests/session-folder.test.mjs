@@ -125,7 +125,7 @@ test("only hello.sessionFolders === true makes a folder; anything else mounts as
 test("no record: create, then the record is the name the host answered with", async () => {
     const host = fakeHost();
     const { f, logs, notes } = world();
-    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.deepEqual(host.calls, [{ session: "7c41e2aa", path: WS, mode: "rw", uploads: "window-ml-files/2026-11-20-q3-sales-7c41e2", create: true }]);
     assert.deepEqual(r.folder, { root: WS, name: "2026-11-20-q3-sales-7c41e2" });
     assert.equal(r.made, true);
@@ -137,9 +137,9 @@ test("no record: create, then the record is the name the host answered with", as
 test("a record: a remount with no create, and nothing new recorded or said", async () => {
     const host = fakeHost();
     const { f, logs, notes } = world();
-    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     host.calls.length = 0; logs.length = 0;
-    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.deepEqual(host.calls, [{ session: "7c41e2aa", path: WS, mode: "rw", uploads: "window-ml-files/2026-11-20-q3-sales-7c41e2" }]);
     assert.equal(r.made, undefined);
     assert.deepEqual(logs, []);
@@ -149,10 +149,10 @@ test("a record: a remount with no create, and nothing new recorded or said", asy
 test("a rename after the folder was made changes nothing on disk: the remount names the recorded folder", async () => {
     const host = fakeHost();
     const { f, titles } = world();
-    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     titles.set("7c41e2aa", "Something else entirely");
     host.calls.length = 0;
-    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.equal(host.calls[0].uploads, "window-ml-files/2026-11-20-q3-sales-7c41e2");
 });
 
@@ -160,14 +160,14 @@ test("Exists takes the next suffix, -2 to -20, and records it; past -20 it fails
     const base = "2026-11-20-q3-sales-7c41e2";
     const host = fakeHost({ dirs: [`${WS}/window-ml-files/${base}`, `${WS}/window-ml-files/${base}-2`] });
     const { f } = world();
-    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.deepEqual(host.calls.map((c) => c.uploads), [base, `${base}-2`, `${base}-3`].map((n) => `window-ml-files/${n}`));
     assert.ok(host.calls.every((c) => c.create === true));
     assert.deepEqual(r.folder, { root: WS, name: `${base}-3` });
 
     const full = fakeHost({ dirs: [base, ...Array.from({ length: FOLDER_SUFFIX_MAX - 1 }, (_, i) => `${base}-${i + 2}`)].map((n) => `${WS}/window-ml-files/${n}`) });
     const w2 = world();
-    await assert.rejects(w2.f.mount(full, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" }), (e) => {
+    await assert.rejects(w2.f.mount(full, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" }), (e) => {
         assert.ok(e instanceof HostError);
         assert.equal(e.code, "Exists");
         assert.equal(e.message, `No free folder name for this session under ${WS}/window-ml-files (tried ${base} to ${base}-20).`);
@@ -180,8 +180,8 @@ test("Exists takes the next suffix, -2 to -20, and records it; past -20 it fails
 test("two ids that collapse to one id6 end in two folders, each recording the one the host made", async () => {
     const host = fakeHost();
     const { f } = world({ title: "" });
-    const a = await f.mount(host, HELLO, { session: "AbC_12x", workspace: WS, mode: "rw" });
-    const b = await f.mount(host, HELLO, { session: "abc12x", workspace: WS, mode: "rw" });
+    const a = await f.mount(host, HELLO, { session: "AbC_12x", workspace: WS, mode: "rw" , startedBy: "person" });
+    const b = await f.mount(host, HELLO, { session: "abc12x", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.equal(a.folder.name, "2026-11-20-abc12x");
     assert.equal(b.folder.name, "2026-11-20-abc12x-2");
     assert.deepEqual(await f.get("AbC_12x"), a.folder);
@@ -191,10 +191,10 @@ test("two ids that collapse to one id6 end in two folders, each recording the on
 test("FolderGone: a new folder is made and recorded, the spec's line is said once, and the run log has both records", async () => {
     const host = fakeHost();
     const { f, notes, logs } = world();
-    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     host.disk.clear();   // the person moved it in Finder
     logs.length = 0;
-    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.deepEqual(r.gone, { root: WS, name: "2026-11-20-q3-sales-7c41e2" });
     assert.equal(r.made, true);
     // The old name is free again on disk, so the new folder takes it: the record says which folder is the session's.
@@ -207,14 +207,14 @@ test("FolderGone: a new folder is made and recorded, the spec's line is said onc
 test("read-only: never a create; with no record no folder, and a gone one is said and made at the next read-write mount", async () => {
     const host = fakeHost();
     const { f, notes } = world();
-    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "ro" });
+    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "ro" , startedBy: "person" });
     assert.deepEqual(host.calls, [{ session: "7c41e2aa", path: WS, mode: "ro" }]);
     assert.equal(r.folder, null);
     assert.equal(await f.get("7c41e2aa"), null);
 
-    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     host.disk.clear(); host.calls.length = 0;
-    const g = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "ro" });
+    const g = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "ro" , startedBy: "person" });
     assert.ok(host.calls.every((c) => !c.create));
     assert.equal(g.folder, null);
     assert.deepEqual(g.gone, { root: WS, name: "2026-11-20-q3-sales-7c41e2" });
@@ -225,24 +225,24 @@ test("read-only: never a create; with no record no folder, and a gone one is sai
 test("EROFS on a read-only remount (a missing attached/ or agent/ it cannot remake): no folder this time, and the record stays", async () => {
     const host = fakeHost();
     const { f, notes } = world();
-    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     const remount = host.mount;
     host.mount = async (a) => { if (a.mode === "ro" && a.uploads) { host.calls.push({ ...a }); throw new HostError("EROFS", "agent/ is missing"); } return remount(a); };
     host.calls.length = 0;
-    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "ro" });
+    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "ro" , startedBy: "person" });
     assert.deepEqual(host.calls, [{ session: "7c41e2aa", path: WS, mode: "ro", uploads: "window-ml-files/2026-11-20-q3-sales-7c41e2" }, { session: "7c41e2aa", path: WS, mode: "ro" }]);
     assert.equal(r.folder, null);
     assert.deepEqual(await f.get("7c41e2aa"), { root: WS, name: "2026-11-20-q3-sales-7c41e2" });
     assert.deepEqual(notes, []);
     // A read-write EROFS is not this case: it passes through.
     host.mount = async () => { throw new HostError("EROFS", "read-only file system"); };
-    await assert.rejects(f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" }), (e) => e.code === "EROFS");
+    await assert.rejects(f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" }), (e) => e.code === "EROFS");
 });
 
 test("EROFS on a create (the host holds the workspace read-only): no folder, /files stays the browser copy, nothing recorded", async () => {
     const host = fakeHost({ readOnly: true });
     const { f, logs } = world();
-    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.equal(r.folder, null);
     assert.equal(r.plain, true);
     assert.deepEqual(host.calls.at(-1), { session: "7c41e2aa", path: WS, mode: "rw" });
@@ -253,11 +253,11 @@ test("EROFS on a create (the host holds the workspace read-only): no folder, /fi
 test("a folder recorded in another workspace: that workspace mounts with no uploads, and one line says where the folder is", async () => {
     const host = fakeHost();
     const { f, notes } = world();
-    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     host.calls.length = 0;
     const other = "/Users/p/git/other";
-    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: other, mode: "rw" });
-    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: other, mode: "rw" });
+    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: other, mode: "rw" , startedBy: "person" });
+    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: other, mode: "rw" , startedBy: "person" });
     assert.deepEqual(host.calls, [{ session: "7c41e2aa", path: other, mode: "rw" }, { session: "7c41e2aa", path: other, mode: "rw" }]);
     assert.equal(r.folder, null);
     assert.deepEqual(r.elsewhere, { root: WS, name: "2026-11-20-q3-sales-7c41e2" });
@@ -265,11 +265,34 @@ test("a folder recorded in another workspace: that workspace mounts with no uplo
     assert.deepEqual(await f.get("7c41e2aa"), { root: WS, name: "2026-11-20-q3-sales-7c41e2" });
 });
 
+test("a run a page started, or anything but startedBy 'person': no mount call, no record read or written, even for an id with a folder", async () => {
+    const storage = new Map([[FOLDER_KEY("7c41e2aa"), { root: WS, name: "2026-11-20-q3-sales-7c41e2" }]]);
+    for (const startedBy of ["page", undefined, "Person", true, null]) {
+        const host = fakeHost({ dirs: [`${WS}/window-ml-files/2026-11-20-q3-sales-7c41e2`] });
+        const reads = [];
+        const { w, notes, logs } = world({ storage });
+        const get = w.kept.get;
+        w.kept.get = async (k) => { reads.push(k); return get(k); };
+        const r = await sessionFolders(w).mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw", startedBy });
+        assert.deepEqual(r, { mount: null, folder: null, pageStarted: true }, String(startedBy));
+        assert.deepEqual(host.calls, []);
+        assert.deepEqual(notes, []);
+        assert.deepEqual(logs, []);
+        assert.equal(reads.length, 0);
+    }
+    assert.deepEqual([...storage.keys()], [FOLDER_KEY("7c41e2aa")]);
+    // The same id for a run the person started mounts the recorded folder.
+    const host = fakeHost({ dirs: [`${WS}/window-ml-files/2026-11-20-q3-sales-7c41e2`] });
+    const r = await world({ storage }).f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw", startedBy: "person" });
+    assert.deepEqual(r.folder, { root: WS, name: "2026-11-20-q3-sales-7c41e2" });
+    assert.deepEqual(host.calls, [{ session: "7c41e2aa", path: WS, mode: "rw", uploads: "window-ml-files/2026-11-20-q3-sales-7c41e2" }]);
+});
+
 test("every other refusal passes through and records nothing", async () => {
     for (const code of ["MountRefused", "BadRequest", "OutsideRoots", "Disconnected"]) {
         const host = { mount: async () => { throw new HostError(code, "no"); } };
         const { f, logs } = world();
-        await assert.rejects(f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" }), (e) => e.code === code);
+        await assert.rejects(f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" }), (e) => e.code === code);
         assert.equal(await f.get("7c41e2aa"), null);
         assert.deepEqual(logs, []);
     }
@@ -281,7 +304,7 @@ test("a title the registry scrub cuts gives no slug, and so does a scrub that ca
     for (const cuts of [() => true, () => { throw new Error("registry unreadable"); }]) {
         const host = fakeHost();
         const { f } = world({ title: "deploy with sk-live-abc", cuts });
-        const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+        const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
         assert.equal(r.folder.name, "2026-11-20-7c41e2");
         assert.ok(host.calls.every((c) => !/sk-live|deploy/.test(JSON.stringify(c))));
     }
@@ -290,7 +313,7 @@ test("a title the registry scrub cuts gives no slug, and so does a scrub that ca
 test("no title yet: the name has no slug", async () => {
     const host = fakeHost();
     const { f } = world({ title: null });
-    assert.equal((await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" })).folder.name, "2026-11-20-7c41e2");
+    assert.equal((await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" })).folder.name, "2026-11-20-7c41e2");
 });
 
 // --- where the record is kept ---
@@ -298,11 +321,11 @@ test("no title yet: the name has no slug", async () => {
 test("an unsaved session's folder is kept in session storage: a worker evicted between two mounts sends no create the second time", async () => {
     const storage = new Map();
     const host = fakeHost();
-    await world({ storage }).f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    await world({ storage }).f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.deepEqual(storage.get(FOLDER_KEY("7c41e2aa")), { root: WS, name: "2026-11-20-q3-sales-7c41e2" });
     host.calls.length = 0;
     // A new worker: new instance, same session storage.
-    const r = await world({ storage }).f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    const r = await world({ storage }).f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.deepEqual(host.calls, [{ session: "7c41e2aa", path: WS, mode: "rw", uploads: "window-ml-files/2026-11-20-q3-sales-7c41e2" }]);
     assert.equal(r.made, undefined);
 });
@@ -310,7 +333,7 @@ test("an unsaved session's folder is kept in session storage: a worker evicted b
 test("a saved session's folder is on its row, survives a new store over the same disk, and is not in session storage", async () => {
     const { store, be, map } = await savedStore(["7c41e2aa"]);
     const { f, storage } = world({ store });
-    await f.mount(fakeHost(), HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    await f.mount(fakeHost(), HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     await store.flush();
     assert.deepEqual(map.get("7c41e2aa").folder, { root: WS, name: "2026-11-20-q3-sales-7c41e2" });
     assert.equal(storage.size, 0);
@@ -353,7 +376,7 @@ test("UPGRADE: a row saved before the field existed reads as never mounted, and 
     assert.equal(await store.folder("7c41e2aa"), null);
     const host = fakeHost();
     const { f } = world({ store });
-    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.deepEqual(host.calls, [{ session: "7c41e2aa", path: WS, mode: "rw", uploads: "window-ml-files/2026-11-20-q3-sales-7c41e2", create: true }]);
     await store.flush();
     assert.deepEqual(map.get("7c41e2aa").folder, { root: WS, name: "2026-11-20-q3-sales-7c41e2" });
@@ -366,7 +389,7 @@ test("UPGRADE: an old row renamed since it was made is named from the title at t
     const { store } = await savedStore([], [old]);
     const { f, titles } = world({ store });
     titles.set("7c41e2aa", "Renamed later");
-    const r = await f.mount(fakeHost(), HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    const r = await f.mount(fakeHost(), HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.equal(r.folder.name, "2026-11-20-renamed-later-7c41e2");
 });
 
@@ -376,12 +399,12 @@ test("LIMIT: an archived then restored session has no record, so its next mount 
     const { store } = await savedStore(["7c41e2aa"]);
     const host = fakeHost();
     const { f } = world({ store });
-    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     await store.flush();
     // The archive's put carries the summary, events and history; restoreSession builds a new row from those.
     await store.forget(["7c41e2aa"]);
     await store.restoreSession({ id: { runtime: "local", hash: "7c41e2aa" }, kind: "chat", status: "done", createdTs: CREATED, lastTs: CREATED, pendingApprovals: 0, saved: true }, [], null, CREATED);
-    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.equal(r.folder.name, "2026-11-20-q3-sales-7c41e2-2");
     assert.ok(host.disk.has(`${WS}/window-ml-files/2026-11-20-q3-sales-7c41e2`));
 });

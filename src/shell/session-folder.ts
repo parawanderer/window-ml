@@ -74,7 +74,8 @@ export interface SessionFolderDeps {
 
 /** What a session-folder mount did, for the caller to say and log. */
 export interface SessionFolderMount {
-    mount: HostMount;
+    /** the host's mount; null when none was asked for (a run a page started) */
+    mount: HostMount | null;
     /** the session's folder this mount serves as `/files`; null when the mount carries none */
     folder: SessionFolder | null;
     /** made by this call: the first mount, or after `gone` */
@@ -85,6 +86,8 @@ export interface SessionFolderMount {
     elsewhere?: SessionFolder;
     /** no folder: the host does not make them (no `hello.sessionFolders`), or the mount or the workspace is read-only */
     plain?: true;
+    /** a run a page started, or whose id a page supplied: nothing was mounted, and no record read or written */
+    pageStarted?: true;
 }
 
 /**
@@ -218,9 +221,13 @@ export function sessionFolders(w: SessionFolderWorld) {
          * a run-log record with the raw path.
          * @param host the host's client
          * @param hello the host's hello
-         * @param a the session, the workspace's absolute path and the mode
+         * @param a the session, the workspace's absolute path, the mode, and who started the run: the worker's own fact
+         *  (sw-runs.ts `runStartedBy`), never anything a page sent
          */
-        async mount(host: Pick<HostClient, "mount">, hello: Pick<HostHello, "sessionFolders"> | null | undefined, a: { session: string; workspace: string; mode: "rw" | "ro" }): Promise<SessionFolderMount> {
+        async mount(host: Pick<HostClient, "mount">, hello: Pick<HostHello, "sessionFolders"> | null | undefined, a: { session: string; workspace: string; mode: "rw" | "ro"; startedBy: "person" | "page" }): Promise<SessionFolderMount> {
+            // The record is keyed by the session id, and a page can name an id: a run a page started gets nothing of a
+            // folder, and the host is not asked. Anything but "person" counts as a page.
+            if (a.startedBy !== "person") return { mount: null, folder: null, pageStarted: true };
             const hash = a.session;
             const r = await mountSessionFolder(host, hello, a, { get: () => get(hash), set: (f) => set(hash, f), baseName: () => baseName(hash) });
             const at = (f: SessionFolder): string => `${f.root}/${SESSIONS_DIR}/${f.name}`;

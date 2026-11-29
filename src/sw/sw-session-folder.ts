@@ -34,5 +34,9 @@ defineState({
 /** A session's recorded folder, or null. */
 export const sessionFolder = (hash: string): Promise<SessionFolder | null> => folders.get(hash);
 
-/** Mount a workspace for a session with its own folder as `/files` (session-folder.ts `sessionFolders`). */
-export const mountForSession = (host: Pick<HostClient, "mount">, hello: Pick<HostHello, "sessionFolders"> | null | undefined, a: { session: string; workspace: string; mode: "rw" | "ro" }): Promise<SessionFolderMount> => folders.mount(host, hello, a);
+/**
+ * Mount a workspace for a session with its own folder as `/files` (session-folder.ts `sessionFolders`). `startedBy` is
+ * required, and is the worker's own fact about the run (`runStartedBy`): a run a page started, or whose id a page
+ * supplied, mounts nothing and reads no record.
+ */
+export const mountForSession = (host: Pick<HostClient, "mount">, hello: Pick<HostHello, "sessionFolders"> | null | undefined, a: { session: string; workspace: string; mode: "rw" | "ro"; startedBy: "person" | "page" }): Promise<SessionFolderMount> => folders.mount(host, hello, a);

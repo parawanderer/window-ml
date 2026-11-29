@@ -1460,6 +1460,9 @@ coordinator the same day.
     name, beside the workspace's root). Renaming the session changes the panel's label, never the folder, so a path in
     a transcript, a diff or a script the person kept still names it. The panel shows the session's current title with
     the folder's name beside it.
+  - The record is keyed by the session id, and a page can name an id, so `mountForSession` mounts only for a run the
+    worker started for the person, never for a page-started run or an id a page supplied (the coordinator,
+    2026-11-29; the run's `startedBy` is required, read from the worker's own facts, `runStartedBy`).
   - A collision, a directory of that name that the session's record does not name (another session whose id shares six
     characters, or one the person made): the new folder takes the next free suffix, `-2`, `-3`, up to `-20`, and
     records the name the host made. Past `-20` the mount fails: `No free folder name for this session under
