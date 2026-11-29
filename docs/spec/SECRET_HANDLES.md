@@ -1169,12 +1169,13 @@ Two more for this slice:
 - **In the box.** Each hit's rectangle is filled solid. Where the rectangle is large enough for legible text, the text
   scrub's marker `[REDACTED:<NAME>]` (never a fake) is drawn on that fill, inside the same rectangle, sized to fit it,
   so `locate`'s coordinates and the page's layout in the image do not move. A smaller rectangle gets the plain fill. The
-  threshold is PROVISIONAL: the marker fits at a size of 9 CSS pixels or more (the parameters below). Bench measures the
-  read rate by text size (Shane said yes; three models, deepseek-flash by API the third), and the number moves to what
-  that finds. Only the worker draws the marker, and only the worker knows the name: the content script sends texts and
-  rectangles and never learns a name (ruling 134, point 5).
-- **The painter's parameters** (fixed here, so bench's legibility measurement draws what ships; only the minimum is
-  PROVISIONAL). All sizes are CSS pixels, scaled by the capture's device pixel ratio and zoom when painted.
+  threshold is 12 CSS pixels (`MARKER_MIN_PX`; the coordinator's ruling, 2026-11-30, on the misread definition fixed
+  before the data): the marker is drawn only where it fits at that size or larger (the parameters below). Bench's marker
+  notebook, pending merge: at 12 px, 0 wrong names and 0 garbled separators in 60 runs over two models; at 9 px, 0 wrong
+  names and 10 garbled separators in 60. Only the worker draws the marker, and only the worker knows the name: the content script sends
+  texts and rectangles and never learns a name (ruling 134, point 5).
+- **The painter's parameters** (fixed here, so bench's legibility measurement draws what ships). All sizes are CSS
+  pixels, scaled by the capture's device pixel ratio and zoom when painted.
   - Font: KaTeX SansSerif Bold (`KaTeX_SansSerif-Bold.woff2`, already shipped in `dist/fonts`, 12 KB, every glyph the
     marker uses: `[`, `]`, `:`, `_`, A–Z, 0–9). The worker loads it once as a `FontFace` into its own font set and draws
     with `<s>px "wml-mask"`. Not `system-ui`: in the worker's `OffscreenCanvas` it resolves to the platform's UI font
@@ -1187,7 +1188,7 @@ Two more for this slice:
   - Fit: the marker is drawn at the largest whole size `s` from the minimum to 24 for which the box `ceil(1.25·s) + 4`
     tall and the marker's measured width `+ 8` wide fits inside the rectangle; it is centred in the rectangle, which is
     filled whole. 24 caps a marker in a huge heading, which needs no bigger letters to be read.
-  - Minimum: `s = 9` (PROVISIONAL, bench's result moves it). Below it, the rectangle gets the plain fill.
+  - Minimum: `s = 12` (`MARKER_MIN_PX`, ruled 2026-11-30). Below it, the rectangle gets the plain fill.
   - A hit whose `Range` gives several rectangles (a value wrapped over two lines) fills them all, and draws the marker
     once, in the widest rectangle it fits. It is one area in the line's count.
   - Bench's placeholder is taken except for the font (shipped, not `system-ui`) and the colour (black, not white), each
