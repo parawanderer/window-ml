@@ -7,7 +7,9 @@ import { isExtensionSender } from "./sw-site-access";
 import { recordHousekeeping, sessionArea } from "./sw-housekeeping";
 import { ensureOffscreen, forgetOffscreen, isOffscreenSender } from "./sw-offscreen";
 import { secretFormsNow } from "./sw-scrub";
-import { maskName, type SecretForm } from "../secret-mask";
+import { maskName } from "../secret-mask";
+import type { FakedForm } from "../secret-fake";
+import { sessionFakeForms } from "./sw-fake-key";
 import { activeRuns, attachedFilesOf, execReads, isWorkerRun, onSessionRelease, pageValueSession, runControllers, type ReleaseReason } from "./sw-runs";
 import { valueHolders, budgetBytes as valueBudgetBytes, claimValue } from "./sw-values";
 import { PY_PACKAGE_LOADS } from "../python/python-env";
@@ -478,16 +480,36 @@ export function filesAttached(message: any, sender: chrome.runtime.MessageSender
 }
 
 /**
- * FILES_SECRET_FORMS: the offscreen document asks for every secret's forms, to mask them in each read of Python's
- * `/files` mount (secret-mask.ts). The answer is plaintext, so it is given to the offscreen document only (the
- * FILES_ATTACHED check, no relay entry); anyone else gets `{ forms: null }`, as does a config or registry that cannot
- * be read, which fails the read.
+ * FILES_SECRET_FORMS: the offscreen document asks for every secret's forms with the session's fakes, to show them in
+ * each read of Python's `/files` mount and to splice a write (secret-mask.ts, secret-fake.ts). The answer is plaintext,
+ * so it is given to the offscreen document only (the FILES_ATTACHED check, no relay entry); anyone else, a message
+ * naming no session, and a key, config or registry that cannot be read get `{ forms: null }`, which fails the read.
+ * @param message `{ session }`
  * @param sender the message's sender
  * @returns the forms, or null
  */
-export async function filesSecretForms(sender: chrome.runtime.MessageSender): Promise<{ forms: SecretForm[] | null }> {
-    if (!isOffscreenSender(sender)) return { forms: null };
-    try { return { forms: await secretFormsNow() }; } catch { return { forms: null }; }
+export async function filesSecretForms(message: any, sender: chrome.runtime.MessageSender): Promise<{ forms: FakedForm[] | null }> {
+    if (!isOffscreenSender(sender) || typeof message?.session !== "string" || !message.session) return { forms: null };
+    try { return { forms: await sessionFakeForms(message.session) }; } catch { return { forms: null }; }
+}
+
+/**
+ * FILES_SPLICED: the offscreen document's splice restored a secret's bytes into a file a run wrote, or refused the
+ * write because the file changed under it twice (SECRET_HANDLES.md, rulings 100 and 101). Recorded in the session's run
+ * log with the path as `/files` lists it and a count per name: never an offset, a length, a fake or a value. Only from
+ * the offscreen document.
+ * @param message `{ session, path, restored, literal, refused? }`
+ * @param sender who sent it
+ */
+export async function filesSpliced(message: any, sender: chrome.runtime.MessageSender): Promise<void> {
+    if (!isOffscreenSender(sender) || typeof message?.session !== "string" || !message.session || typeof message.path !== "string") return;
+    let path: string;
+    try { path = maskName(message.path, await secretFormsNow()); } catch { path = "agent/…"; }
+    const restored: Record<string, number> = {};
+    for (const [k, v] of Object.entries(message.restored ?? {})) if (Number.isSafeInteger(v) && (v as number) > 0) restored[String(k).slice(0, 128)] = v as number;
+    const literal = Number.isSafeInteger(message.literal) ? message.literal as number : 0;
+    if (message.refused === "changed") recordRunLog(message.session, { subsystem: "secret", kind: "write-refused", level: "warn", reason: "changed", detail: { path: path.slice(0, 512) } });
+    else recordRunLog(message.session, { subsystem: "secret", kind: "write-restored", level: "info", detail: { path: path.slice(0, 512), restored: Object.values(restored).reduce((a, b) => a + b, 0), names: Object.entries(restored).map(([k, v]) => `${k}:${v}`).join(",").slice(0, 512), literal } });
 }
 
 /**

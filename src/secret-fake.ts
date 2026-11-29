@@ -52,6 +52,9 @@ export const FAKE_MIN = 8;
 /** What every fake starts with, so the model can be told what one is. */
 export const FAKE_PREFIX = "RDCT";
 
+/** What a fake looks like: the prefix and at least four letters or digits. */
+export const FAKE_SHAPE = /^RDCT[A-Za-z0-9]{4,}$/;
+
 /** The characters after the prefix. */
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -211,7 +214,7 @@ export function fakeSecretBytes(bytes: Uint8Array, forms: readonly FakedForm[]):
     const matches = classify(findMatches(s, forms));
     for (const m of matches) {
         const fake = m.occurrence ? forms[m.form].fake : undefined;
-        if (fake) bytes.set(utf8.encode(fake), m.at); else bytes.fill(STAR, m.at, m.end);
+        if (fake?.length === m.end - m.at) bytes.set(utf8.encode(fake), m.at); else bytes.fill(STAR, m.at, m.end);
     }
     const tokens = [...s.matchAll(new RegExp(GITHUB_TOKEN))];
     for (const t of tokens) bytes.fill(STAR, t.index, t.index + t[0].length);

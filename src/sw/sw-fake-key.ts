@@ -11,7 +11,7 @@ import { SECRET_KEYS, secretFieldsNow } from "./sw-scrub";
 export const FAKE_KEY_STORAGE = "ml_fake_key";
 
 /** The master key, read or made once. */
-let master: Promise<Uint8Array> | null = null;   // state: declared below as "secrets.fake-key"
+let master: Promise<Uint8Array> | null = null;   // state: cache — the stored key (`secrets.fake-key`), read once
 /** Each session's forms with their fakes, by session hash: derived once, dropped whenever the registry or a secret
  *  setting changes, since either can add a form. */
 const bySession = new Map<string, Promise<FakedForm[]>>();   // state: cache — rebuilt from the key, the config and the registry
@@ -19,7 +19,6 @@ const bySession = new Map<string, Promise<FakedForm[]>>();   // state: cache —
 defineState({
     id: "secrets.fake-key", scope: "browser", realm: "worker", audience: "never", lostOn: [],
     describe: "The key the stand-ins for secrets in a session's /files bytes (RDCT…) are derived under: one per browser profile, never synced, backed up or shown. Without it a fake read earlier restores nothing when written back.",
-    read: () => ({ made: master !== null, sessions: bySession.size }),
 });
 
 /**

@@ -96,6 +96,9 @@ const filesReader = new RangedReader({ hidden: filesHide.rule,   // state: plumb
         void agentFiles.noteLost(rec).catch(() => { /* the run log still has it */ });
         try { chrome.runtime.sendMessage({ type: "FILES_LOST", ...rec }).catch(() => { /* no worker listening */ }); } catch { /* context gone */ }
     },
+    onSplice: (rec) => {
+        try { chrome.runtime.sendMessage({ type: "FILES_SPLICED", ...rec }).catch(() => { /* no worker listening */ }); } catch { /* context gone */ }
+    },
 });
 // A commit through Python's channel changed the session's files: the worker tells whoever watches it (`files-changed`).
 setFilesReader(() => notifyingCommits(filesReader.openChannel("files"), (session) => {
