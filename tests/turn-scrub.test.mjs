@@ -169,3 +169,37 @@ test("UPGRADE: a resumed history's user turns go through the turn scrub only whe
     await forModelHistory(page, await forTurn({ site: true }));
     assert.equal(page[1].content, "old task [REDACTED]");
 });
+
+// --- where the turn's scrub cut: the cuts a bubble draws pills at (SECRET_HANDLES.md, "Where the scrub cut") ---
+
+const { withAsIs } = await import("../src/sw/sw-scrub.ts");
+
+test("a turn's display carries where the scrub cut in the words it shows, and a marker the person typed gets no cut", async () => {
+    const s = await forTurn();
+    const said = s.text(`${MARK} typed, real ${VALUE}`);
+    const d = withAsIs({ typed: said, context: [] }, s);
+    assert.deepEqual(d.cuts, [[MARK.length + " typed, real ".length, NAME]]);
+    assert.ok(said.startsWith(MARK, d.cuts[0][0]));
+    // `again` and `deep` record too: the typed words beside a framed task, a display's strings.
+    const deep = s.deep({ typed: `x ${VALUE}`, context: [] });
+    assert.deepEqual(withAsIs(deep, s).cuts, [[2, NAME]]);
+    assert.deepEqual(s.cutsOf(`${said} and more`), [], "a text composed after the scrub has none");
+});
+
+test("a display's own `cuts` is dropped and replaced by the scrub's: a page's display cannot bring one", async () => {
+    const s = await forTurn();
+    const forged = withAsIs({ typed: `${MARK} plain`, context: [], cuts: [[0, NAME]] }, s);
+    assert.equal("cuts" in forged, false);
+    assert.deepEqual(withAsIs(undefined, s, "no words"), undefined, "nothing to carry: no display made");
+});
+
+test("a site's turn and a person's turn sent as is record no cuts", async () => {
+    const site = await forTurn({ site: true });
+    const t = site.text(`v ${VALUE}`);
+    assert.equal(t, "v [REDACTED]");
+    assert.deepEqual(site.cutsOf(t), []);
+    await withSetting(false, async () => {
+        const off = await forTurn();
+        assert.deepEqual(off.cutsOf(off.text(`v ${VALUE}`)), []);
+    });
+});
