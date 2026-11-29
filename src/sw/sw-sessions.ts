@@ -490,7 +490,6 @@ export function configureSessionCommands(run: RunDeps): void {
             // Put the run back where a resume looks for it. `RESUME_RUN` reads `bgRuns` and nothing else, and it is
             // worker MEMORY: a run that settled yesterday is not in it, which is the whole reason a saved session
             // keeps its own copy. Hydrating here means the resume path itself needs no second source.
-            bgRuns.set(hash, { p: history.payload, tabId, messages: history.messages, ...(history.sub ? { sub: history.sub } : {}), ...keptOnRebuild(hash) });
             // From here on the WORKER drives it: its next turn is started from here, never by the page it sits on.
             // On a tab now: a later resume with no tab tells the model again (`offNoTab`).
             bgRuns.set(hash, { p: offNoTab(history.payload), tabId, messages: history.messages, ...(history.sub ? { sub: history.sub } : {}), ...keptOnRebuild(hash) });
