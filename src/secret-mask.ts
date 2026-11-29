@@ -22,14 +22,14 @@ const utf8 = new TextEncoder();
  * @param b the bytes
  * @returns the string, `b.length` long
  */
-function byteString(b: Uint8Array): string {
+export function byteString(b: Uint8Array): string {
     let s = "";
     for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
     return s;
 }
 
 /** ASCII letters lowered and nothing else, so a folded string keeps every byte's offset. */
-const foldAscii = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.toLowerCase());
+export const foldAscii = (s: string): string => s.replace(/[A-Z]+/g, (m) => m.toLowerCase());
 
 /**
  * How far a range must be widened on each side so a match that overlaps it is seen whole: the longest form's UTF-8

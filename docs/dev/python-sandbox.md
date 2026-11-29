@@ -812,6 +812,15 @@ disposes it when the worker dies, which aborts every write still open.
 - **Commits on close** (ruling 75): `close()` is `closeWrite` plus `commitTx` of a txn of one; a failed cell keeps what
   it closed. A refused write (ENOSPC) fails its writer: later writes raise the same errno and the close aborts, so no
   file lands with part of what was written. A per-cell commit stays possible (the txn shape covers it) and is not built.
+- **An open that truncates commits nothing.** Emscripten's `FS.open` truncates an existing file itself for O_TRUNC and
+  then clears the flag before the stream opens, so the mount wraps `FS.open`: a size-0 `setattr` inside an open marks
+  the node (`truncOnOpen`) instead of committing, a writer open takes the mark and starts empty, a read-only O_TRUNC
+  open commits it before reading, and the outermost open's `finally` commits a mark no stream took. A `setattr` outside
+  any open (`os.truncate`) commits at once. Only `w` and `w+` set O_TRUNC; `x`, `a` and `r+` never reach the mark.
+- **Secrets read as the session's fake, and a fake written back is restored** (rulings 100 and 101, SECRET_HANDLES.md):
+  the reader's read writes each occurrence of a registered value as its per-session `RDCT…` fake of the same length,
+  and the commit splices P's own bytes back where a write to P carries a fake or a `[REDACTED:<NAME>]` marker. A file
+  that changed under the splice twice fails the close with EAGAIN (`BlockingIOError` in the cell) and is not written.
 - **Refusals are the reader's.** Where a run may write is the reader's to say, and the mount passes its errno through
   unchanged: EROFS at the root and in `attached/`, free under `agent/` (ruling 86), where a closed file lands in the
   session's store of run-made files (`src/session/agent-files.ts`) within `filesQuotaMB`, past which a write is ENOSPC

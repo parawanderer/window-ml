@@ -27,6 +27,9 @@ const skip = missing.length ? `run \`npm run build\` with the Pyodide core and w
 const T = { skip, timeout: 120000 };
 
 const QUOTA = 4 * 1024 * 1024;
+/** A registered value and its session fake (same length), for the splice rows. */
+const VALUE = "s3cr3t-value-0001";
+const FAKE = "RDCTabcdefghijklm";
 let shim = null, server = null, handler = null, nextId = 1, cid = 0;
 const posted = [];
 const flag = new Int32Array(new SharedArrayBuffer(4));
@@ -49,7 +52,7 @@ before(async () => {
     fs.writeFileSync(path.join(shim, "pyodide", "pyodide.mjs"),
         `import { loadPyodide as real } from ${JSON.stringify(pathToFileURL(path.join(DIST, "pyodide", "pyodide.mjs")).href)};\n` +
         `export const loadPyodide = (o) => real({ ...o, indexURL: ${JSON.stringify(path.join(DIST, "pyodide") + "/")}, packageBaseUrl: ${JSON.stringify(path.join(DIST, "pyodide") + "/")} });\n`);
-    server = new Worker(new URL("./fixtures/files-server-real.mjs", import.meta.url), { workerData: { quotaBytes: QUOTA, session: "s1", forms: [{ find: "tok3n-abc", ci: true, put: "[REDACTED:K]" }] } });
+    server = new Worker(new URL("./fixtures/files-server-real.mjs", import.meta.url), { workerData: { quotaBytes: QUOTA, session: "s1", forms: [{ find: "tok3n-abc", ci: true, put: "[REDACTED:K]" }, { name: "K2", index: 0, find: VALUE, put: "[REDACTED:K2]", fake: FAKE, marker: "[REDACTED:K2]" }] } });
     server.unref();
     const ready = new Promise((r) => server.on("message", (m) => { if (m?.ready) r(); else if (m?.cid) { replies.get(m.cid)?.(m); replies.delete(m.cid); } }));
     const shared = allocFilesShared();
@@ -160,6 +163,92 @@ test("real reader: a write past the session's quota fails ENOSPC, lands nothing,
     assert.equal(await ctl("usage", "s1"), before);
 });
 
+// --- a fake written back to its own file (SECRET_HANDLES.md, rulings 100 and 101) ---
+
+test("real reader: a fake written to the file that holds its value lands as the value; written elsewhere it stays a fake", T, async () => {
+    await ctl("seed", "s1", "agent/cfg.env", `KEY=${VALUE}\nX=1\n`);
+    await ok([
+        `open('/files/agent/cfg.env', 'w').write('KEY=${FAKE}\\nX=2\\n')`,
+        `open('/files/agent/copy.env', 'w').write('KEY=${FAKE}\\n')`,
+    ].join("\n"));
+    assert.equal(text(await ctl("committed", "s1", "agent/cfg.env")), `KEY=${VALUE}\nX=2\n`);
+    assert.equal(text(await ctl("committed", "s1", "agent/copy.env")), `KEY=${FAKE}\n`);
+});
+
+test("real reader: a file that changes under the splice twice: close raises BlockingIOError (EAGAIN) and the file is not written", T, async () => {
+    await ctl("seed", "s1", "agent/busy.env", `KEY=${VALUE}\n`);
+    await ctl("churn", "agent/busy.env", `KEY=${VALUE}\nBY=other\n`);
+    let out;
+    try {
+        out = await ok([
+            "import errno",
+            "try:",
+            `    with open('/files/agent/busy.env', 'w') as f: f.write('KEY=${FAKE}\\nX=3\\n')`,
+            "    print('written')",
+            "except OSError as e: print(type(e).__name__, errno.errorcode.get(e.errno))",
+        ].join("\n"));
+    } finally { await ctl("churn", null); }
+    assert.equal(out, "BlockingIOError EAGAIN");
+    assert.equal(text(await ctl("committed", "s1", "agent/busy.env")), `KEY=${VALUE}\nBY=other\n`, "the other front end's content stands");
+});
+
+// --- an open that truncates replaces the file at its close (ruling 75) ---
+
+test("real reader: open 'w' or 'w+' closed with nothing written leaves the file empty; os.truncate commits at once; r+ with f.truncate() commits at the close", T, async () => {
+    for (const p of ["agent/tw.txt", "agent/twp.txt", "agent/tt.txt", "agent/tr.txt"]) await ctl("seed", "s1", p, "0123456789");
+    await ok([
+        "import os",
+        "open('/files/agent/tw.txt', 'w').close()",
+        "open('/files/agent/twp.txt', 'w+').close()",
+        "os.truncate('/files/agent/tt.txt', 4)",
+        "with open('/files/agent/tr.txt', 'r+') as f:",
+        "    f.write('ab')",
+        "    f.truncate()",
+    ].join("\n"));
+    assert.equal(text(await ctl("committed", "s1", "agent/tw.txt")), "");
+    assert.equal(text(await ctl("committed", "s1", "agent/twp.txt")), "");
+    assert.equal(text(await ctl("committed", "s1", "agent/tt.txt")), "0123");
+    assert.equal(text(await ctl("committed", "s1", "agent/tr.txt")), "ab");
+});
+
+test("real reader: an O_RDONLY|O_TRUNC open commits its truncate before it reads, and leaves no mark: the next r+ open keeps what is there", T, async () => {
+    await ctl("seed", "s1", "agent/ro.txt", "0123456789");
+    assert.equal(await ok([
+        "import os",
+        "fd = os.open('/files/agent/ro.txt', os.O_RDONLY | os.O_TRUNC)",
+        "print(repr(os.read(fd, 100)))",
+        "os.close(fd)",
+    ].join("\n")), "b''");
+    assert.equal(text(await ctl("committed", "s1", "agent/ro.txt")), "");
+    await ctl("seed", "s1", "agent/ro.txt", "0123456789");
+    await ok("with open('/files/agent/ro.txt', 'r+') as f: f.write('ab')");
+    assert.equal(text(await ctl("committed", "s1", "agent/ro.txt")), "ab23456789", "r+, not w");
+});
+
+test("real reader: an open 'w' refused after its truncate leaves no mark behind; os.truncate then r+ in one cell commits the truncate at once and opens r+", T, async () => {
+    await ctl("seed", "s1", "agent/refused.txt", "0123456789");
+    await ctl("seed", "s1", "agent/tr2.txt", "0123456789");
+    await ctl("refuseNextW", "agent/refused.txt");
+    const out = await ok([
+        "import os, errno",
+        "try:",
+        "    open('/files/agent/refused.txt', 'w')",
+        "except OSError as e: print(errno.errorcode.get(e.errno))",
+        "with open('/files/agent/refused.txt', 'r+') as g: g.write('Z')",
+        "os.truncate('/files/agent/tr2.txt', 0)",
+        "with open('/files/agent/tr2.txt', 'r+') as h: h.write('ab')",
+    ].join("\n"));
+    assert.equal(out, "EACCES");
+    // The refused open's truncate is committed when its FS.open returns (POSIX truncates before the open can fail), so
+    // the r+ that follows writes into an empty file, and as r+: a leaked mark would have made it a "w" writer too, so
+    // the row that tells the two apart is the next one, where the file is seeded again first.
+    assert.equal(text(await ctl("committed", "s1", "agent/refused.txt")), "Z");
+    await ctl("seed", "s1", "agent/refused.txt", "0123456789");
+    await ok("with open('/files/agent/refused.txt', 'r+') as g: g.write('Z')");
+    assert.equal(text(await ctl("committed", "s1", "agent/refused.txt")), "Z123456789", "r+, not w: no mark outlived the refused open");
+    assert.equal(text(await ctl("committed", "s1", "agent/tr2.txt")), "ab");
+});
+
 // --- names under /files: two files one shown name (FILE_ATTACHMENTS.md, "Names under `/files`", rule 4) ---
 
 test("real reader: two files whose names mask to one shown name are both listed, and a stat or open by that name is EACCES", T, async () => {
@@ -178,12 +267,21 @@ test("real reader: two files whose names mask to one shown name are both listed,
 
 // --- a file open when the channel ends is discarded and noted (last: it ends the channel) ---
 
-test("real reader: a file still open when the channel ends is discarded, never half-stored, and noted once", T, async () => {
+test("real reader: a file still open when the channel ends is discarded, never half-stored, and noted once; an existing file it truncated on open is as it was", T, async () => {
     // A run's cells share a namespace, so the file object outlives the cell and stays open: a stateless cell's would be
     // collected at its end, which closes, and so commits, it.
-    await ok("keep = open('/files/agent/open.txt', 'w')\nkeep.write('pending')", "run-keep");
+    // An existing file opened 'w' or 'w+' (each truncates before its stream opens) is as it was: the cell died with it open.
+    await ctl("seed", "s1", "agent/was-w.txt", "kept w");
+    await ctl("seed", "s1", "agent/was-wp.txt", "kept w+");
+    await ok([
+        "keep = open('/files/agent/open.txt', 'w')\nkeep.write('pending')",
+        "keep_w = open('/files/agent/was-w.txt', 'w')\nkeep_w.write('pending')",
+        "keep_wp = open('/files/agent/was-wp.txt', 'w+')\nkeep_wp.write('pending')",
+    ].join("\n"), "run-keep");
     await ctl("dispose");
     assert.equal(await ctl("committed", "s1", "agent/open.txt"), undefined);
+    assert.equal(text(await ctl("committed", "s1", "agent/was-w.txt")), "kept w", "never emptied by the open");
+    assert.equal(text(await ctl("committed", "s1", "agent/was-wp.txt")), "kept w+", "never emptied by the open");
     const lost = await ctl("lost");
-    assert.deepEqual(lost.map((l) => [l.session, l.path, l.reason]), [["s1", "agent/open.txt", "channel-ended"]]);
+    assert.deepEqual(lost.map((l) => [l.session, l.path, l.reason]).sort(), [["s1", "agent/open.txt", "channel-ended"], ["s1", "agent/was-w.txt", "channel-ended"], ["s1", "agent/was-wp.txt", "channel-ended"]]);
 });

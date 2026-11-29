@@ -1,8 +1,10 @@
 // files-source.ts — the offscreen document's FilesSource: a session's attachments asked of the service worker, their bytes read from the document's own value store.
 
 import type { AttachedFile, FilesSource } from "../session/ranged-reader";
-import type { SecretForm } from "../secret-mask";
+import { FAKE_SHAPE, type FakedForm } from "../secret-fake";
 import type { ValueRow } from "../pointers/value-store";
+
+const utf8 = new TextEncoder();
 
 /** What the source needs of the value store: one row's bytes and the rows' metadata. */
 export interface FilesSourceStore {
@@ -13,7 +15,7 @@ export interface FilesSourceStore {
 /** What the source needs of the world: the value store, and a way to ask the service worker (`chrome.runtime.sendMessage`). */
 export interface FilesSourceDeps {
     store: () => FilesSourceStore;
-    send: (message: { type: "FILES_ATTACHED"; session: string } | { type: "FILES_SECRET_FORMS" }) => Promise<unknown>;
+    send: (message: { type: "FILES_ATTACHED"; session: string } | { type: "FILES_SECRET_FORMS"; session: string }) => Promise<unknown>;
 }
 
 /**
@@ -47,12 +49,17 @@ export function createFilesSource(deps: FilesSourceDeps): FilesSource {
             if (row.held !== true || !row.sessions.includes(session)) throw new Error("not a file of this session");
             return blob;
         },
-        async secretForms(): Promise<readonly SecretForm[]> {
+        async secretForms(session): Promise<readonly FakedForm[]> {
             let answer: unknown;
-            try { answer = await deps.send({ type: "FILES_SECRET_FORMS" }); } catch { throw new Error("the secrets could not be read"); }
+            try { answer = await deps.send({ type: "FILES_SECRET_FORMS", session }); } catch { throw new Error("the secrets could not be read"); }
             const forms = (answer as { forms?: unknown } | undefined)?.forms;
             if (!Array.isArray(forms) || forms.some((f) => !f || typeof f.find !== "string")) throw new Error("the secrets could not be read");
-            return forms.map((f) => ({ find: f.find, ...(f.ci === true ? { ci: true } : {}), ...(typeof f.put === "string" ? { put: f.put } : {}) }));
+            const str = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+            return forms.map((f) => ({
+                find: f.find, name: str(f.name) ? f.name : "", index: Number.isSafeInteger(f.index) ? f.index : 0,
+                ...(f.ci === true ? { ci: true } : {}), ...(typeof f.put === "string" ? { put: f.put } : {}),
+                ...(str(f.fake) && FAKE_SHAPE.test(f.fake) && f.fake.length === utf8.encode(f.find).length ? { fake: f.fake } : {}), ...(str(f.marker) ? { marker: f.marker } : {}),
+            }));
         },
     };
 }

@@ -70,6 +70,37 @@ function encodedForms(s: string): string[] {
     return [s, json, json.replace(/\//g, "\\/"), encodeURIComponent(s)];
 }
 
+/** One config field's secrets: the slug its fakes are derived under (SECRET_HANDLES.md, rulings 100 and 101) and its
+ *  substitutions, in the order `secretsOf` builds them. */
+export interface SecretField { slug: string; subs: SecretSub[] }
+
+/** The API key's slug, also its `[REDACTED:<NAME>]` name. */
+export const API_KEY_SLUG = "window-ml-api-key";
+
+/**
+ * A config's secrets by field, in a fixed order (the server, the prices, the API key, the model filter), each with
+ * the forms `secretsOf` scrubs: the order a fake is derived in, so a field's fakes never move when another changes.
+ * @param config the stored config, or the part of it that is known
+ * @returns every field, those with no secret holding no substitutions
+ */
+export function secretFieldsOf(config: Partial<Pick<MlConfig, "chatUrl" | "apiKey" | "modelFilter" | "priceSnapshotUrl">>): SecretField[] {
+    const key = (config.apiKey ?? "").trim();
+    const filter = (config.modelFilter ?? "").trim();
+    const filterSubs: SecretSub[] = [];
+    if (filter) {
+        // The form the worker's errors write it in ("blocked by the model filter (/re/)"), parenthesised so a short
+        // filter does not take `/a/` out of every path; the bare pattern only when it cannot be a model's name.
+        filterSubs.push({ find: `(/${filter}/)`, put: "([model filter])" });
+        if (REGEX_META.test(filter) && filter.length >= 4) filterSubs.push(...encodedForms(filter).map((find) => ({ find, put: "[model filter]" })));
+    }
+    return [
+        { slug: "window-ml-server", subs: urlForms(config.chatUrl ?? "").flatMap(encodedForms).map((find) => ({ find, put: SERVER, ci: true })) },
+        { slug: "window-ml-prices", subs: urlForms(config.priceSnapshotUrl ?? "").flatMap(encodedForms).map((find) => ({ find, put: PRICES, ci: true })) },
+        { slug: API_KEY_SLUG, subs: key.length >= MIN_KEY ? encodedForms(key).map((find) => ({ find, put: "[API key]" })) : [] },
+        { slug: "window-ml-model-filter", subs: filterSubs },
+    ];
+}
+
 /**
  * The secrets in a config, as the substitutions `scrubSecrets` applies: the chat server's URL in each form, the
  * price service's, the API key, and the model filter. Longest first, so a URL is replaced before its own host.
@@ -77,20 +108,7 @@ function encodedForms(s: string): string[] {
  * @returns the substitutions
  */
 export function secretsOf(config: Partial<Pick<MlConfig, "chatUrl" | "apiKey" | "modelFilter" | "priceSnapshotUrl">>): SecretSub[] {
-    const subs: SecretSub[] = [
-        ...urlForms(config.chatUrl ?? "").flatMap(encodedForms).map((find) => ({ find, put: SERVER, ci: true })),
-        ...urlForms(config.priceSnapshotUrl ?? "").flatMap(encodedForms).map((find) => ({ find, put: PRICES, ci: true })),
-    ];
-    const key = (config.apiKey ?? "").trim();
-    if (key.length >= MIN_KEY) subs.push(...encodedForms(key).map((find) => ({ find, put: "[API key]" })));
-    const filter = (config.modelFilter ?? "").trim();
-    if (filter) {
-        // The form the worker's errors write it in ("blocked by the model filter (/re/)"), parenthesised so a short
-        // filter does not take `/a/` out of every path; the bare pattern only when it cannot be a model's name.
-        subs.push({ find: `(/${filter}/)`, put: "([model filter])" });
-        if (REGEX_META.test(filter) && filter.length >= 4) subs.push(...encodedForms(filter).map((find) => ({ find, put: "[model filter]" })));
-    }
-    return mergeSecrets([subs]);
+    return mergeSecrets([secretFieldsOf(config).flatMap((f) => f.subs)]);
 }
 
 /**

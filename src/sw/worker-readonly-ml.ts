@@ -19,8 +19,9 @@ import { workerMl } from "./worker-ml";
 import { getConfig, listLoadedModels, fetchOllamaInfo } from "./sw-llm";
 import { valueHolders, readStoredColumns, readStoredText } from "./sw-values";
 import { workerFetchCached } from "./worker-tools";
-import { secretFormsNow } from "./sw-scrub";
-import { maskName, maskSecretText, type SecretForm } from "../secret-mask";
+import { sessionFakeForms } from "./sw-fake-key";
+import { maskName } from "../secret-mask";
+import { fakeSecretText, type FakedForm } from "../secret-fake";
 import type { StoredColumnReader } from "../table/table-data";
 
 /** A run's pointer resolver, as the loop hands it to the host (`tokenSink`). */
@@ -44,15 +45,15 @@ export async function derefWhole(runId: string, deref: RunDeref, ref: string, st
     const key = base.meta?.value, meta = base.meta;
     // An attached file is read here, every time, from the run's held rows: a PDF's read document as its `<page>`
     // sections (what the dereference tool reads), a text file as itself. The key stays here; the caller gets the file.
-    // Every caller here is CODE, which reads the file as the `/files` mount gives it: its text masked before any pipe
-    // runs, and its name as a listing shows it (FILE_ATTACHMENTS.md, "Names under `/files`", rule 5). The model's
+    // Every caller here is CODE, which reads the file as the `/files` mount of the run's session gives it: its text
+    // masked before any pipe runs, each secret's occurrence as the session's fake, and its name as a listing shows it (FILE_ATTACHMENTS.md, "Names under `/files`", rule 5). The model's
     // dereference tool does not come here.
     if (key && meta?.file) {
-        let forms: SecretForm[];
-        try { forms = await secretFormsNow(); }
+        let forms: FakedForm[];
+        try { forms = await sessionFakeForms(runId); }
         catch { throw new Error("the registered secrets could not be read, so this file's text is withheld."); }
         const stored = await readStoredText(key, runId, !stages.length && limits?.charge ? limits.charge : undefined);
-        const body = maskSecretText(meta.file.lines != null ? stored : fileSections(JSON.parse(stored) as PdfDoc), forms);
+        const body = fakeSecretText(meta.file.lines != null ? stored : fileSections(JSON.parse(stored) as PdfDoc), forms);
         const { value: _key, ...rest } = meta;
         const file = { ...rest.file!, name: maskName(rest.file!.name, forms) };
         return { value: derefPipe({ id: meta.id, tool: meta.tool, kind: "text", out: body, t: 0, step: 0 }, "out", stages, limits), meta: { ...rest, file } };
