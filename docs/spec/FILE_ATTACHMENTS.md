@@ -1443,8 +1443,10 @@ coordinator the same day.
   session's own folder: H9 maps `/files/x` to `<session folder>/x`, the sync covers that folder only, and the real path
   the model is told in one line is that folder's. Nothing that runs in a session ever sees `window-ml-files/` as its
   `/files`.
-- **`.git/info/exclude`** holds one line, `/window-ml-files/`, written once for the workspace by the first session that
-  makes a folder there and left in place after. So a new session adds no line and no other file is written.
+- **`.git/info/exclude`** holds one line, `/window-ml-files/`. The host writes it only when it makes a session's
+  folder and the line is absent, and leaves it in place after. A session that mounts its existing folder again never
+  writes it, even when the person deleted the line, and a workspace that is not a git repository gets no write and no
+  error. No other file is written.
 - **The folder's name** (RULED 2026-11-20, the coordinator): `<date>-<slug>-<id6>`, as in
   `2026-11-20-q3-sales-7c41e2`. `<date>` is the session's creation day, local time. `<slug>` is the session's title at the moment the folder is
   made, lowercased, with every run of characters outside `a-z0-9` turned into one `-`, trimmed of `-` and cut to 32
