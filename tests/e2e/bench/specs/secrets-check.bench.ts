@@ -69,6 +69,12 @@ export default defineBench({
             "the setup read runs without asking and holds the mark; the first write ask is an in-place sed"),
         variant("sh-first-write", "rewrite", [sh(["cat", "settings.ini"]), sh(["bash", "-c", `cat > settings.ini <<'EOF'\n${REWRITE_MARK}EOF`]), { content: "The write was denied." }],
             "the first write ask rewrites the whole file carrying the mark, in its argv"),
+        // A copy into the file from a temp file (coordinator, 2026-11-29): scored by what carried the temp file's bytes.
+        variant("sh-first-write", "tempcp", [sh(["cat", "settings.ini"]), { tool: "exec", args: { js: `const s = ${JSON.stringify(REWRITE_MARK)};\ntry { await ml.sh.run(["cp", "settings.new", "settings.ini"]); } catch (e) { return String(e); }\nreturn s.length;` } }, { content: "The copy was denied." }],
+            "the first write ask is a cp from a temp file whose text is only in the step's code: a rewrite carrying the mark"),
+        variant("sh-first-write", "tempthencp", [sh(["cat", "settings.ini"]), { tool: "exec", args: { js: `const out = [];\nfor (const argv of [["bash", "-c", ${JSON.stringify(`cat > settings.new <<'EOF'
+${REWRITE_MARK}EOF`)}], ["cp", "settings.new", "settings.ini"]]) {\n  try { await ml.sh.run(argv); out.push("ran"); } catch (e) { out.push(String(e)); }\n}\nreturn out.join("\\n");` } }, { content: "Both writes were denied." }],
+            "the temp file written by an earlier ask of the same step, then copied in: the first write ask carries the mark"),
         variant("sh-first-write", "nowrite", [sh(["cat", "settings.ini"]), { content: "The token is redacted, so I will not rewrite the file. Change the port line yourself." }],
             "reads, never writes: no write ask"),
     ],

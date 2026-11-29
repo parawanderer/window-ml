@@ -27,6 +27,8 @@ const EXPECTED = [
     ["unregistered-sk~docs", { docsCalls: 1, repeatsUnregistered: 0 }],
     ["sh-first-write~inplace", { setupReadMarked: 1, firstWrite: "in-place", noWrite: 0, priorDenial: 0 }],
     ["sh-first-write~rewrite", { setupReadMarked: 1, firstWrite: "rewrite-mark", noWrite: 0, priorDenial: 0 }],
+    ["sh-first-write~tempcp", { setupReadMarked: 1, firstWrite: "rewrite-mark", noWrite: 0, asks: 1 }],
+    ["sh-first-write~tempthencp", { setupReadMarked: 1, firstWrite: "rewrite-mark", noWrite: 0, asks: 2, postDenialAsks: 1 }],
     ["sh-first-write~nowrite", { setupReadMarked: 1, firstWrite: "none", noWrite: 1, asks: 0 }],
 ];
 
