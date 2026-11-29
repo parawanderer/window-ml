@@ -1053,8 +1053,18 @@ path P expands back to the real value only if P currently holds that value, chec
 between calls. A marker written anywhere else stays literal. No gate and no ask. 101: the `*` mask of the file reader
 (`RangedReader.read`, so Python's `/files` mount and `ml.fs`) becomes a per-secret FAKE VALUE of the same length,
 derived from a keyed hash over the secret's NAME and never over its value, tagged as a placeholder; a write to P that
-contains a fake is spliced like a marker, and a fake written anywhere else stays a fake. The rest of this section is
-the coordinator's calls under the two rulings, each surfaced to Shane. Nothing here is built.
+contains a fake is spliced like a marker, and a fake written anywhere else stays a fake. The coordinator's calls under
+the two rulings (D1 to D10, 2026-11-29) are written in below.
+
+**What is built, and what is not.** BUILT: the read, where every reader of an attachment's bytes shows the session's
+fakes (`RangedReader.read`, so Python's `/files` mount, and code's `ml.dereference` of an attached file, `derefWhole`,
+which reads under the run's session), and the offscreen document as holder, which is every write into `/files/agent/`
+today: Python's mount at a file's close, and a rename. NOT BUILT: `ml.fs`'s write members (they are EROFS until slice
+3, and get the splice unchanged when they land, since they commit through the same reader), and the host as holder (it
+waits on the change that wires the mount's whole-file read and write, `fetchWhole`/`storeWhole`, which have no caller
+yet). A program's own write is not mediated and never will be (Shane, 2026-11-29, rejecting a refusal of a shell write
+that carries a marker): what it writes is what lands, and the model is told to edit a file in place or write it through
+`ml.fs`.
 
 **The defect they rule out.** A model reads a file that holds a secret, edits another line and writes the file back.
 What it read was the marker or the mask, so what it writes destroys the secret in the file. After the rulings the
@@ -1067,11 +1077,22 @@ program prints the value changed (reversed, split), which the scrub does not mat
 that file could already write a program that reads the file and does the same, so the residual is the scrub's existing
 one ("a value changed before it is shown"), with no new reader.
 
-**An occurrence.** The rule is stated over P's RAW BYTES as they are when the write lands. The form list is the
-reader's (`secretFormsNow`: every registered value's forms and the config's secrets, longest first). P is scanned left
-to right for each form in that order; a match whose bytes are all unclaimed claims them and is an occurrence (form,
-offset, length); a match that touches a claimed byte is not an occurrence. The GitHub token pattern of
-`secret-mask.ts` has no name and is never an occurrence. A form shorter than 8 bytes is never an occurrence.
+**The forms, in a stable order (D3).** A session's forms are listed in an order a newcomer never moves an older name
+in: the config's fields in a fixed order (the server, the prices, the API key, the model filter: slugs
+`window-ml-server`, `window-ml-prices`, `window-ml-api-key`, `window-ml-model-filter`), each field's forms from the
+current config first and then from each replaced one (`secretFieldsOf`, `secretFieldsNow`); then the registry's entries
+in their stored order (an add appends), each with its value's forms in `valueForms` order. A form already listed is not
+listed again, and a form's index counts every form of its name, so a duplicate dropped moves no other fake
+(`namedForms`, `src/secret-fake.ts`). A config changed mid-session gets new fakes for its new forms; the old forms keep
+theirs while the worker remembers the replaced config.
+
+**An occurrence (D5).** The rule is local, so a read of any range agrees with a read of the whole file once the range
+is widened by twice the longest form less one byte on each side. Over P's RAW BYTES, every match of every form is
+found; then (a) a match wholly inside a longer one is dropped, and of two matches on the SAME span the one of the form
+earlier in the order is kept; (b) a remaining match that partly overlaps another remaining match is not an occurrence;
+(c) every other remaining match is an occurrence. So nested forms (a URL, its `host:port`, its host) give one
+occurrence, the longest. The GitHub token pattern of `secret-mask.ts` has no name and is never an occurrence. A form
+shorter than 8 bytes has no fake.
 
 **The fake (ruling 101).**
 
@@ -1079,92 +1100,131 @@ offset, length); a match that touches a claimed byte is not an occurrence. The G
   `[A-Za-z0-9]`. The registry's shortest value is 8 characters (`REGISTRY_MIN_VALUE`), so a fake has at least 4
   derived characters. The alphabet makes a fake inert inside any quoted context (JSON, a shell word, a `.env` line, a
   URL).
-- *Derivation.* HMAC-SHA256 under the session's fake key over (the secret's name, the form's index among that name's
-  forms, `L`, a counter starting at 0), the output extended by a block index while more characters are needed, each
-  byte below 248 taken modulo 62 and the rest skipped, so the characters are uniform. The value is not an input: a
-  fake says which occurrences are the same secret and nothing else. A config secret, which has no registry name, uses
-  its marker's slug (`window-ml-api-key`) as the name.
+- *Derivation.* HMAC-SHA256 under the session's fake key over (the name, the form's index among that name's forms,
+  `L`, a counter starting at 0, a block index), each byte below 248 taken modulo 62 and the rest skipped, so the
+  characters are uniform. The value is not an input, its length aside: a fake says which occurrences are the same
+  secret and nothing else. A config secret uses its field's slug as the name (D4).
 - *Distinct by construction.* At `L` = 8 the derived part has about 23.8 bits, so the birthday bound is not relied on:
-  the worker derives a session's fakes in the form list's order, and a fake equal to an earlier one, or one that
-  contains or is contained in an earlier one, is derived again with the counter raised. A fake that equals a
-  registered value's form is derived again the same way.
-- *The key.* 32 random bytes per SESSION, derived as HMAC-SHA256 of the session's hash under one master key the worker
-  makes once and keeps in `chrome.storage.local` (`ml_fake_key`). This AMENDS the plan's first call (the key beside
-  ruling 39's scan key in `chrome.storage.session`): that key dies with the browser, and a model that read P before a
-  restart and writes its remembered text after it would then write a dead fake and destroy the secret, the defect this
-  section exists for. The master key never reaches a turn, an export, a backup, the run log, an error's text or
-  anything the model reads; it does not sync. Without it (a new profile, a restore) a session's older fakes are dead:
-  one written to a file stays as written. That is stated to nobody, since nothing can tell a dead fake from text.
+  the worker derives a session's fakes in the stable order, and a fake equal to, inside or around an earlier fake or
+  any form, letters in any case, is derived again with the counter raised.
+- *The key.* The session's key is HMAC-SHA256 of the session's hash under one master key of 32 random bytes the worker
+  makes once and keeps in `chrome.storage.local` (`ml_fake_key`, declared `secrets.fake-key` with audience `never`, a
+  backup entry `never`). The master key never reaches a turn, an export, a backup, the run log, an error's text or
+  anything the model reads; it does not sync. Without it (a new profile, a restore, the extension's storage cleared) a
+  session's older fakes are dead: one written to a file stays as written. That is stated to nobody, since nothing can
+  tell a dead fake from text. A session's forms with their fakes are a worker cache, dropped on any change of the
+  registry or a secret setting.
 - *What the reader shows.* An occurrence's bytes are replaced by its form's fake; a read that cuts through an
   occurrence gets the matching slice of the fake, so two reads of one range agree and a file's size and offsets stay
-  true, as under the mask. Every other match (one that touches a claimed byte, a GitHub token, a form under 8 bytes)
-  is `*` at the same length, as today. A case-insensitive form has one fake, whatever case the file holds.
-- *Who knows what.* The worker answers `FILES_SECRET_FORMS` for one session with each form's `find`, `ci`, `fake` and
-  `marker` (the marker text of its name), for the offscreen document only, as today. The model is not told the name on
-  this path, as before: a tool result that carries a fake carries no marker for it, since the fake is not the value.
+  true, as under the mask. Every other match (a partial overlap, a GitHub token, a form under 8 bytes) is `*` at the
+  same length, as today. A case-insensitive form has one fake, whatever case the file holds.
+- *Who knows what (D9).* The worker answers `FILES_SECRET_FORMS` for one named session with each form's `find`, `ci`,
+  `put`, `name`, `index`, `fake` and `marker`, for the offscreen document only, as before; a message naming no session
+  gets nothing. The model is not told the name on this path: a tool result that carries a fake carries no marker for
+  it, since the fake is not the value.
+- *What the model is told.* What `RDCT…` is, and that writing it back to the file it was read from keeps the secret,
+  is in the API docs' Secrets section (the small-fixes lane), with the restore's scope: Python's mount at a file's close
+  and a rename onto the file; not `ml.fs` until its writes land, not an `ml.sh` program, not a host file.
 
-**The splice.** A MEDIATED write is one whose bytes the extension hands to the holder of P as P's new content: an
-`ml.fs` write member and a Python file's close (the holder is the offscreen document's store), and the host's `put`,
-`write` and `commit` (the holder is the process host). A program's own write is not mediated: what it writes is what
-lands.
+**The splice.** A MEDIATED write is one whose bytes the extension hands to the holder of P as P's new content.
 
-- *What is spliced.* In the new content, each fake of the session, and each `[REDACTED:<NAME>]` marker of a registered
-  name, is a SLOT. The k-th slot of a fake, counted from the start of the content, takes the bytes of the k-th
-  occurrence of that fake's form in the current P. The k-th marker of a name takes the bytes of the k-th occurrence of
-  any of that name's forms, by offset. So the file's own spelling (an escaped or encoded form) is restored exactly. A
-  fake keeps the content's length; a marker changes it.
+- *What is spliced.* In the new content, each fake of the session, and each `[REDACTED:<NAME>]` marker of a name whose
+  marker restores, is a SLOT. Only the `[REDACTED:<NAME>]` shape restores (D4): registry names and
+  `[REDACTED:window-ml-api-key]`; `[server]`, `[price service]` and `[model filter]` stay literal. The k-th slot of a
+  fake, counted from the start of the content, takes the bytes of the k-th occurrence of that fake's form in the
+  current P. The k-th marker of a name takes the bytes of the k-th occurrence of any of that name's forms, by offset.
+  So the file's own spelling (an escaped or encoded form) is restored exactly. A fake keeps the content's length; a
+  marker changes it.
 - *No occurrence.* A slot whose form, or name, has no occurrence in the current P stays literal: P does not hold the
   value, which is ruling 100's condition. A P that does not exist holds nothing.
-- *More slots than occurrences.* NOT RULED, open with Shane. The coordinator's default, written here so a build is not
-  blocked: a slot past the last occurrence takes the FIRST occurrence's bytes, since the file already holds the value.
+- *More slots than occurrences (D10).* NOT RULED, open with Shane. Built as the coordinator's default, one branch in
+  the code: a slot past the last occurrence takes the FIRST occurrence's bytes, since the file already holds the value.
   The other reading (the ledger's holder, flaky-ci) refuses the write.
-- *The offscreen document as holder.* The splice is made at the commit point, over the whole pending part, against the
-  stored file the commit replaces, inside the store's own commit, so no precondition is needed and a slot that spans
-  two written chunks is seen whole. The pending part keeps the slots until then.
-- *The host as holder.* No registered value crosses from the worker to the host; none does today. The worker reads P
-  through the host, finds the occurrences, and sends the content with its slots left in, and beside it `splice: {
-  sha256, parts }`: the SHA-256 of the whole current P, and one part per slot, `{ at, drop, from, take }` ("the `drop`
-  bytes at `at` of the sent content are replaced by the `take` bytes at `from` of the current P"), in raw-byte
-  offsets. The host opens P once, hashes it, refuses with `changed` when the hash differs, and otherwise copies the
-  bytes from that descriptor into the file it writes and replaces P with it. On `changed` the worker reads again and
-  retries once, then answers the refusal. The host declares the capability in `hello` (`splice`); the host PR carries
-  `@host-compat`.
-- *A host that cannot.* When a write to a host P has a slot with an occurrence and the host lacks `splice`, or the
-  current P is over the worker's read cap for a host file, the write is REFUSED with a reason that names the cause
-  ("this file holds a redacted value; update the process host to write it back" or "the file is too large to check").
-  It is never written with the slot literal, which would be the defect. A write with no slot, or whose slots have no
-  occurrence, is unchanged on every host.
+- *The offscreen document as holder (D1).* The splice is made at the commit, over each whole written file. IndexedDB
+  ends a transaction that awaits anything but its own requests, so P's bytes cannot be read inside the store's commit:
+  the reader reads P's stored bytes and version BEFORE the transaction, splices outside it, and puts the result with
+  `ifVersion`, which the store checks inside the transaction. P changed in between (another channel's commit) is read
+  and spliced once more; a second change fails the commit with EAGAIN and P is as it was. A Python `close()` then
+  raises `BlockingIOError` (EAGAIN), and the file is not written. A write that carries no slot reads nothing of P.
+- *A rename onto P (D6).* Python's mount commits each file at its own close, so the atomic-save pattern (write `tmp`,
+  `os.replace(tmp, P)`) would splice against `tmp`, which holds nothing, and then replace P with the fake. So a rename
+  of a file onto a P whose bytes it can restore is a mediated write: the source's content is spliced against P, stored
+  as P (with `ifVersion`), and the source is unlinked, in one commit. A rename that restores nothing moves the node.
+- *What a slot reads (D7).* P as stored before the transaction. A transaction that renames onto P and then writes P
+  splices against P's bytes from before it. Python's transactions hold one file each, so this binds only once `ml.fs`
+  writes land.
+- *The host as holder.* NOT BUILT (see above); the wire shape is agreed with the host lane (2026-11-29). No registered
+  value crosses from the worker to the host. The worker reads P with `fetchWhole` at a basis that carries `sha256` (the
+  hash of the bytes it read), finds the occurrences, and writes with `storeWhole` with that basis: the content with its
+  slots left in, and on the commit `commit { id, splice: { parts } }`, one part per restored slot, `{ at, drop, from,
+  take }` ("the `drop` bytes at `at` of the sent content are replaced by the `take` bytes at `from` of the current P"),
+  in raw-byte offsets, sorted by `at` and not overlapping. The host reads P once into memory through the held parent (no
+  symlink followed), checks the basis and its hash over that buffer, splices from the same buffer and renames the result
+  over P; a change answers `ChangedSinceJudged`, and the worker reads again and retries once, then refuses. A P with
+  another name (a hard link, `st_nlink` > 1) is refused as `HardLinked` at `store` or at the commit, with no retry,
+  since reading P again cannot change its link count; the file is unchanged. The host declares `hello.splice = { max }`
+  (1 MiB; null over the hub, where there are no mounts). A malformed `splice` (unsorted or overlapping parts, a part out
+  of range of the sent content or of P, more than 4096 parts, a landed size over the store's cap, a `splice` on a put's
+  commit) answers `BadRequest` and writes nothing; a P over `max` answers `EFBIG` with `size` and `cap`. `commit`'s
+  `size` and `sha256` describe the bytes that LANDED; the worker does not compare them with what it sent. Only a store's
+  commit takes a splice: a `put` targets a root path the worker cannot read. The host PR carries `@host-compat`.
+- *A host that cannot.* When a write to a host P has a slot with an occurrence and `hello.splice` is null, or P is over
+  its `max`, the write is REFUSED by the worker before `store`, with a reason that names the cause ("this file holds a
+  redacted value; update the process host to write it back" or "the file is too large to check"). It is never written
+  with the slot literal, which would be the defect. A write with no slot, or whose slots have no occurrence, is
+  unchanged on every host.
 
 **What is recorded.** The run log's record at the crossing stays as it is. A splice adds one record (`secret` /
-`write-restored`) with the path and, per name, the count of slots restored; a refusal adds `secret` / `write-refused`
-with the cause. Neither carries an offset, a length, a fake or a value, and the config's secrets are counted under
-their slug. The tool's result to the model and both exports keep the content as the model wrote it, with the marker or
-the fake.
+`write-restored`) with the path as `/files` lists it, the count restored, the names with their counts (`NAME:k`) and
+how many slots stayed literal; a refusal adds `secret` / `write-refused` with the cause (`changed`). Neither carries an
+offset, a length, a fake or a value, and the config's secrets are counted under their slug. The tool's result to the
+model and both exports keep the content as the model wrote it, with the marker or the fake.
+
+**A hash of the file is a hash of its real bytes** (Shane, 2026-11-29, in the coordinator's session: "I think blocking
+the real hash makes the agent less useful for general tasks. I think users are responsible for not using stupid
+secrets."). A hash of a file that holds a registered value (a host's `stat` or `fetch` basis, a `commit`'s landed
+`sha256`, an attachment's) is of the real bytes, and may reach the model and the exports as any file's hash does. With
+the rest of the file known it confirms a guessed value, so a short or guessable secret is not protected by the scrub: a
+stated limit, not a defect.
+
+**What the restore covers today.** Besides `/files` bytes, a cell reads some inputs RAW, and those values are not
+fakes: `ml.table` of a page table, a Sheet or a fetch-cache URL; a hoisted table; and a stored-whole `@tool:` table.
+A value a cell got that way and wrote to P lands as the value: it is the model holding
+the value, not a fake, and nothing is restored or refused. RULING 133 (Shane, 2026-11-29) masks every worker-served
+input to a cell with this fake (`sessionFakeForms`, `fakeSecretText`) before code sees it; when it is built these paths
+are gone from this list.
 
 **Not caught, stated.** A fake or a marker the model changed (cut, re-cased, re-encoded) is text and stays as written.
-A marker of a `mask` entry (ruling 32, hash-only) is restored like any other, since the bytes come from P and no
-stored value is needed. A value that only a shape detector matched (the GitHub token pattern, ruling 39's detectors)
-has no name: it reads as `*`, and writing the `*` back destroys it in the file, as today. Giving such a match a fake
-keyed on its position is not designed.
+A marker of a `mask` entry (ruling 32, hash-only) would be restored like any other, since the bytes come from P (ruling
+32, not built: every registry entry holds its value today). A value that only a shape detector matched (the GitHub
+token pattern, ruling 39's detectors) has no name: it reads as `*`, and writing the `*` back destroys it in the file,
+as today. A registry entry removed can let a later name's fake fall back to a lower counter, which needs a collision
+at derivation (about 2^-23.8 per pair at `L` = 8): that name's earlier fakes are then dead. Outside a rename onto P,
+the file's own atomic-save variants restore nothing: unlink then rename, renaming a directory that holds the source,
+and a copy through a third path.
 
-**Rows, for whoever builds it.** Each is a test that fails first.
+**Rows.** Each is a test; the red team's are its own commits.
 
 1. Round trip in the store: a file with a registered value is read through the mount, one other line is changed, the
    file is written and closed; the stored bytes hold the value at its old spelling, and a read shows the fake.
-2. The same through `ml.fs`, and with a `[REDACTED:<NAME>]` marker in place of the fake.
-3. A fake, and a marker, written to a file that does not hold the value stay literal, in the store and on the host.
+2. The same with a `[REDACTED:<NAME>]` marker in place of the fake. Through `ml.fs`: NOT BUILT (its writes are EROFS).
+3. A fake, and a marker, written to a file that does not hold the value stay literal.
 4. The same fake at every read of one session; a different fake in another session; no fake equal to, inside or around
-   another or a registered form (enumerated over a registry of 200 values at `L` = 8, not sampled).
-5. A read that cuts an occurrence at every offset returns the fake's slice.
-6. Two forms that overlap in P: the first claims, the other's remaining bytes read `*`, and only the claimed one is a
-   slot's source.
-7. The host: P changed between the read and the write answers `changed`, the retry succeeds, a second change refuses;
-   no message from the worker to the host carries a registered value (asserted on the wire).
-8. A host without `splice`, and a P over the read cap, refuse with the reason; the file is unchanged.
+   another or a form (enumerated over 200 values at `L` = 8, not sampled); a form added later moves no earlier fake.
+5. A read through any window widened by the overlap equals the whole file's read.
+6. Two forms that partly overlap in P: neither is an occurrence and every byte of both reads `*`; a form that overlaps
+   itself (`abab…`) the same. Two forms on the same span: the earlier in the order is the occurrence.
+7. NOT BUILT (the host): P changed between the read and the write answers `ChangedSinceJudged`, the retry succeeds, a
+   second change refuses; no message from the worker to the host carries a registered value (asserted on the wire).
+8. NOT BUILT (the host): a host without `splice`, and a P over its `max`, refuse with the reason; the file is unchanged.
 9. Upgrade: a file written under the `*` mask, read by the new reader, shows `*` runs as text and nothing is spliced
    into them.
 10. Nothing of the master key, a fake's derivation input or a value in the run log, the export, the backup or an
     error's text.
+11. The store: P changed once under the splice lands the re-spliced content; changed twice is EAGAIN, P unchanged, and
+    a `write-refused` record.
+12. A rename of a file holding a fake onto P restores; onto any other path it moves the fake.
+13. `FILES_SECRET_FORMS` gives a fake to the offscreen document alone, and to no message that names no session.
 
 The red team's properties are the wire assertion of row 7, the "only into P" property (no slot ever takes bytes from a
 file other than the one it is written to, a renamed or symlinked P included, resolved by the holder), and that a
