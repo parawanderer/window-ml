@@ -230,6 +230,12 @@ disk (ruling 91, H16) is not built.
   refuses every mount call. The worker never probes by calling.
 - A mount is the host's for one connection and one chat session: `session` is the worker's stamp, never a cell's, and
   another session's mount id answers `UnknownMount`. An eviction closes the port, and the mounts go with it.
+- The session's own folder (ruling 91, H16; `session-folder.ts`, bound in `sw-session-folder.ts`), only when
+  `hello.sessionFolders` is exactly `true`. `mountForSession` sends `uploads: window-ml-files/<name>` with `create` the
+  first time and without it after; `Exists` takes the next suffix up to `-20`, `FolderGone` makes a new folder and says
+  so on the session, and `EROFS` or a read-only mount means no folder. The record is the name the host answered with:
+  on the saved row (`StoredSessionRow.folder`), or in `chrome.storage.session` (`ml_session_folder:<hash>`) for an
+  unsaved session, so an eviction does not make a second folder. Never on `SessionSummary`. Nothing calls it yet.
 - `stat` gives the facts and a `basis`. `judgeMount(op, facts, to?)` takes every row of the table that applies, and the
   most restrictive wins, refused over asks over free. Inside the uploads folder but outside `attached/`, the uploads
   row stands in for the git rows: the folder is ignored by design, so `gitUndoable` would always be false there. A

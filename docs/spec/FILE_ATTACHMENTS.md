@@ -1334,8 +1334,9 @@ stated in "What window-ml-host must do" below.
 
 PROPOSED 2026-11-13, from Shane's rulings in the coordinator's session (what `ml.sh` is for, the setup, per-platform
 mounts, the size limits, removing the disk, which copy is primary) and the files API (Shane's). Ruled since: one folder
-per session and the sibling deny (ruling 91, 2026-11-20) and the folder's name (the coordinator, the same day). Nothing
-of it is built: no session mounts a folder, and the host's H16 to H18 are not built. Where it disagrees with "Host
+per session and the sibling deny (ruling 91, 2026-11-20) and the folder's name (the coordinator, the same day). Built
+(2026-11-29): the worker's half of a session's own folder (its name, record and `mount`, `docs/dev/shell.md`), with no
+caller yet; no session mounts a folder, and the host's H16 to H18 are in the host lane. Where it disagrees with "Host
 directories in the sandbox" above, this wins: the argv refusal on `/files/` goes away, and the `ml.sh` snapshot question
 is answered by git.
 
@@ -1446,17 +1447,23 @@ coordinator the same day.
 - **The folder's name** (RULED 2026-11-20, the coordinator): `<date>-<slug>-<id6>`, as in
   `2026-11-20-q3-sales-7c41e2`. `<date>` is the session's creation day, local time. `<slug>` is the session's title at the moment the folder is
   made, lowercased, with every run of characters outside `a-z0-9` turned into one `-`, trimmed of `-` and cut to 32
-  characters at a `-` where one falls; it is omitted, with its `-`, when the title is empty or the default. `<id6>` is
-  the first six hex characters of the session id. Readable in Finder, sorted by date in a listing, and the id part
-  tells two sessions of one title apart.
+  characters at a `-` where one falls; it is omitted, with its `-`, when the title is empty or the default, and when the
+  registry scrub cuts anything from the title (or cannot say), so a registered value never becomes a directory name.
+  `<id6>` is the first six characters of the session id, which is hex when the runtime minted it; an id that is not is
+  lowercased and stripped to `[a-z0-9]` first (AMENDED 2026-11-29, the coordinator; an empty part is omitted with its
+  `-`). Readable in Finder, sorted by date in a listing, and the id part tells two sessions of one title apart.
   - Stable under a rename: the name is fixed when the folder is made and recorded in the session's record (the folder
     name, beside the workspace's root). Renaming the session changes the panel's label, never the folder, so a path in
     a transcript, a diff or a script the person kept still names it. The panel shows the session's current title with
     the folder's name beside it.
   - A collision, a directory of that name that the session's record does not name (another session whose id shares six
-    characters, or one the person made): the new folder takes the next free suffix, `-2`, `-3`, and records it. An
-    existing directory is never adopted, never written into and never merged. The session's record, never the name,
-    says which folder is a session's.
+    characters, or one the person made): the new folder takes the next free suffix, `-2`, `-3`, up to `-20`, and
+    records the name the host made. Past `-20` the mount fails: `No free folder name for this session under
+    <workspace>/window-ml-files (tried <name> to <name>-20).` An existing directory is never adopted, never written
+    into and never merged. The session's record, never the name, says which folder is a session's.
+  - A stated limit (2026-11-29): an archived session's record does not travel with it, so a session archived and then
+    restored makes `<name>-2` at its next mount, and the old folder stays, unadopted and unsynced, until the archive
+    carries the record.
   - A folder the person renamed or moved in Finder is lost to its session: the next mount finds no folder by the
     recorded name and makes a new one, and the panel says `This session's folder 2026-11-20-q3-sales-7c41e2 is gone from
     ~/git/proj/window-ml-files; a new one was made.` The browser copy keeps working.
