@@ -126,6 +126,14 @@ it must report its own measured eval time, or the span is the tool plus the netw
 
 **Schema widening, 2026-10-22 (no version bump).** `scripts/gen-export-schema.mjs` used to drop `null` from a union of two or more other members, so `export.schema.json` rejected a value the exporter writes: a table cell that is `null` (`TablePreview.rows`, the `table` and `python-out.df` render descriptors, in `renderIn` and `renderOut`; pandas `to_json` writes NaN as null) and `DebugAgentConfig.vision` of `null` (auto). Those unions now carry a `null` branch in every generated schema. It only accepts more, so `x-schemaVersion` stays 1 (additive changes are free by the version rule); a consumer that generated models from the old file should regenerate, since those fields become nullable. `tests/export-schema.test.mjs`, section "a null the exporter can write is a value the schema accepts".
 
+**Schema widening, 2026-11-29 (no version bump).** `ExportStep.redactions` is new and optional: where the worker's scrub
+cut a registered secret out of the step's `result`, as `[start, name]` (`start` in UTF-16 code units of `result`, and of
+`modelResult`, which only appends), the offsets a view draws a redaction pill at (SECRET_HANDLES.md, "Where the scrub
+cut"). Names and offsets only, never a value or a length. The turn's `display` gains `cuts` the same way. Absent when
+nothing was cut and in every export of a step stored before it. The Markdown export does not draw it: it keeps the
+`[REDACTED:<NAME>]` the model read. It only accepts more, so `x-schemaVersion` stays 1. `tests/redaction-pill.test.mjs`,
+section "the exports".
+
 **A resume is in every surface, and it is not a step.** A session picked up again on a different page
 (`session.resume`) shows as a divider in the log, a `---` + `**→ resumed on …**` in `run.md`, and
 `session.resumes[]` in `run.json`. It is a fact about the SESSION rather than something in a turn, so it is

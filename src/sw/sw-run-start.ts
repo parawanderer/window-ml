@@ -424,8 +424,9 @@ export async function userRunAction(hash: string, action: "send" | "continue", b
         // element, its files at rest and a long paste. The note goes to the model after it; the bubble never shows it.
         let note = "";
         let asIs: string[] = [];
+        let sent: TurnScrub | undefined;
         if (action === "send") {
-            const scrub = await forTurn({ asIs: asIsTokens(body.asIs) });
+            const scrub = sent = await forTurn({ asIs: asIsTokens(body.asIs) });
             const deps = { read: readPdfOffscreen, store: storeHeld, shelf, scrub };
             const files = await attachFiles(hash, checked.files, turn, deps);
             added.push(...files.added);
@@ -444,7 +445,8 @@ export async function userRunAction(hash: string, action: "send" | "continue", b
         if (action === "send" && !framed.text && !attached.length) return takeBack("none");
         // With a note, the bubble shows the words without it, as a display does.
         const plain = (note || asIs.length) && !framed.display ? { typed: framed.text, context: [] } : framed.display;
-        const display = plain && asIs.length ? { ...plain, asIs } : plain;
+        // The names sent as is, and where the scrub cut in the words the bubble shows (`withAsIs`).
+        const display = sent ? withAsIs(plain, sent, framed.text) as PromptDisplay | undefined : plain;
         const text = routed.notes ? (framed.text ? `${framed.text}\n\n${routed.notes}` : routed.notes) : framed.text;
         const steered = `${text}${note}`;
         const shown = attached.length ? { images: attached } : {};

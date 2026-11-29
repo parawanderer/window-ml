@@ -16,7 +16,9 @@ import { fileSentTip, fileSummary } from "../../attached-files";
 import { truncate } from "../format";
 import { useJustArrived } from "./history-paint";
 import { FileScanButton, type FileScanView } from "./turn-scan-ui";
-import { sentAsIsNames, splitMarks } from "./turn-scan";
+import { API_KEY_MARK, sentAsIsNames, splitCuts } from "./turn-scan";
+import { services } from "../services";
+import { secretAsked } from "../settings/secret-asked";
 import type { ComponentChildren } from "preact";
 
 /** How tall a message may be before it folds, in lines of its own text. Past this it shows `FOLD_LINES` and fades. */
@@ -39,8 +41,10 @@ export function ArrivingMsg({ ts, children }: { ts: number | undefined; children
     return <div class={`msg-arrive${growing ? " growing" : ""}`} onAnimationEnd={done}>{children}</div>;
 }
 
-/** A person's message text in the transcript: long text collapsed with a toggle, and with `marks` each redacted secret drawn as a marker chip. */
-export function UserText({ text, marks }: { text: string; /** draw each `[REDACTED:<NAME>]` marker as a chip: the rendered view, never the raw one (what the model saw stays as it is) */ marks?: boolean }) {
+/** A person's message text in the transcript: long text collapsed with a toggle, and with `marks` each cut the worker's
+ *  scrub recorded (`cuts`) drawn as a redaction pill. A `[REDACTED:<NAME>]` with no recorded cut, a page's or one typed,
+ *  draws as written (`splitCuts`). */
+export function UserText({ text, marks, cuts }: { text: string; /** draw the recorded cuts as pills: the rendered view, never the raw one (what the model saw stays as it is) */ marks?: boolean; /** the turn's `display.cuts`, over `text` */ cuts?: unknown }) {
     const el = useRef<HTMLDivElement>(null);
     const [long, setLong] = useState(false);
     const [open, setOpen] = useState(false);
@@ -74,7 +78,7 @@ export function UserText({ text, marks }: { text: string; /** draw each `[REDACT
     };
     return (
         <div class={`utext-wrap${long ? " long" : ""}`} ref={wrap}>
-            <div ref={el} class={`utext${folded ? " folded" : long && open ? " opened" : ""}`} style={folded ? `--fold-lines:${FOLD_LINES}` : undefined}>{marks ? splitMarks(text).map((p, i) => ("mark" in p ? <RedactedMark key={i} name={p.mark} /> : p.text)) : text}</div>
+            <div ref={el} class={`utext${folded ? " folded" : long && open ? " opened" : ""}`} style={folded ? `--fold-lines:${FOLD_LINES}` : undefined}>{marks && cuts ? splitCuts(text, cuts).map((p, i) => ("mark" in p ? <RedactedMark key={i} name={p.mark} /> : p.text)) : text}</div>
             {long ? (
                 // Gemini's control: a round chevron at the text's bottom right, over the fade it explains. Named for a
                 // screen reader and a keyboard, since the glyph alone says nothing to either.
@@ -87,15 +91,29 @@ export function UserText({ text, marks }: { text: string; /** draw each `[REDACT
     );
 }
 
+/** The hover line of a redaction pill (SECRET_HANDLES.md, "Where the scrub cut"), with its last sentence for a surface
+ *  that can open Secrets or for one that cannot. */
+export function redactedTip(name: string, canOpen: boolean): string {
+    return `A secret was stripped here: the value of \`${name}\`. The model saw only this placeholder. ${canOpen ? "Click to open it in Secrets." : "Secrets are managed in the extension's Settings."}`;
+}
+
 /**
- * WHERE A REGISTERED VALUE WAS, in a message you sent: a small inline marker naming it, in place of the `[REDACTED:<NAME>]`
- * the worker put there before the model read it. Names only; the value was never in the message the model got.
+ * WHERE THE SCRUB CUT A REGISTERED SECRET: a small inline pill naming it, drawn in place of the `[REDACTED:<NAME>]` the
+ * worker put there before the model read the text, and ONLY where the worker recorded that cut (`splitCuts`). Names only;
+ * the value was never in the text. A click opens Settings at Secrets on that name where this surface can open Settings
+ * (`services().openAddress`); elsewhere (the phone, the web build, a hub client) and for the extension's own API key it
+ * is the hover line alone.
  * @param name the registry entry's name
  * @group sidebar/transcript
  * @gallery {"name": "PLUG_PASSWORD"}
+ * @gallery hover only (the extension's own key) {"name": "window-ml-api-key"}
  */
 export function RedactedMark({ name }: { name: string }) {
-    return <span class="utext-mark" role="img" aria-label={`${name}, taken out`} tabIndex={0} {...cursorTipOn(`The value registered as ${name} was taken out before the model read this message.`)}>{name}</span>;
+    const openAddress = name === API_KEY_MARK ? null : services().openAddress;
+    const open = openAddress ? (): void => { secretAsked.value = name; openAddress({ tab: "advanced", section: "secrets" }); } : null;
+    const tip = cursorTipOn(redactedTip(name, !!open));
+    if (!open) return <span class="utext-mark" role="img" aria-label={`Stripped secret ${name}`} tabIndex={0} {...tip}>{name}</span>;
+    return <button type="button" class="utext-mark utext-mark-open" aria-label={`Stripped secret ${name}`} onClick={open} {...tip}>{name}</button>;
 }
 
 /**

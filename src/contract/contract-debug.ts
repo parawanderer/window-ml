@@ -289,6 +289,10 @@ export interface DebugAgentStep extends DebugBase {
      *  appended `@tool:<id>` token line. Kept so the log's raw view stays complete (the AGENTS raw-view rule);
      *  the pretty Out shows `result`, a collapsed "raw · as the model saw it" shows this. */
     modelResult?: string;
+    /** Where the worker's scrub cut a registered secret out of `result` (and so of `modelResult`, which only appends):
+     *  `[start, name]`, `start` in UTF-16 code units of `result`. Only the worker writes it; a page's event has it removed
+     *  (event-admission.ts). A view draws a pill only here (SECRET_HANDLES.md, "Where the scrub cut"). */
+    redactions?: import("../secret-registry").RedactionCut[];
     /** LIVE partial output streamed by the tool as it runs (`ctx.stream` — console.log / print), for the
      *  in-flight Jupyter-style Out. A delta emit carries ONLY `{ step, seq, streamOutput }` (no `tool`) so the
      *  reducer patches it additively onto the pending row; the DONE (with `result`) supersedes it. */

@@ -472,6 +472,23 @@
           "items": {
             "type": "string"
           }
+        },
+        "cuts": {
+          "description": "where the worker's turn scrub cut in `typed`, `[start, name]` (`start` in UTF-16 code units): the only places the bubble draws a redaction pill (SECRET_HANDLES.md, \"Where the scrub cut\"). Set by the worker, removed from a page's",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          }
         }
       },
       "required": [
@@ -1058,6 +1075,23 @@
         "modelResult": {
           "description": "What the model ACTUALLY received, when it differs from result — the result is clipped to a context budget while the UI keeps more. Omitted when the two are identical. Required by the project's raw-view rule: an export must always carry the model-facing text, never only the prettier one.",
           "type": "string"
+        },
+        "redactions": {
+          "description": "Where the worker's scrub cut a registered secret out of result, as `[start, name]`: `start` in UTF-16 code units of `result` (and of `modelResult`, which only appends), the name the placeholder `[REDACTED:<name>]` at that offset carries. Never a value or a length. Absent when nothing was cut, and in exports of steps stored before it was recorded (2026-11-29).",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          }
         },
         "streamOutput": {
           "description": "Output the tool streamed as it worked, when it streamed.",

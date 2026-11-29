@@ -72,7 +72,7 @@ import { FilesRefused, cleanFiles, isPdfFile, pdfToPageRun, textFiles } from "./
 import { adoptOnTab } from "./sw/adopt-run";
 import { pageRebuild } from "./agent/run-assembly";
 import { runControlPayloadError } from "./sw/run-payload-check";
-import { asIsTokens, forBackendFromPage, forPage, forTurn, scanTurn } from "./sw/sw-scrub";   // error text bound for a page, without the config's secrets; a page's model request, without a registered secret
+import { asIsTokens, forBackendFromPage, forPage, forTurn, scanTurn, withAsIs } from "./sw/sw-scrub";   // error text bound for a page, without the config's secrets; a page's model request, without a registered secret
 import { TurnUnreadable } from "./secret-registry";
 import { secretRegistryOp } from "./sw/sw-secret-registry";
 import { filesHideList, signalFilesHideChanges } from "./sw/sw-files-hide";
@@ -1625,7 +1625,7 @@ configureSessionCommands({
     steer: async (hash, text, origin, asIs) => {
         const scrub = await forTurn({ asIs: asIsTokens(asIs) });
         const said = scrub.text(text), note = scrub.note(), kept = scrub.sentAsIs();
-        return steerRun(hash, `${said}${note}`, origin, note || kept.length ? { typed: said, context: [], ...(kept.length ? { asIs: kept } : {}) } : undefined);
+        return steerRun(hash, `${said}${note}`, origin, note || kept.length ? withAsIs({ typed: said, context: [] }, scrub) as import("./contract/contract-run").PromptDisplay : undefined);
     },
     startUserRun: (tabId, req, opts) => startUserRun(tabId, req, opts),
     userRunAction: (hash, action, body, fromTabId, origin) => userRunAction(hash, action, body, fromTabId, origin),

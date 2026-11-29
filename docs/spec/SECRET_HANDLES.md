@@ -320,6 +320,46 @@ on real captured output in its PR.
 - **Deferred to the handles slice**: reading values from a listed `.env` (a new host message), the keychain, a handle's
   value, and the `echoes` refusal.
 
+### Where the scrub cut: the redaction pill (2026-11-29)
+
+Where the scrub cut, the rendered views draw a pill (Shane's request, the coordinator's design review of 2026-11-29). The
+registry scrub (`scrubRegistry`) records each cut it makes as `[start, name]`: `start` is the offset of its
+`[REDACTED:<NAME>]` in the text it RETURNS, in UTF-16 code units of that stored string, and `name` the entry's name. It
+never records the value, and never the length of what it cut, which differs with the form matched (as written,
+JSON-escaped, percent-encoded, base64, shell-escaped): the placeholder's own length is the only length a cut implies.
+The loop's hook keeps a tool result's cuts on the step as `redactions`, over `result` (`modelResult` only appends, so
+they hold for it too). The turn scrub (`forTurn`) keeps the cuts in the words the bubble shows as the turn's
+`display.cuts` (`withAsIs`). A view draws a pill ONLY at a recorded cut, and only where the text at that offset is
+exactly `[REDACTED:<name>]` with the recorded name (`splitCuts`). Anything else is dropped, and the text draws as written:
+a cut out of bounds, before or inside the previous one, with a name the registry's own rule refuses, or over text that is
+not its placeholder. The name rule is the registry's (`REGISTRY_NAME`, `[A-Z0-9_]{1,40}`, src/secret-registry.ts), plus
+the turn scrub's `window-ml-api-key`; if the registry ever admits a name the pattern drops, the registry's rule wins and
+the pattern follows it. So `[REDACTED:X]` printed by a page, a tool or a file name draws as plain text, and a page that
+supplies `redactions` or `display.cuts` has them removed by the worker and by the content-script shell
+(`withoutPageCuts`).
+
+What is stored and exported stays what the model saw. The raw view keeps the literal token and draws no pill. The JSON
+export carries `redactions` and `display.cuts`; the Markdown export keeps the token. `redactions` reaches the chat page,
+the phone and a hub client with the step, and carries nothing the text does not: an offset into it and a name already
+written there. No surface gains a value. A step or turn stored before this has no cuts and draws no pill. That includes
+a person's turn, whose bubble drew its markers by matching the text before this (`splitMarks`, now removed): a page
+could forge one there through a site's turn.
+
+The pill's hover line is "A secret was stripped here: the value of `NAME`. The model saw only this placeholder. Click to
+open it in Secrets." A click opens Settings at Secrets, scrolled to that name, with the header's back arrow returning to
+the session. Where Secrets cannot be opened (the phone, the web build, a hub client: no `openAddress`), and for the
+extension's own key, the last sentence is "Secrets are managed in the extension's Settings." and there is no click. A
+secret since removed lands on Secrets with the line "No secret is named `NAME` now; it was removed after this run." The
+name is the registry's only key, so a name removed and added again points at the entry of that name now.
+
+**Real cuts that draw as plain text until slice 2.** `forModel` also runs INSIDE some tools, before the loop's hook:
+`python_exec`'s task path, `ml.sh` calls, background tasks and the shell survey. Their markers arrive at the hook already
+written, so the hook steps over them and records nothing, and those placeholders draw as plain text. Most real cuts come
+from those tools, so this slice alone is not the feature: slice 2 carries their cuts up with their text. Also without a
+pill: the stored Out render and `ml.sh` spans (`forStored`, each string scrubbed apart), the live stream (`forLive`, which
+scrubs after the stream's clip and holds a tail; the settled step draws the pill), session rows (`forRow`), the run log
+(`forPerson`), the mount's `*` filler (no name) and the config's `[API key]` placeholders (not registered secrets).
+
 ## Open questions
 
 - Is per-API scoping bearable to set up, or does it need presets (GitHub read-only, one Google Sheet)?

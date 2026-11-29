@@ -16,6 +16,8 @@ import { elementReference } from "../../dom/dom";
 import { pyFormat, lineChanged } from "../../python/py-format";
 import { lineMapBetween } from "../../line-map";
 import { services, type StoredTableRead } from "../services";
+import { splitCuts, type MarkPart } from "./turn-scan";
+import { RedactedMark } from "./user-text";
 import { summarizeColumns, summarizeRows, type ColumnSummary } from "../../table/table-summary";
 import { rev, view, sessionMap, outMaxH, showOutTimes, focusMode, lsSet, BENCH_CODE_KEY, surface, codeLineNumbers, openBench, benchTimes } from "../store";
 import { poolColor } from "../palette";
@@ -857,15 +859,35 @@ export function LinkedLine({ line }: { line: string }) {
             {...cursorTipOn(<>{outputLinkTip(seg)}</>)}>{seg.text}</a>)}</>;
 }
 
-/** Plain captured output (no timestamp gutter). With no http(s) link in it, the code block it always was; with one,
- *  the same `pre.code > code.hljs` markup (numbered like a `Code` when the setting asks) with each link an anchor. */
-export function PlainOutput({ text }: { text: string }) {
+/** Plain captured output (no timestamp gutter). With no http(s) link in it and no recorded cut, the code block it always
+ *  was; with either, the same `pre.code > code.hljs` markup (numbered like a `Code` when the setting asks) with each link
+ *  an anchor and each cut the worker's scrub recorded (`cuts`, the step's `redactions`) a redaction pill (`splitCuts`:
+ *  never a marker matched in the text). */
+export function PlainOutput({ text, cuts }: { text: string; cuts?: unknown }) {
+    const parts = cuts ? splitCuts(text, cuts) : null;
+    if (parts && parts.some((p) => "mark" in p)) return <CutOutput parts={parts} />;
     if (!hasOutputLink(text)) return <Code text={text} lang="text" />;
     const lines = text.split("\n");
     if (!codeLineNumbers.value || !text.replace(/\n+$/, "").includes("\n"))
         return <pre class="code"><code class="hljs">{lines.flatMap((l, i) => [i ? "\n" : "", <LinkedLine key={i} line={l} />])}</code></pre>;
     return <pre class="code numbered"><code class="hljs">{lines.map((l, i) =>
         <span class="cline" key={i}><span class="lno">{i + 1}</span><span class="lcode"><LinkedLine line={l} />{l ? "" : " "}</span></span>)}</code></pre>;
+}
+
+/** Output split at its recorded cuts, drawn line by line: each text stretch with its links, each cut a pill. A cut holds
+ *  no newline (its placeholder has none), so a pill is always on one line. */
+function CutOutput({ parts }: { parts: MarkPart[] }) {
+    const lines: ComponentChildren[][] = [[]];
+    parts.forEach((p, i) => {
+        if ("mark" in p) { lines[lines.length - 1].push(<RedactedMark key={`m${i}`} name={p.mark} />); return; }
+        p.text.split("\n").forEach((seg, j) => {
+            if (j) lines.push([]);
+            if (seg) lines[lines.length - 1].push(<LinkedLine key={`t${i}.${j}`} line={seg} />);
+        });
+    });
+    if (!codeLineNumbers.value || lines.length < 2) return <pre class="code"><code class="hljs">{lines.flatMap((l, i) => [i ? "\n" : "", ...l])}</code></pre>;
+    return <pre class="code numbered"><code class="hljs">{lines.map((l, i) =>
+        <span class="cline" key={i}><span class="lno">{i + 1}</span><span class="lcode">{l}{l.length ? "" : " "}</span></span>)}</code></pre>;
 }
 
 /** Streamed output with a TIMESTAMP GUTTER — when each line was produced, per the executor's marks. The time
