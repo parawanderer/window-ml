@@ -340,8 +340,8 @@ supplies `redactions` or `display.cuts` has them removed by the worker and by th
 
 What is stored and exported stays what the model saw. The raw view keeps the literal token and draws no pill. The JSON
 export carries `redactions` and `display.cuts`; the Markdown export keeps the token. `redactions` reaches the chat page,
-the phone and a hub client with the step, and carries nothing the text does not: an offset into it and a name already
-written there. No surface gains a value. A step or turn stored before this has no cuts and draws no pill. That includes
+the phone and a hub client with the step, and `display.cuts` with the turn's event, which the session relay forwards
+whole; each carries nothing the text does not: an offset into it and a name already written there. No surface gains a value. A step or turn stored before this has no cuts and draws no pill. That includes
 a person's turn, whose bubble drew its markers by matching the text before this (`splitMarks`, now removed): a page
 could forge one there through a site's turn.
 
@@ -352,10 +352,13 @@ extension's own key, the last sentence is "Secrets are managed in the extension'
 secret since removed lands on Secrets with the line "No secret is named `NAME` now; it was removed after this run." The
 name is the registry's only key, so a name removed and added again points at the entry of that name now.
 
-**Real cuts that draw as plain text until slice 2.** `forModel` also runs INSIDE some tools, before the loop's hook:
-`python_exec`'s task path, `ml.sh` calls, background tasks and the shell survey. Their markers arrive at the hook already
-written, so the hook steps over them and records nothing, and those placeholders draw as plain text. Most real cuts come
-from those tools, so this slice alone is not the feature: slice 2 carries their cuts up with their text. Also without a
+**Real cuts that draw as plain text until slice 2.** A cut in a tool's result draws a pill when the loop's hook made it,
+which covers an `exec` or `python_exec` result printing a registered value it read anywhere but through `ml.sh`.
+`forModel` also runs INSIDE some paths, before the hook, and the hook steps over the markers it finds already written,
+so those cuts are not recorded and their placeholders draw as plain text: `ml.sh` and `ml.sh.read` output handed to a
+script (the script's code then decides what reaches the result, so a position cannot be carried through it), a
+detached `python_exec`'s tail, a task's tail and its outcome (`task`, and the inbox line). Most real cuts come through
+`ml.sh`, so this slice alone is not the feature. Also without a
 pill: the stored Out render and `ml.sh` spans (`forStored`, each string scrubbed apart), the live stream (`forLive`, which
 scrubs after the stream's clip and holds a tail; the settled step draws the pill), session rows (`forRow`), the run log
 (`forPerson`), the mount's `*` filler (no name) and the config's `[API key]` placeholders (not registered secrets).
