@@ -509,7 +509,7 @@ export function configureSessionCommands(run: RunDeps): void {
         // NO TAB (TABLESS_RUN.md, "Resuming with no page"): held as a closed tab leaves a run, filed under the sentinel, its
         // next message a turn with no page. Nothing is opened or adopted. Its next turn is told the tab is not open and,
         // when the offscreen side holds no namespace for it, that its Python names are gone (`resumedNoTabNote`).
-        resumeDetached: async (hash, history) => {
+        resumeDetached: async (hash, history, fromUrl) => {
             if (history.kind !== "agent" || !history.payload) return "none";
             // A run this worker still holds: with no tab it is already where this would put it; on a tab it stays there.
             const held = bgRuns.get(hash);
@@ -520,7 +520,7 @@ export function configureSessionCommands(run: RunDeps): void {
             const offers = (name: string): boolean => (p.tools ?? []).some((t) => t.name === name);
             const nsGone = offers("python_exec") && !(await pythonNamespaceHeld(hash));
             const snap = bgRuns.get(hash);
-            if (snap) snap.moved = resumedNoTabNote({ fromUrl: p.pageUrl, nsGone, navigate: offers("navigate") });
+            if (snap) snap.moved = resumedNoTabNote({ fromUrl: fromUrl ?? p.pageUrl, nsGone, navigate: offers("navigate") });
             void refreshTaskRow(hash);
             return "held";
         },

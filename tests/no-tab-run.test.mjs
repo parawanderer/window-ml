@@ -269,13 +269,13 @@ async function restarted({ script = [], pyHeld, tools } = {}) {
  * settled run's is deleted when its turn ends), as an eviction leaves it. Tab 7 is gone; tab 8 is open.
  * @returns as {@link restarted}
  */
-async function boot({ indexedDB, from, hash, script = [], pyHeld }) {
+async function boot({ indexedDB, from, hash, script = [], pyHeld, tab8 = true }) {
     const local = structuredClone(from.localStore);
     for (const k of Object.keys(local)) if (k.startsWith("ml_bgrun_")) delete local[k];
     const bg = loadBackground({
         indexedDB, local, ...(pyHeld ? { pyHeld } : {}),
         config: { chatUrl: "http://host/api/chat/completions", apiKey: "k", model: "m", apiFormat: "openai", debugMode: "off" },
-        openTabs: [{ id: 8, windowId: 3, active: true, url: OTHER_URL, title: "Other" }],
+        openTabs: tab8 ? [{ id: 8, windowId: 3, active: true, url: OTHER_URL, title: "Other" }] : [],
         onFetch: async (call) => {
             if (call.url.endsWith("/api/models")) return jsonResponse({ data: [{ id: "m" }] });
             if (!call.url.includes("/chat/completions")) return jsonResponse({});
@@ -283,8 +283,15 @@ async function boot({ indexedDB, from, hash, script = [], pyHeld }) {
             if (!step) return jsonResponse({ choices: [{ message: { content: "done" } }] });
             return jsonResponse({ choices: [{ message: { content: null, tool_calls: [{ id: `c${Math.random()}`, type: "function", function: { name: step.name, arguments: JSON.stringify(step.args) } }] } }] });
         },
-        onTabMessage: async () => undefined,
+        // Tab 8 takes a run as `run`'s tabs do: it adopts, and a page tool runs there.
+        onTabMessage: async (t, msg) => {
+            if (msg.type === "ADOPT_RUN_NOW") return { pageInfo: "" };
+            if (msg.type !== "RUN_TOOL_IN_PAGE") return undefined;
+            if (msg.payload.finish || msg.payload.renderOnly || msg.payload.precheck || msg.payload.readonlyTry) return {};
+            return { result: `ran on ${t}` };
+        },
     });
+    if (tab8) bg.commit?.(8, { documentId: "doc-8", url: OTHER_URL });
     const port = bg.connect("ml-sessions", PAGE);
     port.send({ type: "sessions" });
     const rows = () => {
@@ -331,6 +338,29 @@ async function storedRow(idb, hash, tries = 60) {
         await new Promise((r) => setTimeout(r, 50));
     }
     return null;
+}
+
+/** How many messages of a session's history the store holds (the `history` store, keyed `[hash, pos]`). */
+async function storedCount(idb, hash) {
+    if (!(await idb.databases()).some((d) => d.name === "ml-saved-sessions")) return 0;
+    return new Promise((resolve, reject) => {
+        const open = idb.open("ml-saved-sessions");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+            const db = open.result;
+            if (!db.objectStoreNames.contains("history")) { db.close(); resolve(0); return; }
+            const req = db.transaction("history", "readonly").objectStore("history").count(require("fake-indexeddb").IDBKeyRange.bound([hash, 0], [hash, Infinity]));
+            req.onsuccess = () => { db.close(); resolve(req.result); };
+            req.onerror = () => { db.close(); reject(req.error); };
+        };
+    });
+}
+
+/** Wait for a worker's last turn to be in the store: its last request's messages and the reply, as an eviction would find them. */
+async function stored(w) {
+    const want = (w.bodies().at(-1)?.messages.length ?? 0) + 1;
+    for (let i = 0; i < 80; i++) { if (await storedCount(w.indexedDB, w.hash) >= want) return true; await new Promise((r) => setTimeout(r, 50)); }
+    return false;
 }
 
 test("session.resume with no tab: a saved session this worker no longer holds is held with no tab, opens nothing, and its next message is a turn with no page", T, async () => {
@@ -388,6 +418,31 @@ test("a run resumed with no tab and evicted before its next message is not held:
     assert.equal(sent.ok, true, JSON.stringify(sent));
     assert.ok(await until(() => !e.live() && e.bodies().length >= 1), "the turn ends");
     assert.equal(readText(e.bodies()[0]).split("[this session was resumed with no tab:").length - 1, 1, "the model reads the line once");
+});
+
+test("a run resumed with no tab after it worked on another tab is told that tab's page, as its divider says, not the page it started on", T, async () => {
+    const r = await restarted();
+    assert.equal((await r.command({ type: "session.resume", session: session(r.hash), target: { kind: "detached" } })).ok, true);
+    assert.equal((await r.command({ type: "session.send", session: session(r.hash), text: "one" })).ok, true);
+    assert.ok(await until(() => !r.live() && r.bodies().length >= 1));
+    assert.ok(await stored(r), "turn one is stored");
+    // Evicted, then resumed onto tab 8 (other.example), where its next turn runs.
+    const e1 = await boot({ indexedDB: r.indexedDB, from: r.bg, hash: r.hash });
+    assert.ok(await until(() => e1.rows().get(r.hash)));
+    const onTab = await e1.command({ type: "session.resume", session: session(r.hash), target: { kind: "tab", tabId: 8 } });
+    assert.equal(onTab.ok, true, JSON.stringify(onTab));
+    assert.equal((await e1.command({ type: "session.send", session: session(r.hash), text: "two" })).ok, true);
+    assert.ok(await until(() => !e1.live() && e1.bodies().length >= 1));
+    assert.ok(await stored(e1), "turn two is stored");
+    // Evicted again with tab 8 closed, and resumed with no tab.
+    const e2 = await boot({ indexedDB: r.indexedDB, from: e1.bg, hash: r.hash, tab8: false });
+    assert.ok(await until(() => e2.rows().get(r.hash)));
+    assert.equal(e2.rows().get(r.hash).page?.url, OTHER_URL, "control: the row's page is the tab it last ran on");
+    assert.equal((await e2.command({ type: "session.resume", session: session(r.hash), target: { kind: "detached" } })).ok, true);
+    assert.equal((await e2.command({ type: "session.send", session: session(r.hash), text: "three" })).ok, true);
+    assert.ok(await until(() => !e2.live() && e2.bodies().length >= 1));
+    const notes = readText(e2.bodies().at(-1)).match(/\[this session was resumed with no tab: the tab it ran on \([^)]*\)/g) ?? [];
+    assert.deepEqual(notes.map((n) => n.match(/\(([^)]*)\)/)[1]), [SITE_URL, OTHER_URL], "the first resume named the first page, this one the tab it last ran on");
 });
 
 test("session.resume with no tab of a run held on an open tab is refused; one already held with no tab is answered as done", T, async () => {

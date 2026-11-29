@@ -161,8 +161,9 @@ export interface CommandDeps {
      * Hand a saved run back to this worker with NO tab (`AgentTarget` `detached`, TABLESS_RUN.md step 4): held as a closed
      * tab leaves a run, its next message a turn with no page. `"held"` when the worker holds it so now, or already did;
      * `"on-tab"` when it holds it on an open tab. Absent where the runtime offers none (`capabilities.detached`).
+     * `fromUrl`: the page it was last on, which the model's note names (the payload's `pageUrl` when absent).
      */
-    resumeDetached?(hash: string, history: SessionHistory): Promise<"held" | "on-tab" | "none">;
+    resumeDetached?(hash: string, history: SessionHistory, fromUrl?: string): Promise<"held" | "on-tab" | "none">;
     /** note in the session's own transcript that it has been picked up on another page, or with none (`url` and `tabId`
      *  absent) */
     noteResumed(hash: string, tabId: number | undefined, note: { id: string; url?: string; fromUrl?: string; afterMs: number; dropped: string[]; kept?: string[] }): void;
@@ -576,7 +577,9 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
             // held with no tab, as a closed tab leaves one, and the person's next message is its turn.
             if ((c.target as { kind?: unknown } | undefined)?.kind === "detached") {
                 if (!deps.resumeDetached) return fail("unsupported", "this runtime cannot resume a session with no tab");
-                const held = await deps.resumeDetached(s.id.hash, resumed);
+                // The page it was last on is the row's, as the divider says (`noteResume`): the payload's `pageUrl` is the
+                // page it STARTED on, and a resume of a saved session onto a tab does not move it.
+                const held = await deps.resumeDetached(s.id.hash, resumed, summary.page?.url);
                 if (held === "on-tab") return fail("conflict", "that session is on a tab; bring it to another tab instead");
                 if (held !== "held") return fail("failed", "this browser could not hold that session with no tab");
                 noteResume(s.id.hash, summary);

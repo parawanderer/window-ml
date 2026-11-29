@@ -40,6 +40,11 @@ async function open(viewport, hash = "", prefs = null) {
     await page.locator(".chat").waitFor();
     return { page, errors };
 }
+/** The demo runtime as one from before step 4 (TABLESS_RUN.md) reports itself: every capability but `detachedResume`, so
+ *  a run whose tab closed gets the closed-tab bar and the "Resume this run" dialog, as such a runtime and the phone do. */
+async function beforeDetachedResume(page) {
+    await page.evaluate(() => globalThis.__chatFake.setRuntime("laptop", { capabilities: { chat: true, agent: true, tabs: true, detached: true, screenshots: true, highlight: true, sideCalls: true, persistence: true, switchModel: true, attachFiles: true, attachPdf: true } }));
+}
 /** The reading view with the ORDINARY fold rule — the conservative one, which groups only a run of the same tool.
  *  Named because five tests are about that rule and none of them should break the day its default moves again:
  *  "group all tool calls" is ON by default now, and these are the tests of what it replaced. */
@@ -850,6 +855,7 @@ test("desktop: a run says which tab it is driving, and peeks at it", async () =>
 
 test("desktop: a run whose tab has closed still says which page it was on", async () => {
     const { page } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
+    await beforeDetachedResume(page);
     await expect(page.locator(".chat-lede-sub .chat-page")).toHaveText("flights.example");
     // No tab to capture, so nothing offers to look at one.
     await expect(page.locator(".chat-peek")).toHaveCount(0);
@@ -859,6 +865,7 @@ test("desktop: a run whose tab has closed still says which page it was on", asyn
 
 test("desktop: a run whose page has gone offers a resume instead of a composer, and picks where", async () => {
     const { page, errors } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
+    await beforeDetachedResume(page);
 
     // The capped run has no open tab, so sending to it would end at a tab that is closed. The page offers the one
     // thing that would work instead, and not both.
@@ -1227,6 +1234,7 @@ test("desktop: a picker inside a dialog opens against its own pill, not somewher
     // their containing block instead, and the list lands a whole card away from the pill that opened it. Nothing
     // about that is visible in the markup, so it is asserted geometrically.
     const { page, errors } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
+    await beforeDetachedResume(page);
     await page.locator(".chat-resume").click();
     const pill = page.locator(".chat-dialog .tp-pill-tab");
     await pill.click();
@@ -3076,12 +3084,14 @@ test("the session list reads as the phone's: status first, one line, and what ne
 // longer holds this run" and the press does nothing. The bolder of the two buttons was the one that could not.
 test("a capped run offers the one way forward that works, not both", async () => {
     const { page, errors } = await open(DESKTOP, `#/s/${encodeURIComponent(CAPPED_HERE)}`);
+    await beforeDetachedResume(page);
     // Its tab is open, so it carries on in place — and there is nothing to resume onto.
     await expect(page.locator(".continue-wrap")).toBeVisible();
     await expect(page.locator(".chat-resume")).toHaveCount(0);
 
     // Its page has gone, so the offer is to put it back on one. Continue would reach nothing.
     await page.goto(`${server.url}#/s/${encodeURIComponent(CAPPED)}`);
+    await beforeDetachedResume(page);
     await expect(page.locator(".chat-resume")).toBeVisible();
     await expect(page.locator(".continue-wrap")).toHaveCount(0);
     expect(errors).toEqual([]);
@@ -3092,6 +3102,7 @@ test("a capped run offers the one way forward that works, not both", async () =>
 // intention: you opened this to make it go.
 test("resuming a run picks its budget and carries it on in one press", async () => {
     const { page, errors } = await open(DESKTOP, `#/s/${encodeURIComponent(CAPPED)}`);
+    await beforeDetachedResume(page);
     await page.getByRole("button", { name: "Resume on a page" }).click();
     const dialog = page.locator(".chat-dialog");
     await expect(dialog.locator("h2")).toHaveText("Resume this run");
@@ -3894,6 +3905,21 @@ test("a run with no tab shows a banner, keeps the composer, and the page chip be
     await page.locator(".composer .chat-pagepick-go").click();
     await expect(page.locator(".chat-dialog h2")).toHaveText("Pick a tab");
     await expect(page.locator(".chat-dialog .tp-pill-tab")).toBeVisible();
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+test("a run whose tab closed, on the demo runtime (detachedResume), still says which page it was on and offers the composer and its chip, not the bar", async () => {
+    const { page, errors } = await open(DESKTOP, `#/s/${encodeURIComponent(CAPPED)}`);
+    // The twin of the closed-tab rows pinned to `beforeDetachedResume`: what the default runtime draws on the same state.
+    await expect(page.locator(".chat-lede-sub .chat-page")).toHaveText("flights.example");
+    await expect(page.locator(".chat-peek")).toHaveCount(0);
+    await expect(page.locator(".chat-resume")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Resume on a page" })).toHaveCount(0);
+    await expect(page.locator(".composer")).toBeVisible();
+    await expect(page.locator(".composer .chat-pagepick-go")).toHaveText("page: none ▾");
+    // One way forward, not two (the pinned row's rule): a send resumes it with no tab, so Continue is not offered.
+    await expect(page.locator(".continue-wrap")).toHaveCount(0);
     expect(errors).toEqual([]);
     await page.close();
 });

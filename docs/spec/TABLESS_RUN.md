@@ -312,7 +312,9 @@ Shane asked for it by name (2026-11-23, through the coordinator), ahead of steps
   resumed with no tab: the tab it ran on (<url>) is not open. The tools that need a page answer that they need one;
   the others work.]", then, for a run with `python_exec` whose Python namespace the offscreen document does not hold
   (`PY_HAS_RUN`, asked without opening the document), "Its Python namespace was not kept: names defined in earlier
-  cells are gone.", then the `navigate` clause for a run that has it (`resumedNoTabNote`, `no-tab.ts`).
+  cells are gone.", then the `navigate` clause for a run that has it (`resumedNoTabNote`, `no-tab.ts`). The URL is
+  the page the session was last on, the row's (`summary.page.url`), as its divider's `fromUrl` is: the payload's
+  `pageUrl` is the page it started on, and a resume of a saved session onto a tab does not move it.
 - **The kernel line is NOT built** (deferred, Order): the divider says nothing of a namespace. With it is deferred a
   gap: a resume onto a TAB after a release tells the model nothing of its namespace (the release's `PY_DELETE_RUN`
   writes no `nsLoss`, so no "namespace reset" line reaches it).

@@ -47,9 +47,12 @@ export function PageChip({ page, onShow }: { page: NonNullable<SessionSummary["p
  */
 export function PagePick({ page, busy, onPick }: { page?: SessionSummary["page"]; busy: boolean; onPick?: () => void }) {
     if (page?.tabId != null) {
-        return <span class="chat-pagepick" {...cursorTipOn(<span><b>The page the next turn works on</b><br />{page.url}</span>)}>{page.title || hostOf(page.url)}</span>;
+        // No tip: the session head's `PageChip` names this page and carries its URL, and a span whose only extra words
+        // ride a tip says nothing on a phone (tests/e2e/touch-probe.mjs).
+        return <span class="chat-pagepick">{page.title || hostOf(page.url)}</span>;
     }
-    if (!onPick) return <span class="chat-pagepick" {...cursorTipOn("This run has no page. Its next turn runs with none.")}>page: none</span>;
+    // The tip only restates "page: none" (`data-tip-ok`, touch-probe.mjs).
+    if (!onPick) return <span class="chat-pagepick" data-tip-ok {...cursorTipOn("This run has no page. Its next turn runs with none.")}>page: none</span>;
     // Said, not only tipped: a disabled button gets no pointer events, so its tip would never show.
     if (busy) return <span class="chat-pagepick chat-pagepick-wait" role="status">page: none · picking a tab waits for the turn to end</span>;
     return <button class="chat-pagepick chat-pagepick-go" aria-label="Pick a tab for this session" {...cursorTipOn("The next turn runs with no page. Pick a tab for it.")} onClick={onPick}>page: none ▾</button>;
