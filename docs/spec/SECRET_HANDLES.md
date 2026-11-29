@@ -1171,7 +1171,13 @@ shorter than 8 bytes has no fake.
   splice sent before all the store's bytes arrived is refused and the store stays open, so the rest can arrive and the
   same store commit. `commit`'s `size` and `sha256` describe the bytes that LANDED; the worker does not compare them
   with what it sent. Only a store's commit takes a splice: a `put` targets a root path the worker cannot read. The host
-  PR carries `@host-compat`.
+  PR carries `@host-compat`. The worker's half is NOT BUILT and held (the coordinator, 2026-11-29) until its consumer is
+  ruled (a cell's host mount, or `ml.fs` over a mount), since the consumer decides its shape. The plan is two entry
+  points beside `fetchWhole`/`storeWhole` (`src/shell/mount-judge.ts`): a read of P whole, masked with the session's
+  fakes, and a write that finds the slots, stores plainly when there are none, when P is new or when no slot has an
+  occurrence, and otherwise reads P at the judged basis, builds the parts and commits them, refusing BEFORE `store` when
+  the host cannot (the next item). A `HardLinked` refusal reads "the file has another name (a hard link); it was not
+  written".
 - *A host that cannot.* When a write to a host P has a slot with an occurrence and `hello.splice` is null, or P is over
   its `max`, the write is REFUSED by the worker before `store`, with a reason that names the cause ("this file holds a
   redacted value; update the process host to write it back" or "the file is too large to check"). It is never written
