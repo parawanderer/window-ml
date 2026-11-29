@@ -13,7 +13,10 @@ room for its minimum (2 workers for unit, 1 for e2e) at the run's price, `base +
 sizing); it gets the most workers that room buys, up to its kind's cap. FIFO among the admissible: a job is passed only by one that fits while it does not (a small
 e2e probe past a waiting suite). With nothing running the head always starts, on one worker if that is all there is.
 After a run dies by a signal (no exit code; `lost`, not `done`, when it dies inside its first second) admission starts one
-run at a time for 30 s: a wave of kills must not become a wave of starts.
+run at a time for 30 s: a wave of kills must not become a wave of starts. The QUEUE's record is what this keys on: a
+signalled child is recorded with no exit code whichever way it was started (`acquire`, `run`'s child — whose wrapper
+still exits 128 — or a detached `__job`), and a killed run writes no footprint, since its peak is what it held when it
+died, not what it costs.
 Why the limits: on 2026-11-08 nine runners from different sessions ran at once (34 workers, 27 GB of swap); one at a
 time then queued twelve sessions' suites behind a single 3-worker run.
 
