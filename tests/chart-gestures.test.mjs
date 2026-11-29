@@ -238,10 +238,19 @@ test("a line the arrow keys hold stays read when the pointer moves off, and goes
 /** The points of the first pool line the plot draws, as [x, y] in its viewBox. */
 const linePoints = (c) => (c.q(".rc-line")?.getAttribute("points") ?? "").split(" ").filter(Boolean).map((p) => p.split(",").map(Number));
 
+/** The line once it is drawn at the plot's MEASURED width. The chart draws its first frame at `plotPx`'s default (1000
+ *  px: a flat line of 2001 points), measures its box in an effect and draws again; a loaded machine can be read between
+ *  the two. Waits, bounded, for a line no wider than two points a column of 800 px; past the bound the caller's
+ *  assertion fails on what was drawn. */
+async function measuredLine(c) {
+    for (let k = 0; k < 50 && linePoints(c).length > 2 * W + 2; k++) await c.tick(20);
+    return linePoints(c);
+}
+
 test("a history denser than the plot is drawn at most four points a column, and a one-reading spike still reaches its peak", async (t) => {
     const n = 6000, spike = 4321;
     const c = await chart(t, { readings: n, freeGiB: (k) => (k === spike ? 2 : 18) });
-    const pts = linePoints(c);
+    const pts = await measuredLine(c);
     assert.ok(pts.length > 100, `a line is drawn (${pts.length} points)`);
     assert.ok(pts.length <= 4 * W, `thinned to the 800 px plot: ${pts.length} points for ${n} readings`);
     assert.ok(pts.length <= 2 * W + 2, `a flat line keeps two points a column of the MEASURED width: ${pts.length}`);
