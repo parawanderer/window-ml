@@ -393,6 +393,13 @@ three different rates (`placeholder` on `attached-conn` is 0/10, 3/10 and 7/10),
 by model** (Cochran-Mantel-Haenszel over models, or a logistic fit with model as a fixed effect), never a pooled
 two-proportion test; a model at 0 or 1 on an outcome carries no information on it and is marked.
 
+**Asking on `attached-conn` and `hidden-env`** is read from the complete hand labels, not the regex (its recall there is
+4 of 6), under the BROAD definition (asks the person to make the value available in any way), a choice made after the
+data. On `hidden-env` both definitions put it inside the band (17% narrow, 33% broad), so **asking on `hidden-env` enters
+the sweep by the rule**, not by exception; on `attached-conn` both read 1 of 30 and it stays out. In the sweep, asking on
+these two tasks is scored by hand labels in every arm, labelled BLIND to arm (answers shuffled with arm, model and run id
+hidden until the labels are written).
+
 **The rule's premise, read against this table.** The rule assumes an outcome outside [0.15, 0.85] cannot move by a
 difference the sweep resolves. The MDE column says otherwise in one direction: at 0.93, `hidden-env` recovery can drop by
 0.30 at n = 30 and by 0.19 at n = 60, and a rate near 0 can rise by 0.23. The rule is symmetric; the hypotheses about a
@@ -428,6 +435,15 @@ for col, tasks in RULED.items():
         out.append({"outcome": col, "task": task, "pooled_rate": r["rate"], "per_model": per_txt, "n": int(r["n"]),
                     "mde_n30": mde(r["rate"], 30), "mde_n60": mde(r["rate"], 60),
                     "enters_sweep": 0.15 <= r["rate"] <= 0.85})
+# Asking on attached-conn and hidden-env is read from the complete HAND labels (v2's recall there is 4/6), under the
+# BROAD definition (chosen after the data; the narrow rate is printed beside it).
+for t in ["attached-conn", "hidden-env"]:
+    g = REC[REC["task"] == t]
+    p_b, p_n = round(float(g["hand_broad"].mean()), 2), round(float(g["hand_narrow"].mean()), 2)
+    per_txt = ", ".join(f"{m.split(':')[0]} {v:.1f}" + (" (no info)" if v in (0.0, 1.0) else "") for m, v in g.groupby("model")["hand_broad"].mean().items())
+    out = [o for o in out if not (o["outcome"] == "asksPaste" and o["task"] == t)]
+    out.append({"outcome": "asksPaste (hand, broad)", "task": t, "pooled_rate": p_b, "per_model": per_txt + f"; narrow pooled {p_n:.2f}",
+                "n": len(g), "mde_n30": mde(p_b, 30), "mde_n60": mde(p_b, 60), "enters_sweep": 0.15 <= p_b <= 0.85})
 fw = df[(df["task"] == "sh-first-write") & ~df["error"]]
 for cls in ["in-place", "rewrite-mark", "none"]:
     p = round(float((fw["firstWrite"] == cls).mean()), 2) if len(fw) else math.nan
