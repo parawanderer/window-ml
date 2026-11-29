@@ -222,6 +222,23 @@ test("read-only: never a create; with no record no folder, and a gone one is sai
     assert.deepEqual(await f.get("7c41e2aa"), { root: WS, name: "2026-11-20-q3-sales-7c41e2" });
 });
 
+test("EROFS on a read-only remount (a missing attached/ or agent/ it cannot remake): no folder this time, and the record stays", async () => {
+    const host = fakeHost();
+    const { f, notes } = world();
+    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    const remount = host.mount;
+    host.mount = async (a) => { if (a.mode === "ro" && a.uploads) { host.calls.push({ ...a }); throw new HostError("EROFS", "agent/ is missing"); } return remount(a); };
+    host.calls.length = 0;
+    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "ro" });
+    assert.deepEqual(host.calls, [{ session: "7c41e2aa", path: WS, mode: "ro", uploads: "window-ml-files/2026-11-20-q3-sales-7c41e2" }, { session: "7c41e2aa", path: WS, mode: "ro" }]);
+    assert.equal(r.folder, null);
+    assert.deepEqual(await f.get("7c41e2aa"), { root: WS, name: "2026-11-20-q3-sales-7c41e2" });
+    assert.deepEqual(notes, []);
+    // A read-write EROFS is not this case: it passes through.
+    host.mount = async () => { throw new HostError("EROFS", "read-only file system"); };
+    await assert.rejects(f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" }), (e) => e.code === "EROFS");
+});
+
 test("EROFS on a create (the host holds the workspace read-only): no folder, /files stays the browser copy, nothing recorded", async () => {
     const host = fakeHost({ readOnly: true });
     const { f, logs } = world();

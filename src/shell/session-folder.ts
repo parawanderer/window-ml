@@ -108,6 +108,9 @@ export async function mountSessionFolder(host: Pick<HostClient, "mount">, hello:
         try {
             return { mount: await host.mount({ session: a.session, path: a.workspace, mode: a.mode, uploads: uploadsOf(recorded.name) }), folder: recorded };
         } catch (e) {
+            // A read-only remount that would have to remake a missing `attached/` or `agent/` is `EROFS`: no folder
+            // this time, the record stays, and a read-write mount remakes them.
+            if (e instanceof HostError && e.code === "EROFS" && a.mode === "ro") return { mount: await plain(), folder: null, plain: true };
             if (!(e instanceof HostError && e.code === "FolderGone")) throw e;
             // A read-only mount cannot make the new one (`EROFS`): mount with no folder, and the record stays, so a
             // later read-write mount makes it.
