@@ -13,7 +13,10 @@ room for its minimum (2 workers for unit, 1 for e2e) at the run's price, `base +
 sizing); it gets the most workers that room buys, up to its kind's cap. FIFO among the admissible: a job is passed only by one that fits while it does not (a small
 e2e probe past a waiting suite). With nothing running the head always starts, on one worker if that is all there is.
 After a run dies by a signal (no exit code; `lost`, not `done`, when it dies inside its first second) admission starts one
-run at a time for 30 s: a wave of kills must not become a wave of starts.
+run at a time for 30 s: a wave of kills must not become a wave of starts. The QUEUE's record is what this keys on: a
+signalled child is recorded with no exit code whichever way it was started (`acquire`, `run`'s child — whose wrapper
+still exits 128 — or a detached `__job`), and a killed run writes no footprint, since its peak is what it held when it
+died, not what it costs.
 Why the limits: on 2026-11-08 nine runners from different sessions ran at once (34 workers, 27 GB of swap); one at a
 time then queued twelve sessions' suites behind a single 3-worker run.
 
@@ -123,4 +126,8 @@ A DETACHED job runs in its own process, in the ticket's cwd, with a RECORDED sub
 ## The limit
 
 It covers only the runners above, in clones that have pulled it. A direct `node --import tsx --test <file>` does not
-queue, and a runner in an older clone ignores the queue: before either, check `pgrep -f 'node --import tsx --test'` and wait if another run is going.
+queue, and a runner in a clone whose copy predates 2026-11-22 does worse than ignore the queue: it reaps this machine's
+queue under its own locale, reads live jobs as a reused pid and frees their slots (2026-11-29 14:07:28Z: two running
+suites `lost`, three waiting tickets `abandoned`, a run granted while both suites still ran). Before either, check
+`pgrep -f 'node --import tsx --test'` and wait if another run is going. A current copy names such a writer once per
+queue folder, and `grep -c sameStart scripts/test-slot.mjs` is 0 on a clone that must pull.

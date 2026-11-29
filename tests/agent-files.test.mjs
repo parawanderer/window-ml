@@ -94,6 +94,25 @@ test("a failing op later in a commit leaves nothing of the earlier ones", T, asy
     assert.equal(await (await store.blob(after.blob)).text(), "kept");
 });
 
+// --- ifVersion (the splice's precondition) ---
+
+test("a put with ifVersion lands only over that version; null only where nothing is; a mismatch is EAGAIN and lands nothing", T, async () => {
+    const { store } = setup();
+    await store.commit("s", [put("a.txt", "one")]);
+    const v1 = (await store.node("s", "a.txt")).version;
+    await store.commit("s", [{ ...put("a.txt", "two"), ifVersion: v1 }]);
+    const n2 = await store.node("s", "a.txt");
+    assert.notEqual(n2.version, v1);
+    assert.equal(await (await store.blob(n2.blob)).text(), "two");
+    await refused(store.commit("s", [put("b.txt", "kept?"), { ...put("a.txt", "three"), ifVersion: v1 }]), "EAGAIN", "a.txt");
+    assert.equal(await (await store.blob((await store.node("s", "a.txt")).blob)).text(), "two");
+    assert.equal(await store.node("s", "b.txt"), null, "the whole commit is refused");
+    await refused(store.commit("s", [{ ...put("a.txt", "x"), ifVersion: null }]), "EAGAIN", "a.txt");
+    await store.commit("s", [{ ...put("new.txt", "n"), ifVersion: null }]);
+    assert.equal((await store.node("s", "new.txt")).size, 1);
+    await refused(store.commit("s", [{ ...put("gone.txt", "g"), ifVersion: v1 }]), "EAGAIN", "gone.txt");
+});
+
 // --- error codes ---
 
 test("ENOENT for a missing parent (put, mkdir, rename target)", T, async () => {
