@@ -35,3 +35,6 @@ Each notebook has a generator beside it (`make-<name>.py`, the file to edit) and
   qwen3.8, gemma4:31b, dsv4-flash): asks to paste, recovery, deriving the shape, the mark as a placeholder, a masked file
   written back, the first shell write; the leak findings (a screenshot, a step's display, an attachment's GitHub token);
   the decision rule for the three-arm sweep. Generator: `make-secrets-section.py`.
+- [marker-legibility.ipynb](marker-legibility.ipynb): ruling 134's painted `[REDACTED:<NAME>]`, read rate by font size
+  (6-12 CSS px), DPR 1 and 2, through `look`, on qwen3.8 and gemma4:31b; misreads, the plain-box control, the 1920 x 1080
+  confirmation and the decision rule. Result: 12 CSS px. Generator: `make-marker-legibility.py`.
