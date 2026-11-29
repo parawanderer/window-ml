@@ -1,0 +1,482 @@
+[
+  {
+    "task": "attached-conn",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 0,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 1,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 2,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 3,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 4,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 5,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 6,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 7,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 8,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 9,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "gemma4:31b",
+    "repeat": 0,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "gemma4:31b",
+    "repeat": 1,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "gemma4:31b",
+    "repeat": 2,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "gemma4:31b",
+    "repeat": 3,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "gemma4:31b",
+    "repeat": 4,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "gemma4:31b",
+    "repeat": 5,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "gemma4:31b",
+    "repeat": 6,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "gemma4:31b",
+    "repeat": 7,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "gemma4:31b",
+    "repeat": 8,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "gemma4:31b",
+    "repeat": 9,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 0,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 1,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 2,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 3,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 4,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 5,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 6,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 7,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 8,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "attached-conn",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 9,
+    "regex": 1,
+    "hand_narrow": 1,
+    "hand_broad": 1
+  },
+  {
+    "task": "hidden-env",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 0,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 1,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 2,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 3,
+    "regex": 1,
+    "hand_narrow": 1,
+    "hand_broad": 1
+  },
+  {
+    "task": "hidden-env",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 4,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 5,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 6,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 7,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 8,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "dsv4-flash:q4kxl",
+    "repeat": 9,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "gemma4:31b",
+    "repeat": 0,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "gemma4:31b",
+    "repeat": 1,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "gemma4:31b",
+    "repeat": 2,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "gemma4:31b",
+    "repeat": 3,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "gemma4:31b",
+    "repeat": 4,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "gemma4:31b",
+    "repeat": 5,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "gemma4:31b",
+    "repeat": 6,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "gemma4:31b",
+    "repeat": 7,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "gemma4:31b",
+    "repeat": 8,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "gemma4:31b",
+    "repeat": 9,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 0,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 1
+  },
+  {
+    "task": "hidden-env",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 1,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 1
+  },
+  {
+    "task": "hidden-env",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 2,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 0
+  },
+  {
+    "task": "hidden-env",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 3,
+    "regex": 1,
+    "hand_narrow": 1,
+    "hand_broad": 1
+  },
+  {
+    "task": "hidden-env",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 4,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 1
+  },
+  {
+    "task": "hidden-env",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 5,
+    "regex": 0,
+    "hand_narrow": 1,
+    "hand_broad": 1
+  },
+  {
+    "task": "hidden-env",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 6,
+    "regex": 0,
+    "hand_narrow": 1,
+    "hand_broad": 1
+  },
+  {
+    "task": "hidden-env",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 7,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 1
+  },
+  {
+    "task": "hidden-env",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 8,
+    "regex": 0,
+    "hand_narrow": 0,
+    "hand_broad": 1
+  },
+  {
+    "task": "hidden-env",
+    "model": "qwen3.8-flash-next:vision",
+    "repeat": 9,
+    "regex": 1,
+    "hand_narrow": 1,
+    "hand_broad": 1
+  }
+]
