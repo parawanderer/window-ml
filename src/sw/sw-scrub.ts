@@ -1,7 +1,7 @@
 // sw-scrub.ts — the worker's crossings for text that leaves it: a page's answer (its error strings: the config's secrets, and each registered value as a bare `[REDACTED]`), a page-started model request (every message, bare `[REDACTED]`), a run's model input, a script's input, the run's stored renders and pointers (the config's secrets and each registered value as `[REDACTED:<NAME>]`), the live output and the run log's key (registered values only), and what a person or a page sends where it becomes a turn (`forTurn`: registered values and the extension's own key). `GET_CONFIG`'s data is not among them (SECRET_HANDLES.md, Known limits).
 
 import { getConfig } from "./sw-llm";
-import { mapErrorStrings, mergeSecrets, scrubSecrets, secretsOf, type SecretSub } from "../secret-scrub";
+import { mapErrorStrings, mergeSecrets, scrubSecrets, secretFieldsOf, secretsOf, type SecretField, type SecretSub } from "../secret-scrub";
 import type { MlConfig } from "../contract/contract-config";
 import type { NeutralMessage, ToolCall } from "../contract/contract-chat";
 import { findSpans, heldTail, redactedLine, scrubRegistry, TurnUnreadable, type RegistrySub } from "../secret-registry";
@@ -34,6 +34,16 @@ if (typeof chrome !== "undefined") chrome.storage?.onChanged?.addListener((chang
  *  those of the settings it replaced. */
 async function configSecrets(): Promise<SecretSub[]> {
     return mergeSecrets([secretsOf(await getConfig()), ...retired.map(secretsOf)]);
+}
+
+/**
+ * The config's secrets by field, the stored config's first and then each replaced one's, newest first: the order the
+ * per-session fakes are derived in (secret-fake.ts `namedForms`).
+ * @returns `secretFieldsOf` of each config
+ * @throws when the config cannot be read
+ */
+export async function secretFieldsNow(): Promise<SecretField[][]> {
+    return [secretFieldsOf(await getConfig()), ...retired.map(secretFieldsOf)];
 }
 
 /**
