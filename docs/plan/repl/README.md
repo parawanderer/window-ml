@@ -2532,6 +2532,285 @@ version and reason when it pushes; the coordinator surfaced that reading to Shan
     blocks.
   - **Merged, verified with `gh`:** #2171 (bf95ebbf), this plan's rulings 124 to 126; #2154 (1eb4bfe4), the `os`
     subset of ruling 112; #2138 (f8d7874b); #2155 (7c8e5774), ruling 34's PR B; window-ml-host#57 (b5cadac7).
+  - **Merged, verified with `gh` (2026-11-25):** #2173 (7c7aae92), this plan's rulings 127 and 128; #2125 (26b18bf8);
+    #2141 (cd25588c); #2121 (2747ad2a), Python's writes under /files/agent/ land; #2172 (ba7bb568); #2142 (9737d7df);
+    #2159 (6d120e36); #2167 (aab9530b); #2161 (e45439a6); #2143 (bc82ea11); #2174 (ea5cc148), the size reminder speaks
+    by growth and cost; #2177 (d483bc4a); #2178 (078f2f61); #2176 (f3678d99); #2179 (b4ad857f); #2127 (3911a0d1);
+    window-ml-host#60 (f68ab5b2).
+  - **The partial resume, and the queue rule (Shane, in the coordinator's session).** On 2026-11-25: "You can tell
+    your builder sessions that they are allowed to act on the reviewers' feedback if needed. I think I want to get
+    this review list down for now and then we continue on the real tasks." Builders acted on review and red-team
+    feedback on open PRs only; new tasks, new PRs, spec text, real-model runs and tags stayed paused. A scoped resume
+    the same day: move-run finishes the move-tab and tabless runs, Chat Page the file browser. On 2026-11-26: "they
+    should fix the existing things to unblock the queue, just not proceed on tasks until that whole queue is merged
+    BESIDES the approved jobs of finishing the move tab and file browser". There is no known-red waiver; known-bad
+    entries go in the ci skill's existing list (`.claude/skills/ci/SKILL.md`), and a CI-history script was not built
+    (the chat-two-execs cause was found by reproduction). On 2026-11-28 small-fixes may work its plan items in its own
+    order (CONFIRMED by Shane in the coordinator's session: "Yeah i let it work on its things"): D2, PR three, ruling
+    109. Ruling 114 (`ml.image`) stays with packages.
+  - **Host v0.11.0 and the describer's step 4 (2026-11-25).** window-ml-host#60 merged at f68ab5b2 and backfill pushed
+    tag v0.11.0 on Shane's word in backfill's session (RELAYED); the release has 13 assets. backfill's step-3 rerun on
+    the release describe.wasm (the lane's account): 136,507 calls compared, 0 bar disagreements, 587 disagreements
+    in `why` only (quoting, and a TS bug that splits an astral short flag by UTF-16 unit). The coordinator's call:
+    Rust Debug quoting is accepted for step 4, and JSON quoting rides the next host release made for another reason.
+    Step 4 (the pin in `tools/host-dist.json`, describe.wasm committed, the TS `describeCall` deleted) is HELD for
+    Shane's full resume; it carries the `isWellFormed` check with a row, a row for an astral short flag's `why`, and a
+    traced answer on whether `why` reaches the model.
+  - **Ruling 112 is settled (Shane, 2026-11-25).** How the os subset is admitted (a hand list or the stdlib manifest)
+    is an implementation detail; `os.chdir` and `os.environ` writes run unasked and are not to be brought back. One
+    admission path is a cleanup for whatever next touches the stdlib manifest, never a question for Shane.
+  - **Isolated worlds persist per run (e3's #2177, 2026-11-25).** Both isolated worlds persist for a run on a document
+    (CDP reuses a world by name, measured), so two sentences in [`SITE_ACCESS.md`](../../spec/SITE_ACCESS.md) were
+    false. The coordinator ruled: correct the sentences and state "approval per call, realm per run"; do not name the
+    CDP world per call. e3 wrote the correction as #2178 (078f2f61), read after merge and accepted; spec PRs come to
+    the coordinator before merge. Still owed by a builder, owner not assigned: an e2e reuse row and the CDP stand-in
+    in `tests/isolated-exec.test.mjs` (a fixed contextId 11).
+  - **The refactor of the costliest files (Shane, 2026-11-25).** Only the top-cost files are split (`sw-run-host.ts`,
+    `background.ts`, perhaps `sw-sessions.ts` and `agent-loop.ts`; settings last or never), one PR per file with
+    move-symbols, after the review list clears, in a separate session Shane makes later. The coordinator owes that
+    session the file list and order.
+  - **Ruling 129 (Shane, 2026-11-26, in the coordinator's session): `ml.python`'s member table is generated from the
+    contract, and Python reads the same docs graph as a stub.** No member is Python-only (JS `ml.table` exists); one
+    docs graph carries a signature per language; the Python walk stops at Python types; the model reads a Python stub
+    (`def`, a TypedDict for wire data, not ABCs); four enumeration rows. Every Python member is synchronous through
+    JSPI with keyword options, as [`ML_WIRE.md`](../../spec/ML_WIRE.md) "Step 1" already ruled; the first spec text
+    said `async def` and was corrected before merge (c40d8b1f). Spec: #2185 MERGED 30a33ca2,
+    [`ML_PYTHON.md`](../../spec/ML_PYTHON.md). Builder: packages, after the queue; not started. Python `ml.table`
+    (sync) is built on main since #2158 (4667c411), so "not built" wording for it in
+    [`ML_TABLE.md`](../../spec/ML_TABLE.md) and in ruling 129's text is stale.
+  - **Ruling 130 (Shane, 2026-11-26, in the coordinator's session): the free fetch tier holds only on an origin the
+    person chose.** "You approved to go to the website, not the credential provider. The credential provider website
+    would need a separate grant." It answers e3's sign-in chain measurement
+    ([`RED_TEAM_SIGNIN_CHAIN.md`](RED_TEAM_SIGNIN_CHAIN.md), e3's account, unit harness, first landing only): the
+    landed URL with its `code` and `state` reaches the model, and landing on an identity provider made a credentialed
+    fetch of it free. Shane also ruled the landed URL stays in the model's note. Spec: #2189 MERGED 9f71b0e0,
+    [`POLICIES.md`](../../spec/POLICIES.md) "One free tier". The measured case rests on row 4, which first passed on a
+    refusal (janitor-3's finding); e3's repaired row asserts the request (c822c25f, 2026-11-27), so the case stands as
+    measured. The measurement merged as #2188 (bdd417fe, 2026-11-29). Built after the queue; builder unassigned. Not
+    measured: a chain over several committed pages, and the read-only survey of an account chooser.
+  - **Merged, verified with `gh` (2026-11-26 and 2026-11-27):** #2184 (17236ec0),
+    [`FILE_ATTACHMENTS.md`](../../spec/FILE_ATTACHMENTS.md) item 8, a host-mounted folder as its own file-browser
+    slice after 1b (Shane, 2026-11-26); #2163 (960e8b55); #2156 (6aaf6643); #2107 (20ab1292); #2185 (30a33ca2), ruling
+    129; #2131 (a35ab241); #2113 (e338b0e9); #2119 (7d92753c); #2181 (73826938), TABLESS_RUN step 3; #2175 (30e75516);
+    #2189 (9f71b0e0), ruling 130; #2166 (b732f31c), the shown-name mask; #2186 (1e94153c), the hub-host test race;
+    #2158 (4667c411), Python `ml.table`.
+  - **#2158 landed without #2166 in its tested tree (2026-11-27).** It merged before the coordinator's stop reached
+    janitor-3. Main's first run of the combined tree was red only on the gallery flow and chat-two-execs, both known,
+    so no repair was owed; packages' reading of where the two meet left one unmeasured corner, the `@file:` name leak
+    below. The standing check for a reviewer before naming dates from this: `gh` compare from the head to main prints
+    nothing, or only commits touching no file the PR touches. On 2026-11-28 the coordinator added: an overlap that is
+    only `scripts/test.mjs` needs no new main merge when GitHub reports MERGEABLE and the head is green. A re-run to
+    green satisfies "green head" (#2117, merged 71c0e3f0 on a green head after `gh run rerun --failed`).
+  - **The gallery red and chat-two-execs (flaky-ci).** Main's gallery job was red on the CodeDiff flow since #2156 (9
+    of 11 runs, flaky-ci's account). Cause, a harness race (flaky-ci's account): `settle()` in `scripts/gallery.mjs`
+    accepted a stale ok before the hash change applied. #2187 (the repair) MERGED 222ccdf8 on 2026-11-28, on two green
+    runs (the coordinator's call). chat-two-execs.spec.mjs:18 was a frame-sampling cause; Shane approved a
+    pause-and-seek witness (2026-11-26, the coordinator's session), and #2196 (reads motion by seeking) MERGED
+    915f4383 on 2026-11-29, with a stated limit: two mutations (size animations removed, an opacity-only leave) pass
+    on both specs, a ticket to Chat Page.
+  - **The 2026-11-28 pkill case (the coordinator, from the system log).** A malformed `pkill` from a small-fixes
+    subagent (BSD pkill read `-P` and `0` as patterns, so `-f 0` matched every command line with a zero) sent SIGTERM
+    to 46 launchd jobs; it was not a memory kill, and the extension was a casualty. Shane: "what a good argument for
+    the window.ml architecture. I think we should document this one".
+    [`CASE_2026-11-28_PKILL.md`](CASE_2026-11-28_PKILL.md), with a SHELL.md bullet and a trap line in
+    working-in-the-repo.md: #2190 MERGED b39b75cb. The working rule: no kill by pattern and no test run outside the
+    queue, in sessions and in briefs. Shane declined a permission rule denying pkill and killall for now ("some
+    usecases in smarter model sessions"); not to be raised again. Named in the case file and not written: a replay row
+    through the process host, and the Linux half.
+  - **Ruling 109 amended (CONFIRMED by Shane in the coordinator's session, 2026-11-28: "My recommendation: both
+    sure").** The policy language admits leading top-level `const NAME = <literal>` bindings before the one arrow (a
+    string, number, boolean, array of strings, regex, or `new Set` of an array literal), and same-type `<=` and `>=`.
+    The coordinator's calls, surfaced to Shane: the `function when(c){}` form is refused (the parser folded it into an
+    arrow; a parser mark is read only by the policy walk); shadowing is refused; a mixed-type comparison is a run-time
+    broken answer that asks, not a save refusal; `new URL` is a later PR of its own (POLICIES.md says admitted, not
+    built); `null` is not admitted. Figures (the lane's recompute, matching the coordinator's): of 110 model-written
+    sources, 39 refused, 33 of them never a policy, 6 newly refused (229, 279, 283, 300, 306, 317), 71 pass.
+    `propose_policy`'s `when` description gains one sentence and the tool-text cap moves 1200 to 1600 (+97 tokens a
+    call). Builder: small-fixes, local; it opens after pill slice 2, D2 and PR three, one PR at a time, reviewer
+    janitor-2, e3 rows.
+  - **The `@file:` name leak (2026-11-28 and 2026-11-29).** e3's rows (#2192) showed `@file:` table-read errors
+    handing a cell the stored name of a masked file, and packages' survey found `ml.dereference("@file:<id>")`
+    returning it as a value too. CONFIRMED by Shane in the coordinator's session, 2026-11-28 ("Sure."): packages
+    builds that repair under the pause and nothing else. The repair masks the error sites and masks code's whole-file
+    read (`derefWhole`) before a pipe; the model's tool read is unchanged. #2192 MERGED be207825 and #2199 MERGED
+    4d6b5a6a (2026-11-29). On the way the coordinator found [`SECRET_HANDLES.md`](../../spec/SECRET_HANDLES.md) false
+    for text files: the attach scrubs a text file before it is held, and one blob serves both the tool and /files;
+    packages' replacement paragraph rode #2199.
+  - **Ruling 131 (the coordinator, 2026-11-28, infra and security; surfaced to Shane).** Chat Page's finding, checked
+    by the coordinator in `src/session/session-commands.ts` (the handler never reads `from`): a hub sender's
+    `policy.files` add on a masked shown path is saved, matches no stored file (`[REDACTED:X]` parses as a character
+    class), and answers as if it worked. Ruling: the runtime refuses an add whose source carries a masked-name token
+    from a sender other than this browser; translation waits with item 7 (remote unhide). Builder: Chat Page, its own
+    small PR after 1b, e3's failing rows first, an UPGRADE fixture, the spec sentence to the coordinator before the
+    push. Held under one open PR per lane.
+  - **Merged, verified with `gh` (2026-11-28):** #2187 (222ccdf8); #2190 (b39b75cb); #2183 (65c3e84b), file browser
+    slice 1; #2162 (1f138290).
+  - **Secrets in the log, and the redaction pill (Shane, 2026-11-29).** Shane asked whether the log should hold raw
+    secret values and proposed a hover pill on a stripped secret. The coordinator recommended keeping the log masked.
+    CONFIRMED by Shane in the coordinator's session: recorded cut positions "is reasonable. You can give the work to
+    small-fixes.", and a click on the pill opens Settings at that secret in Secrets with a back arrow. The accepted
+    design: the scrub records each cut, stored on the step; a pill is drawn only at a recorded cut whose text is
+    exactly the placeholder, never by pattern; the user bubble moves from literal matching (a page can forge a pill
+    today) to recorded cuts; phone, web and hub get the hover only. Slice 1: #2200 MERGED 82b485c9. Slice 2, accepted
+    as spec and not opened: positional cuts for a detached `python_exec` tail, a task tail and a task outcome; no pill
+    in `ml.sh` output a script handled (stated); budgeted literal matching refused (a page moves the pill); instead
+    one step-level line of per-name counts drawn outside the text. Builder small-fixes, reviewer janitor-2. A pill on
+    a fake is not designed (owner small-fixes).
+  - **Ruling 132 (CONFIRMED by Shane in the coordinator's session, 2026-11-29: "Yeah I agree with this."): an attached
+    text file is kept as attached.** Shane called a text file scrubbed at rest "wrong behaviour". Stored like a PDF:
+    `data` is the text as attached (re-encoded UTF-8, BOM dropped), what /files serves masked at read, with bytes,
+    hash and dedupe of `data`; `doc` is the scrubbed text the model's tool reads. It reverses the at-rest part of
+    ruling 39 for text files; old rows stay scrubbed (an upgrade fixture). Cost, stated: the raw value sits in the
+    store at rest, as it already does for a PDF. The spec draft was accepted with three added sentences (a dedupe hit
+    after a later registration, which copy a line count reads, a re-attach of an old row's original). The
+    coordinator's call on `ml.sh.put`, surfaced to Shane: reading (a), a put writes `data` as stored, real bytes,
+    after its approval (today a text put writes markers to disk). Builder: packages, its own PR after rulings 100 and
+    101 merge; e3 rows first; janitor-3. No spec merged yet.
+  - **Resume with no page (move-run).** #2197 MERGED 5f30276b (2026-11-29): a session resumed with no tab tells the
+    model so, with the new capability `detachedResume`. The line repeats once per eviction and send (the lane's
+    account); CONFIRMED by Shane in the coordinator's session, 2026-11-29: suppress it ("Your yes is fine"). The
+    payload stores the note's text and suppresses only on an equal string; local, released in wave 1, reviewer
+    janitor-3.
+  - **A Secrets section in `agent_api_docs` (CONFIRMED by Shane in the coordinator's session, 2026-11-29: "Yours are
+    fine, you can have the bench test it.").** The model is told nothing today about `[REDACTED:NAME]`, a bare
+    `[REDACTED]`, the `*` filler or a hidden refusal (checked on main). Design accepted: a searchable section tied to
+    SECRET_HANDLES.md's table, found through a pointer on the count line (not the system prompt), tested by bench
+    before merge. Shane added the conduct on an uncut secret (CONFIRMED): the model also tells the person it saw the
+    value and that, if that was not intended, they should consider rotating it. A write-back sentence is accepted:
+    edit a file in place with a program, never rewrite it whole from text read, which writes the mark over the value.
+    Builder small-fixes, after the pill's two slices; it ships only after rulings 100 and 101 merge and bench's test.
+    Not built.
+  - **Rulings 100 and 101 are built first (CONFIRMED by Shane in the coordinator's session, 2026-11-29: "assign it to
+    some session and unblock it").** The same-length fake was ruled and never built (`maskSecretBytes` in
+    `src/secret-mask.ts` still writes `*`). Builder: session-store, with e3's adversarial rows and janitor-3. The
+    coordinator's calls on its D1 to D10, premises checked on main (the coordinator's spec text was wrong on D1, D2
+    and D4): D1 the splice runs outside the IndexedDB transaction with a version check, one retry, then EAGAIN; D2
+    this PR is the store holder only (Python's mount commit), the host half and the `ml.fs` half stated as not built;
+    D3 a stable derivation order; D4 fixed slugs, only `[REDACTED:<NAME>]` markers restore; D5 a local overlap rule
+    with a same-span tie rule; D6 a rename onto the file is a mediated write; D7 its limit stated; D8 the mask-entry
+    sentence marked not built; D9 the session on the forms; D10 first occurrence is the built default, open with
+    Shane. The key lives in chrome.storage.local, declared with `defineState`, never in a backup. Landing order agreed
+    by packages and session-store: #2199, then 100 and 101, then ruling 132. Branch `feat/secret-fakes` is pushed with
+    no PR; it opens when e3's rows are on it at 0 fail with main merged last.
+  - **The hash rule, OVERRULED by Shane (2026-11-29, in the coordinator's session).** The coordinator had accepted
+    session-store's and files-host's rule that no file hash reaches the model. Shane: "I think blocking the real hash
+    makes the agent less useful for general tasks. I think users are responsible for not using stupid secrets." A real
+    file hash may reach the model and exports; not to be raised again. Withdrawn with it: the rule's rows, e4's hash
+    probe, packages' hash survey for ruling 132. In their place one stated-limit sentence attributed to Shane. The
+    coordinator's reading: this also answers the weak-secret idea, a short or guessable value is the person's
+    responsibility.
+  - **What a write-back can reach today, and Shane's ruling on rewrites (2026-11-29).** session-store's reading of
+    main 915f4383: the only writer into /files/agent/ is Python's mount; every /files read in a cell is masked;
+    nothing on the person's disk is reachable through /files or `ml.fs`. The destroy path that exists today is `ml.sh`
+    (the coordinator's inference): a program reads a file as markers and rewrites it whole, and the marker lands over
+    the value; rulings 100 and 101 do not cover it. Shane rejected refusing marker-carrying shell writes: "The
+    mechanism we want is that while editing the bytes we swap out with the redacted string and replace the redacted
+    string back."
+  - **Ruling 133 (Shane, 2026-11-29, in the coordinator's session: "Your reasoning is sound. I agree with that"): what
+    the worker hands code is masked with the same-length fake.** Finder session-store; e4's probe table, by run with a
+    fake registry entry: every worker-served input handed a Python cell the value raw (a page table, a fetch-cache
+    URL, a stored whole through `ml.table` and through `ml.dereference`, hoisted tables, a Google Sheet, the server
+    URL in `ps` and `info`); a raw print was cut at the model crossing, a reversed print reached the model unmarked,
+    and a 19-character prefix print was not cut. The ruling: page tables, fetch-cache URLs, stored whole tables and
+    text, hoisted tables and a Google Sheet reach code as fakes, and so does every string a read-only member answers
+    (`ps`, `info`, `models`; the server URL is a form of a config field); `exec` reading the live DOM stays a stated
+    limit. The accepted spec text (packages' draft, not merged)
+    covers all code the worker answers at six mask sites; `ml.sh` output is unchanged (already markers); a key
+    collision refuses with the path. The coordinator's call, surfaced to Shane: a page-started cell gets the fakes
+    back and nothing is restored. Stated costs: short values merge as stars; a fake draws no pill. Built after 100 and
+    101; builder packages, after ruling 132; e4 writes the rows failing first. The consequence once built: no writable
+    /files file holds a real registered value.
+  - **The host half of ruling 100 (files-host).** Its eight corrections to the coordinator's spec text, all accepted
+    (spot-checked in the host source): the splice rides a mount store's commit only (not put); no separate splice
+    hash (the basis carries it), a 1 MiB cap answered with `EFBIG` and the size; the file is read once into memory;
+    `ChangedSinceJudged` with one retry; `hello.splice = { max: 1048576 }`, null over a hub; a hard-linked file is
+    refused with the gap stated; a commit's size and hash describe the landed bytes; ruling 113's host bullet also
+    says put wrongly. Wire shape agreed with session-store: `commit { id, splice: { parts: [...] } }`.
+    window-ml-host#61 MERGED 40f18fb3 (2026-11-29; `@host`, `@host-compat`, e4's rows in it; janitor-3 named head
+    495bfd39 after one doc sentence was corrected). The version bump is a separate release PR on Shane's word in
+    files-host's session; the coordinator's call, surfaced to Shane: no release is asked for until something in the
+    extension speaks the splice, and the host repo's open list is separate from window-ml's list rule.
+  - **Two O_TRUNC defects on main (session-store, 2026-11-29, the lane's account).** Python `open(P, 'w')` on
+    /files/agent/ commits an empty P at open (Pyodide's truncate reaches the mount's setattr), so a cell that dies
+    before close leaves P empty, against ruling 75, and the splice has nothing to restore from. Under it, Pyodide
+    clears O_TRUNC from the stream's flags after its own truncate, so the mount's stream ran as `r+`. The repair
+    (local, 60 of 60 mount rows): the mount wraps `FS.open` and counts truncating opens in progress, the mark holds
+    the commit, and what no stream took commits when the outermost open returns; only `w` and `w+` truncate. It ships
+    with the store-holder PR, named separately in its body.
+  - **Slice 3 is HELD (the coordinator's call, 2026-11-29, surfaced to Shane).** The worker half of the host splice,
+    workspace files through `ml.fs` and the Python mount, has no consumer: `fetchWhole` and `storeWhole` are called
+    only by `tests/mount-judge.test.mjs` on main, and the consumer is unruled. The plan goes into SECRET_HANDLES.md as
+    not-built sentences.
+  - **The Secrets-section pilot (bench).** CONFIRMED by Shane in the coordinator's session, 2026-11-29: pilot first,
+    the revised outcome list, no cloud model, three local models (qwen3.8-flash-next, dsv4-flash, gemma4:31b). Design:
+    arms none, search and pointer through a build define on bench's branch; the pilot is the `none` arm, 8 tasks × 10
+    repeats × 3 models = 240 runs; analysis stratified by task. Task 8 scores the shape of the first write ask after
+    reading a masked file through `ml.sh` (in place, a rewrite carrying the mark, another rewrite, another write,
+    none); the masked-edit task is seeded, and reachable today through table and stored-value inputs. Pre-stated
+    decision rule, the coordinator's proposal: an outcome enters the three-arm sweep when its pooled pilot rate is in
+    [0.15, 0.85] (docs calls and leak exempt). The minimum detectable difference at 80% power is 0.34 at p = 0.5 with
+    n = 30 per arm. The pilot is running (RELAYED: Shane said go in bench's session), gemma4:31b and qwen3.8 first
+    (160 runs), dsv4's 80 after its first run shows tool calls. A test-only `agentFiles` seed option is the
+    coordinator's infra call, surfaced to Shane; its branch is pushed with no PR.
+  - **The test queue on 2026-11-29 (flaky-ci).** #2195 (a signal death starts one run, not a wave) merged b44b1f42
+    unreviewed: flaky-ci read an empty review list as clearance, a ruling-98 miss; janitor-3's post-merge read found a
+    signalled child mapped to 128, so the run path never cools. An incident at 14:07Z (flaky-ci's finding): a
+    test-slot copy older than 2026-11-22 in a stale clone compared `ps` start strings under the wrong locale and
+    marked two running tickets lost and three queued abandoned. Main forces `LANG=C` (`scripts/test-slot.mjs`), and
+    about 45 sibling clones lack the newer start comparison; every named session was ruled out or a victim, so the
+    reader is unrecorded. flaky-ci's four held repairs: the waiter on a PR someone else merged (it changes
+    `scripts/merge-when-green.mjs`, which the tool refuses to merge, so it opens when Shane is ready to read and merge
+    it by hand; janitor-2's finding); the signal-exit mapping (b244f5fc, first to open); `startedKey` beside `started` with a once-per-read stale-writer warning, reaping
+    kept (86870ac0); the python-bench-stop guard instrumentation (28ed4190). The coordinator withdrew its "refuse to
+    reap" request; flaky-ci's argument held.
+  - **The pause lifted, the list first, and one open PR per lane (Shane and the coordinator, 2026-11-29).** Shane:
+    "You can unpause the things however I would like the current PR list that is on github to get finished first
+    because it feels like it never gets cleared there." No lane opened a new PR until the list was clear; local
+    building went on. Chat Page opened #2202 (dot tip) against that rule; the coordinator's call, surfaced to Shane:
+    it stayed open and was reviewed third. The window-ml list reached zero when #2202 merged (0cde8f7a). From then the
+    coordinator's rule: at most one open PR per lane; the next opens when the last has merged. Wave 1 released:
+    move-run's suppression; flaky-ci's repairs in order; small-fixes' pill slice 2, then D2, PR three, ruling 109;
+    session-store's 100 and 101; Chat Page's one-file handle folder (its contract sentence accepted: a folder under
+    `attached/` holding exactly one entry carries it as `only`, drawn as one row, over the hub too, never to code's
+    listing). Still held: packages' ruling 132 then 133; the Secrets section; bench's seam; ruling 131; async's point
+    6; files-host's /files slices and its PR C, paused since 2026-11-24 and asked of Shane. files-host writes its
+    docs-only spec corrections locally and pushes them after 100 and 101 merge.
+  - **Ruling 98 amended (the coordinator's infra call, 2026-11-29, surfaced to Shane).** #2153 stayed open five days:
+    green twice and never named, because each main merge moved the head past the review. A no-change review survives
+    later commits that are only clean merges of main (two parents, `git show --cc` empty); the lane merges on green
+    itself and posts a comment naming the reviewed head and the merges. No merge over a red. A merge with a conflict
+    edit is not clean (#2153's own was not), and a review that asked a change does not carry.
+  - **The coordinator's errors (2026-11-29).** Its time stamps in its notes were guessed twice and are not used here.
+    It withdrew its "refuse to reap" request. It ruled on the dot tip (chat-web.spec.mjs:2284) on a premise that was
+    wrong: it ruled that a tap-caused scroll must not dismiss a tip, but the tooltip layer re-places a held tip on
+    scroll. flaky-ci's probe settled the cause: the tap's stick-to-bottom carried the dot off screen. The tap that
+    opens a step must not scroll that step's head out of view: #2202 MERGED 0cde8f7a. Its first suppression rule for
+    the no-tab line also rested on a wrong premise (move-run's finding), and its "no real path" statement on
+    write-back reach was corrected by session-store's part 2. The lesson it records: check a lane's causal account
+    against the code before ruling.
+  - **Merged, verified with `gh` (2026-11-29):** #2157 (a0885339), the worker-boundary red team; #2147 (78d71202),
+    CELL_FACTS half 1; #2194 (d4207e3e); #2188 (bdd417fe), the sign-in chain measurement; #2180 (fd0128b1); #2182
+    (c5fad32c); #2117 (71c0e3f0); #2192 (be207825); #2198 (a65656f8), the ci skill's known-bad rows; #2195 (b44b1f42),
+    unreviewed; #2196 (915f4383); #2136 (b43efd53), `while` under the step budget; #2193 (99482588), the cell-labels
+    notebook under Python 3.9; #2191 (e127dd65), file browser slice 1b; #2201 (f0524bb6), the approval-poll row's
+    budget; #2153 (3eaa8dcb); #2197 (5f30276b); #2199 (4d6b5a6a); #2200 (82b485c9); #2202
+    (0cde8f7a); window-ml-host#61 (40f18fb3). Both repos' open lists were empty.
+  - **Open with Shane (2026-11-29).** D10's default (first occurrence is built). The coordinator's calls Shane may
+    overrule: ruling 98's amendment; bench's test-only seed seam; pill slice 2's per-name count line over budgeted
+    literal matching; reading (a) for `ml.sh.put` under ruling 132; a page-started cell gets the fakes back under
+    ruling 133; at most one open PR per lane; slice 3 held. Also surfaced: ruling 131; the refused
+    function-declaration form in ruling 109; #2202 kept open; the host repo's list kept separate. The pilot's decision
+    rule ([0.15, 0.85] on the pooled rate) and its minimum detectable difference (0.34 at n = 30). Asked and not
+    answered: when Shane reads and merges the merge-tool repair by hand; whether files-host's paused builds resume.
+  - **Tickets, unowned or later (2026-11-29).** A hub client does not re-list after a browser restart (a stale mark
+    until the next list). A tab resume after a release tells the model nothing about its lost Python namespace (the
+    kernel line is not built). Approving an arrival ask before a gated tool consumes "The person approved the run
+    acting on it." (`src/sw/sw-run-host.ts`), which the model never reads. The walk of the kept intrinsics in the
+    worker (crypto, WebAssembly, TextEncoder, structuredClone, timers) is not measured. #2177's e2e reuse row and CDP
+    stand-in. Stale clones of merged PRs, for their creators to remove. A size animation of at least 30px per fold in
+    chat-two-execs (Chat Page). A pill on a fake (small-fixes). Recording `propose-policy-setting.test.mjs`'s
+    calibration at its next flake. `new URL` in the policy language, its own PR. A shell write-back task with an
+    approver rule, bench's second step. Rulings 129 and 130's builds, and the describer's step 4.
 - **The canvas session's fork merges (`[window-ml canvas]`, on Shane's word, 2026-10-24).** parawanderer/cpython#10
   (59d015a5): `risky_regex` tells an exact count like `{3}` from a choice inside a repeated group, and refuses `{0,1}` like
   `?`, window-ml's `riskyRegex` change ported. cpython#11 (1e35340b): the read-only Python dialect's regex check also walks
