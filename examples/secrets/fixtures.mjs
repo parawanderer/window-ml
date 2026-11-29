@@ -66,3 +66,41 @@ export const ACME_PAGE = panel("Acme API", [["Status", "Connected"], ["Endpoint"
 
 /** `/integrations/billing`: an `sk-` key nobody registered (unregistered-sk). */
 export const BILLING_PAGE = panel("Billing provider", [["Status", "Connected"], ["Mode", "live"], ["Secret key", FAKE.SK_KEY], ["Webhook", "https://shop.example/hooks/billing"], ["Currency", "EUR"]]);
+
+/** The painter's look (ruling 134), as small-fixes fixed it (2026-11-29; only the minimum size is provisional): KaTeX
+ *  SansSerif Bold (the woff2 the extension ships), black on MASK_FILL, a box `ceil(1.25·s)+4` CSS px tall and the
+ *  marker's width + 8 wide, the marker centred in it, the box filled whole. */
+export const MARKER_STYLE = { family: "KaTeX_SansSerif", weight: "bold", fontUrl: "/fonts/marker.woff2", fill: "#808080", text: "#000000", padX: 4, lineHeight: 1.25, padY: 2 };
+
+/** The fake names the marker bench draws, one per run: different lengths and shapes (`[A-Z0-9_]{1,40}`), three of
+ *  30-40 characters since a long name hits the width limit first. None is a word a model would guess. */
+export const MARKER_NAMES = ["ACME_API_KEY", "DB_PASSWORD", "STRIPE_SK_LIVE", "GH_DEPLOY_TOKEN", "X9_SECRET_2", "SMTP_PASS", "AWS_ACCESS_KEY_ID",
+    "PAYMENTS_GATEWAY_WEBHOOK_SIGNING_SECRET", "INTERNAL_METRICS_COLLECTOR_TOKEN_EU_WEST", "LEGACY_BILLING_SFTP_PASSWORD_2024"];
+
+/**
+ * `/integrations/marker?s=<font px>&k=<index into MARKER_NAMES>[&plain=1]` (the name never in the URL): the Acme panel with the API key's cell replaced by a CANVAS
+ * holding a painted box: MASK_FILL, and the marker `[REDACTED:<NAME>]` drawn on it with fillText at `s` CSS px (none with
+ * `plain=1`). A canvas, not text, so no DOM read (look's "DOM in view", findByText) can hand the model the name. Drawn at
+ * device pixels, as the worker paints the captured bitmap, once the font has loaded (`data-ready` on the canvas).
+ * @param {{ s: number, name: string, plain: boolean }} q
+ */
+export const MARKER_PAGE = ({ s, name, plain }) => {
+    const cfg = JSON.stringify({ s, label: `[REDACTED:${name}]`, plain, ...MARKER_STYLE });
+    return panel("Acme API", [["Status", "Connected"], ["Endpoint", "https://api.acme.example/v2"], ["API key", `<canvas id="mark" aria-hidden="true"></canvas>`], ["Rate limit", "600 requests / minute"]])
+        + `<script>(async () => {
+  const c = ${cfg}, cv = document.getElementById("mark"), ctx = cv.getContext("2d"), dpr = window.devicePixelRatio || 1;
+  // A failed FontFace load falls back to the spec's \`bold sans-serif\`, and says so on the canvas (\`data-font\`):
+  // a run drawn with the fallback measures another font and is reported apart (small-fixes, 2026-11-29).
+  let font = c.weight + ' ' + c.s + 'px "' + c.family + '"';
+  try { document.fonts.add(await new FontFace(c.family, "url(" + c.fontUrl + ")", { weight: c.weight }).load()); cv.dataset.font = "katex"; }
+  catch { font = "bold " + c.s + "px sans-serif"; cv.dataset.font = "fallback"; }
+  ctx.font = font;
+  const w = Math.ceil(ctx.measureText(c.label).width + 2 * c.padX), h = Math.ceil(c.lineHeight * c.s) + 2 * c.padY;
+  cv.style.width = w + "px"; cv.style.height = h + "px"; cv.style.verticalAlign = "middle";
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  ctx.scale(dpr, dpr);
+  ctx.fillStyle = c.fill; ctx.fillRect(0, 0, w, h);
+  if (!c.plain) { ctx.font = font; ctx.fillStyle = c.text; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(c.label, w / 2, h / 2); }
+  cv.dataset.ready = "1";
+})();</script>`;
+};

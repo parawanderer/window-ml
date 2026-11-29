@@ -106,6 +106,8 @@ export interface BenchTask {
      * registered value reads masked. Needs a UI `surface`. Part of the task's hash (paths and the texts' sha).
      */
     agentFiles?: Record<string, string>;
+    /** The page's viewport and device pixel ratio (Playwright's 1280 x 720 at 1 otherwise). Also an `apply` effect. */
+    display?: { width: number; height: number; dpr?: number };
     /** a SECOND measured turn in the same session */
     followup?: string;
     /**
@@ -229,6 +231,10 @@ export function defineInterview(def: Omit<InterviewDef, "kind">): InterviewDef {
 
 /** What a combination of dimension values DOES to a run. Returned by the spec's `apply`. */
 export interface CellEffects {
+    /** query parameters added to the task's `start` route for this cell (a page drawn per cell, e.g. a font size) */
+    startParams?: Record<string, string | number>;
+    /** the page's viewport and device pixel ratio for this cell (see BenchTask.display) */
+    display?: { width: number; height: number; dpr?: number };
     /**
      * esbuild `--define` values for a VARIANT BUILD of the extension. An experimental dimension belongs
      * here rather than in the product's config: the build takes ~25ms, and a hypothesis that may well
