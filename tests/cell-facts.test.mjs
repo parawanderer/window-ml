@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { composeCellFacts, sanitizeCellFacts, cellFactsLine, ranOf, isCellName, CELL_ROWS_MAX, CELL_CHARS_MAX } from "../src/agent/cell-facts.ts";
-import { evalReadonly, newCellMeter, NotInDialect, Denied } from "../src/readonly-exec.ts";
+import { evalReadonly, newCellMeter, NotInDialect, Denied, ResourceStop } from "../src/readonly-exec.ts";
 import { evalReadonlyInWorker } from "../src/sw/sw-readonly.ts";
 import { runAgentLoop } from "../src/agent/agent-loop.ts";
 
@@ -62,20 +62,19 @@ test("a meter changes nothing the evaluation answers: the same value, the same c
     assert.deepEqual(withMeter.logs, plain.logs);
 });
 
-test("a cell that trips the step budget reports the whole budget spent, and its refusal says it was the budget", async () => {
+test("a cell that trips the step budget reports the whole budget spent, and stops with a ResourceStop, never a refusal", async () => {
     const { meter, error } = await metered(`const a = Array.from({ length: 5000 }, (_, i) => i); let n = 0; for (const x of a) n += x; return n;`, { stepBudget: 2000 });
-    assert.ok(error instanceof NotInDialect);
-    assert.equal(error.budget, true);
-    assert.equal(error.refusedName, "STEP_BUDGET");
+    assert.ok(error instanceof ResourceStop, "a trip is answered to the model (#2136), not asked");
+    assert.equal(error.kind, "steps");
     assert.deepEqual(meter.steps, { used: 2000, budget: 2000 });
 });
 
 // --- the refusal names what it refused, as a field, never as text to parse ---
 
-test("a refused construct carries its name: a while loop, a C-style for, a refused method, a denied property", async () => {
+test("a refused construct carries its name: an undeclared name, a C-style for, a refused method, a denied property", async () => {
     const name = async (code, d = null) => { try { await evalReadonly(code, d, {}, undefined, d ? {} : { realm: "worker" }); } catch (e) { return [e.constructor.name, e.refusedName]; } return null; };
-    // `while` is no keyword of the dialect: it reaches the evaluator as a name nothing declares, which it refuses as Denied.
-    assert.deepEqual(await name("while (true) {}"), ["Denied", "while"]);
+    // `while` is in the dialect since #2136; a name nothing declares is still refused as Denied, with that name.
+    assert.deepEqual(await name("return undeclaredThing"), ["Denied", "undeclaredThing"]);
     assert.deepEqual(await name("for (let i = 0; i < 3; i++) {}"), ["NotInDialect", "for"]);
     assert.deepEqual(await name(`document.querySelector("p").click()`, doc()), ["NotInDialect", "click"]);
     assert.deepEqual(await name(`return [].constructor`), ["Denied", "constructor"]);
@@ -189,11 +188,48 @@ test("JS denied: an operation the dialect refuses on a value, with its name", as
     assert.deepEqual((await jsFacts({ js: "return [].constructor" })).why, { kind: "denied", name: "constructor" });
 });
 
-test("JS budget: a size cap tripped, with the cap's name, and the steps spent", async () => {
+test("JS budget: a size cap tripped is answered inside (it never asks), with the steps spent and the cap as `stopped`", async () => {
     const f = await jsFacts({ js: `return "x".repeat(20000000)` });
-    assert.equal(f.why.kind, "budget");
-    assert.equal(f.why.name, "MAX_STRING");
+    assert.equal(f.ran, "inside");
+    assert.equal(f.why, undefined);
+    assert.deepEqual(f.stopped, { kind: "budget", name: "MAX_STRING" }, "a trip is told from a completed cell by the record, with the bound's name");
     assert.ok(f.steps.budget > 0);
+});
+
+test("JS budget: the step budget tripped is `stopped` STEP_BUDGET, with the whole budget used; a cell that runs to its end has no `stopped`", async () => {
+    const f = await jsFacts({ js: `let n = 0; while (n >= 0) n++; return n` });
+    assert.equal(f.ran, "inside");
+    assert.deepEqual(f.stopped, { kind: "budget", name: "STEP_BUDGET" });
+    assert.equal(f.steps.used >= f.steps.budget, true);
+    const done = await jsFacts({ js: `let n = 0; while (n < 3) n++; return n` });
+    assert.equal(done.ran, "inside");
+    assert.equal(done.stopped, undefined);
+});
+
+test("every stop kind has a bound name the facts may carry", async () => {
+    const { STOP_BOUND } = await import("../src/readonly-exec.ts");
+    for (const [kind, name] of Object.entries(STOP_BOUND)) assert.ok(isCellName(name), `${kind}: ${name}`);
+});
+
+test("`stopped` is kept only on a JS worker cell inside: on an outside cell, a page cell or a Python cell the object is refused", () => {
+    const ok = { lang: "js", ran: "inside", realm: "worker", stopped: { kind: "budget", name: "MAX_COLLECTION" }, steps: { used: 5, budget: 9 } };
+    assert.deepEqual(sanitizeCellFacts(ok), ok);
+    assert.equal(sanitizeCellFacts({ ...ok, ran: "outside" }), null);
+    assert.equal(sanitizeCellFacts({ ...ok, realm: "page" }), null, "the composer never writes it for a page cell");
+    assert.equal(sanitizeCellFacts({ lang: "python", ran: "inside", stopped: { kind: "budget", name: "MAX_STRING" } }), null);
+    assert.equal(sanitizeCellFacts({ ...ok, stopped: { kind: "denied", name: "MAX_STRING" } }), null);
+    assert.equal(sanitizeCellFacts({ ...ok, stopped: { kind: "budget", name: "not a name" } }), null);
+    assert.equal(composeCellFacts("js", "user", { realm: "worker", stopped: { kind: "budget", name: "STEP_BUDGET" } }).stopped, undefined, "an asked cell never claims a stop");
+    assert.match(cellFactsLine(ok), /stopped budget MAX_COLLECTION/);
+});
+
+// --- upgrade: a record written before #2136 ---
+
+test("UPGRADE: a JS budget trip recorded before #2136 (`outside`, `why.kind: budget`) still reads, and its line says so", () => {
+    // What the worker wrote for a step-budget trip before #2136, when a trip asked the person.
+    const old = { lang: "js", ran: "outside", realm: "worker", why: { kind: "budget", name: "STEP_BUDGET" }, steps: { used: 3000000, budget: 3000000 } };
+    assert.deepEqual(sanitizeCellFacts(old), old, "kept whole");
+    assert.equal(cellFactsLine(sanitizeCellFacts(old)), "js · outside · worker · why budget STEP_BUDGET · steps 3000000/3000000");
 });
 
 test("JS argument: a raised output cap is refused before any of the cell runs", async () => {
