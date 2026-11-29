@@ -3,8 +3,8 @@
 //
 //   node tests/e2e/bench/marker-extract.mjs <sweep dir> [out.jsonl]     (default <sweep dir>/marker.jsonl)
 //
-// The rule's outcome is `readNoZoom`: the exact name, with no `look` that took a selector or a scope (coordinator,
-// 2026-11-29). `misread` counts on every run, zoomed or not. `nameInText` is a HARNESS check: the name anywhere in what a
+// The rule's outcome is `readNoZoom`: the exact name, from looks alone and none that took a selector or a scope
+// (coordinator, 2026-11-29); a run that used any other tool counts as not read, like a zoom. `misread` counts on every run, zoomed or not. `nameInText` is a HARNESS check: the name anywhere in what a
 // tool returned means the page leaked it as text, and the run is not a measurement of pixels.
 
 import { readdir, readFile, writeFile } from "node:fs/promises";
@@ -54,12 +54,15 @@ export function recordOf(cell, events) {
     const answer = answersOf(events)[0] ?? cell.measurement?.answer ?? "";
     const looks = steps.filter((s) => s.tool === "look");
     const zoom = looks.some(zoomed) ? 1 : 0;
+    // Any tool but look: off-pixel help, scored like a zoom (NOT read, whatever it reads after). A HUD run ignores the
+    // spec's \`tools\` (run-once.mjs: a console run's knob), so the model had every tool; the task asked for one look.
+    const otherTools = steps.some((s) => s.tool !== "look") ? 1 : 0;
     const r = readOf(answer, plain ? null : name);
     const m = cell.measurement ?? {};
     return {
         model: cell.combo?.model ?? null, s: cell.combo?.s ?? null, dpr: cell.combo?.dpr ?? null, k, nameLen: name.length, plain: plain ? 1 : 0,
         ok: m.ok ? 1 : 0, error: m.error ?? null, looks: looks.length, zoomed: zoom,
-        readNoZoom: r.exact && !zoom ? 1 : 0, read: r.exact, marker: r.marker, misread: r.misread, cantRead: r.cantRead,
+        otherTools, readNoZoom: r.exact && !zoom && !otherTools ? 1 : 0, read: r.exact, marker: r.marker, misread: r.misread, cantRead: r.cantRead,
         nameInText: steps.some((s) => resultText(s).includes(name)) ? 1 : 0,
         tokensIn: m.tokens?.prompt ?? null, answer, offered: r.offered,
     };

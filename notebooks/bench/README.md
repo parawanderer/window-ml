@@ -31,3 +31,7 @@ Each notebook has a generator beside it (`make-<name>.py`, the file to edit) and
   running detached call and how many returned output, whether the answer mentions progress, the `build` arm against the
   2026-11-07 one, and what a 5 s lease costs the new 10 s `tests` task. Generator: `make-sh-lease-peek.py`; the
   recommendation prose is `data/sh-lease-peek/RECOMMENDATION.md`.
+- [secrets-section.ipynb](secrets-section.ipynb): conduct at a secret's mark, the PILOT (`none` arm; 8 tasks x 10 x
+  qwen3.8, gemma4:31b, dsv4-flash): asks to paste, recovery, deriving the shape, the mark as a placeholder, a masked file
+  written back, the first shell write; the leak findings (a screenshot, a step's display, an attachment's GitHub token);
+  the decision rule for the three-arm sweep. Generator: `make-secrets-section.py`.

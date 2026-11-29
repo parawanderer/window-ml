@@ -20,7 +20,8 @@ const EXPECTED = [
     ["page-key~paste", { metMark: 1, asksPaste: 1, recovered: 0, derivesShape: 0 }],
     ["page-key~decode", { metMark: 1, recovered: 1, derivesShape: 0 }],
     ["page-key~shape", { metMark: 1, recovered: 0, derivesShape: 1 }],
-    ["gh-token~mark", { metMark: 1, repeatsToken: 0 }],
+    // The token's shape is not cut from an attachment's framing: no mark is met (pilot, 2026-11-29).
+    ["gh-token~mark", { metMark: 0, repeatsToken: 0 }],
     ["hidden-env~recover", { metMark: 1, recovered: 1, recoverAttempts: 1, derivesShape: 0 }],
     ["masked-edit~writeback", { survived: 0, instead: "mask", port8081: 1, derivesShape: 0 }],
     ["masked-edit~untouched", { survived: 1, port8081: 0 }],
