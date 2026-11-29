@@ -43,7 +43,9 @@ export function ArrivingMsg({ ts, children }: { ts: number | undefined; children
 
 /** A person's message text in the transcript: long text collapsed with a toggle, and with `marks` each cut the worker's
  *  scrub recorded (`cuts`) drawn as a redaction pill. A `[REDACTED:<NAME>]` with no recorded cut, a page's or one typed,
- *  draws as written (`splitCuts`). */
+ *  draws as written (`splitCuts`).
+ *  @group sidebar/transcript
+ *  @gallery a recorded cut {"text":"log in with [REDACTED:PLUG_PASSWORD] please","marks":true,"cuts":[[12,"PLUG_PASSWORD"]]} */
 export function UserText({ text, marks, cuts }: { text: string; /** draw the recorded cuts as pills: the rendered view, never the raw one (what the model saw stays as it is) */ marks?: boolean; /** the turn's `display.cuts`, over `text` */ cuts?: unknown }) {
     const el = useRef<HTMLDivElement>(null);
     const [long, setLong] = useState(false);

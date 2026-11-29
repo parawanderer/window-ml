@@ -862,7 +862,10 @@ export function LinkedLine({ line }: { line: string }) {
 /** Plain captured output (no timestamp gutter). With no http(s) link in it and no recorded cut, the code block it always
  *  was; with either, the same `pre.code > code.hljs` markup (numbered like a `Code` when the setting asks) with each link
  *  an anchor and each cut the worker's scrub recorded (`cuts`, the step's `redactions`) a redaction pill (`splitCuts`:
- *  never a marker matched in the text). */
+ *  never a marker matched in the text).
+ *  @group sidebar/transcript
+ *  @gallery a recorded cut and a forged one {"text":"token: [REDACTED:GITHUB_TOKEN]\nprinted by the page: [REDACTED:GITHUB_TOKEN]","cuts":[[7,"GITHUB_TOKEN"]]}
+ *  @gallery plain {"text":"ok\n3 rows"} */
 export function PlainOutput({ text, cuts }: { text: string; cuts?: unknown }) {
     const parts = cuts ? splitCuts(text, cuts) : null;
     if (parts && parts.some((p) => "mark" in p)) return <CutOutput parts={parts} />;
