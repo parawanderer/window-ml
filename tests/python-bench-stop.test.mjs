@@ -43,9 +43,17 @@ import { Worker } from "node:worker_threads";
 import { PY_PACKAGE_LOADS } from "../src/python/python-env.ts";
 import { armFileGuard } from "./helpers-fileguard.mjs";
 
+/** The guards' account of where a frozen cell had got to, printed in the kill line — three sightings of "cell 2 did
+ *  not finish within 180s" (2026-11-28/29) could not say whether the writer had written at all, never reached its
+ *  beacon, or left the slot and BELIEVED the stop landed. Written by this thread (`handler`, `beacon`, `answer`) and
+ *  by the writer (`stop`, `left2ms`), so the guard reads it with the main thread frozen. */
+const PROGRESS = new Int32Array(new SharedArrayBuffer(4 * 5));
+const P = { handler: 0, beacon: 1, stop: 2, left2ms: 3, answer: 4 };
+const progress = { slots: PROGRESS, names: ["handler", "beacon", "stop", "left2ms", "answer"] };
+
 // Armed at module load, before `before()` — the boot is the gap the per-test writers cannot see (header, 2026-11-14).
 // The last resort; the per-phase guards below fire first and name their phase.
-const disarmFileGuard = armFileGuard({ label: "python-bench-stop" });
+const disarmFileGuard = armFileGuard({ label: "python-bench-stop", state: progress });
 
 /** A boot or one cell that has not answered in this long is a hang, not a slow run: the rows' own 180 s timeouts
  *  cannot fire once a cell has frozen this thread, which is exactly the case the guard exists for. */
@@ -101,20 +109,26 @@ const WRITER_SRC = `
     const { workerData } = require('node:worker_threads');
     const a = new Int32Array(workerData.sab);
     const beacon = new Int32Array(workerData.beacon);
-    const deadline = Date.now() + workerData.failAfterMs;
+    // The caller's progress slots, when it keeps any: whether this thread wrote at all (stop), and how long after it
+    // started it left the loop (left2ms, 0 while still spinning). A guard that freezes the main thread reads these.
+    const st = workerData.progress ? new Int32Array(workerData.progress) : null;
+    const at = workerData.at;
+    const t0 = Date.now();
+    const deadline = t0 + workerData.failAfterMs;
     let written = false;
     let success = false;
     while (Date.now() < deadline) {
         if (!written) {
             if (Atomics.load(beacon, 0)) {           // the script's beacon printed: its blocking section is running
                 Atomics.store(a, 0, 2);              // the ONE write — after the start wipe, before the end wipe
+                if (st) Atomics.store(st, at.stop, 1);
                 written = true;
             } else {
                 Atomics.wait(beacon, 0, 0, 5);       // sleep until the beacon store wakes us, or 5 ms
             }
             continue;
         }
-        if (Atomics.load(a, 0) !== 2) { success = true; break; } // the end wipe cleared it: the stop landed
+        if (Atomics.load(a, 0) !== 2) { success = true; if (st) Atomics.store(st, at.left2ms, Date.now() - t0); break; } // the end wipe cleared it: the stop landed
         Atomics.wait(a, 0, 2, 5);                    // sleep while the slot still holds 2: the end wipe wakes us
     }
     if (!success) {
@@ -131,7 +145,7 @@ const WRITER_SRC = `
 
 before(async () => {
     if (skip) return;
-    const disarmBoot = armFileGuard({ budgetMs: CELL_GUARD_MS, label: "python-bench-stop: the boot" });
+    const disarmBoot = armFileGuard({ budgetMs: CELL_GUARD_MS, label: "python-bench-stop: the boot", state: progress });
     try {
         // Pyodide in Node wants a filesystem path where the worker hands it a URL (python-worker-bridges.test.mjs).
         shim = fs.mkdtempSync(path.join(os.tmpdir(), "wml-stop-"));
@@ -144,7 +158,10 @@ before(async () => {
             location: { href: pathToFileURL(shim + "/").href },
             postMessage: (m) => {
                 posted.push(m);
-                if (m.partial && typeof m.chunk === "string" && m.chunk.includes(BEACON)) Atomics.store(beaconFlag, 0, 1);
+                if (m.partial && typeof m.chunk === "string" && m.chunk.includes(BEACON)) {
+                    Atomics.store(beaconFlag, 0, 1);
+                    Atomics.store(PROGRESS, P.beacon, 1);
+                }
             },
             addEventListener: (type, fn) => { if (type === "message") handler = fn; },
         });
@@ -165,12 +182,14 @@ async function cell(code) {
     const id = nextId++;
     // The handler runs the script on THIS thread: a cell that freezes it cannot be ended by the row's timer, so
     // the guard names the cell and SIGKILLs 180 s in (2026-11-19, run 44519875129: the one gap with no writer).
-    const disarm = armFileGuard({ budgetMs: CELL_GUARD_MS, label: "python-bench-stop: cell " + id });
+    Atomics.store(PROGRESS, P.handler, 0); Atomics.store(PROGRESS, P.beacon, 0); Atomics.store(PROGRESS, P.answer, 0);
+    const disarm = armFileGuard({ budgetMs: CELL_GUARD_MS, label: "python-bench-stop: cell " + id, state: progress });
     try {
+        Atomics.store(PROGRESS, P.handler, 1); // this call does not return until the script has ended
         handler({ data: { id, code, image: null, hardened: true, tables: null, persist: true, stream: true } });
         for (let i = 0; i < 6000; i++) {
             const done = posted.find((m) => m.id === id && !m.partial && !m.started && !m.booted && !m.spending);
-            if (done) return done;
+            if (done) { Atomics.store(PROGRESS, P.answer, 1); return done; }
             await new Promise((r) => setTimeout(r, 10));
         }
         throw new Error("no answer for cell " + id);
@@ -195,8 +214,10 @@ async function cell(code) {
  */
 function stopOnBeacon({ failAfterMs = 15_000 } = {}) {
     Atomics.store(beaconFlag, 0, 0);
+    Atomics.store(PROGRESS, P.stop, 0);
+    Atomics.store(PROGRESS, P.left2ms, 0);
     const w = new Worker(WRITER_SRC,
-        { eval: true, workerData: { sab: flag.buffer, beacon: beaconFlag.buffer, failAfterMs } });
+        { eval: true, workerData: { sab: flag.buffer, beacon: beaconFlag.buffer, failAfterMs, progress: PROGRESS.buffer, at: P } });
     return () => w.terminate();
 }
 
@@ -263,6 +284,18 @@ test("the file guard SIGKILLs its own process when the file does not disarm it i
     // The line must survive the kill: stderr through the event loop is lost when the SIGKILL lands first
     // (2026-11-19, run 44519875129), which leaves the failure with no stage named.
     assert.match(r.stderr, /^child armed, 200ms budget\nchild did not finish within 200ms: SIGKILL\n/, `the start names when it began and the kill names what died: ${JSON.stringify(r.stderr)}`);
+
+    // With `state`, the kill line carries the caller's own slots: the thread that could have explained the wedge is
+    // the one that is frozen, so a "cell 2 did not finish" that names nothing is what three sightings left behind.
+    const stated = spawnSync(process.execPath, ["--input-type=module", "-e", `
+        import { armFileGuard } from ${JSON.stringify(guard)};
+        const slots = new Int32Array(new SharedArrayBuffer(8));
+        Atomics.store(slots, 0, 7);
+        armFileGuard({ budgetMs: 200, label: "child", state: { slots, names: ["stop", "left2ms"] } });
+        await new Promise(() => {});
+    `], { timeout: 10_000, encoding: "utf8" });
+    assert.equal(stated.signal, "SIGKILL", `the stated guard still kills: signal ${stated.signal}`);
+    assert.match(stated.stderr, /SIGKILL; stop=7 left2ms=0\n/, `the kill line carries the slots: ${JSON.stringify(stated.stderr)}`);
 
     // And the disarm is real: a file that finishes in time is never killed, even with a budget this tight.
     const ok = spawnSync(process.execPath, ["--input-type=module", "-e", `

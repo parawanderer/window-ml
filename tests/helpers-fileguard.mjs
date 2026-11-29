@@ -32,7 +32,14 @@ const WATCH_SRC = `
         }
         if (Atomics.load(done, 0) === 0) {
             const took = workerData.budgetMs >= 1000 ? Math.round(workerData.budgetMs / 1000) + 's' : workerData.budgetMs + 'ms';
-            fs.writeSync(2, workerData.label + ' did not finish within ' + took + ': SIGKILL\\n');
+            // The caller's shared slots, read from THIS thread: the main thread is frozen, so this is the only
+            // account of what it was doing (python-bench-stop's cell 2, 2026-11-28/29).
+            let state = '';
+            if (workerData.state) {
+                const slots = new Int32Array(workerData.state.buffer), names = workerData.state.names;
+                state = '; ' + names.map((n, i) => n + '=' + Atomics.load(slots, i)).join(' ');
+            }
+            fs.writeSync(2, workerData.label + ' did not finish within ' + took + ': SIGKILL' + state + '\\n');
             process.kill(process.pid, 'SIGKILL');
         }
     });
@@ -55,10 +62,16 @@ export const FILE_GUARD_MS = 15 * 60_000;
  * it as `budgetMs` and disarms at the phase's end, so the kill names that phase instead of the whole file
  * (python-bench-stop's boot and each cell).
  *
- * @param {{ budgetMs?: number, label?: string }} [o] how long the file gets, and what the SIGKILL line names
+ * `state` is the caller's own account of where it had got to: a SharedArrayBuffer-backed Int32Array it keeps
+ * current, and a name per slot. The kill line carries every slot, `name=value`, because the thread that could
+ * have explained the wedge is the one that is frozen. Also readable from a worker thread of the caller's (the
+ * stop writer), which is what makes a writer that BELIEVES it succeeded distinguishable from one that never ran.
+ *
+ * @param {{ budgetMs?: number, label?: string, state?: { slots: Int32Array, names: string[] } }} [o] how long
+ *   the file gets, what the SIGKILL line names, and the slots it prints
  * @returns {() => void} disarm: call from `after()`, once, when the file is finished
  */
-export function armFileGuard({ budgetMs = FILE_GUARD_MS, label = "file-guard" } = {}) {
+export function armFileGuard({ budgetMs = FILE_GUARD_MS, label = "file-guard", state = null } = {}) {
     // THE START LINE, beside the kill's. The kill names what died; without this a wedge in a boot and a wedge in a
     // cell read the same in a CI log — 2026-11-20, #2058's "cell 2 did not finish within 180s" could not say whether
     // the cell had begun at all, because the job's log interleaves other files' boots (its own blocks once). Written
@@ -67,7 +80,7 @@ export function armFileGuard({ budgetMs = FILE_GUARD_MS, label = "file-guard" } 
     try { writeSync(2, `${label} armed, ${took} budget\n`); } catch { /* stderr closed */ }
     const done = new Int32Array(new SharedArrayBuffer(4));
     const worker = new Worker(WATCH_SRC,
-        { eval: true, workerData: { done: done.buffer, budgetMs, label } });
+        { eval: true, workerData: { done: done.buffer, budgetMs, label, state: state ? { buffer: state.slots.buffer, names: state.names } : null } });
     return () => {
         Atomics.store(done, 0, 1);
         worker.terminate();
