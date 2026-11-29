@@ -29,7 +29,7 @@ import { type LlmResult, type NeutralMessage, type TokenUsage, type ToolCall } f
 import { type ChatHeldFile, type StoredSession } from "../contract/contract-messages";
 import { type MlDebugEvent } from "../contract/contract-debug";
 import { defineState } from "../state-registry";
-import type { TurnScrub } from "./sw-scrub";
+import { withAsIs, type TurnScrub } from "./sw-scrub";
 import { READ_PAGES, READ_PAGES_MAX_CALLS, READ_PAGES_RECOVERY, READ_PAGES_TOOL, offersReadPages, readPages, type ReadableFile } from "../tools/read-pages-tool";
 
 /** Live background chats. Small on purpose: each holds a whole history, and the worker's memory is shared with
@@ -405,8 +405,8 @@ async function turn(chat: BgChat, text: string, images: string[] | undefined, pr
     const content = `${said}${note}`;
     const user: NeutralMessage = { role: "user", content };
     const plain = framed.display ? scrub.deep(framed.display) : note ? { typed: words, context: [] } : undefined;
-    const kept = scrub.sentAsIs();
-    const display = kept.length ? { ...(plain ?? { typed: words, context: [] }), asIs: kept } : plain;
+    // The names sent as is, and where the scrub cut in the words the bubble shows (`withAsIs`).
+    const display = withAsIs(plain, scrub, words) as import("../contract/contract-run").PromptDisplay | undefined;
     if (pictures.length) user.images = pictures;
     // A chat stored before the input scrub holds the person's earlier turns raw: they are scrubbed on the way to the model
     // and left as stored. A turn from `scrubbedFrom` on is as the model read it, a value sent as is included, and is sent so.

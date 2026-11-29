@@ -160,6 +160,9 @@ export interface PromptDisplay {
     /** the names of the registered values the person sent as is ("send as is" on the composer's chip): the value is in
      *  the message, as the model read it, and this marks it by name */
     asIs?: string[];
+    /** where the worker's turn scrub cut in `typed`, `[start, name]` (`start` in UTF-16 code units): the only places the
+     *  bubble draws a redaction pill (SECRET_HANDLES.md, "Where the scrub cut"). Set by the worker, removed from a page's */
+    cuts?: [number, string][];
 }
 
 /**

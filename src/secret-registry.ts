@@ -149,24 +149,33 @@ export function findSpans(text: string, subs: readonly RegistrySub[]): (SpanHit 
     return findHits(text, subs).map((h) => ({ start: h.start, end: h.end, name: h.name, find: text.slice(h.start, h.end) }));
 }
 
+/** One cut a scrub made, as the views draw it (SECRET_HANDLES.md, "Where the scrub cut"): the offset of its
+ *  `[REDACTED:<name>]` in the text the scrub RETURNED, in UTF-16 code units, and the name. Never the value, and never the
+ *  length of what was cut, which differs with the form matched. */
+export type RedactionCut = [start: number, name: string];
+
 /**
  * A text with every registered form replaced by its marker.
  * @param text the text
  * @param subs from `registrySubs`
- * @returns the text and how many matches each name had
+ * @returns the text, how many matches each name had, and where each marker landed in the returned text (named
+ *  markers only: a bare `[REDACTED]` names nothing to draw)
  */
-export function scrubRegistry(text: string, subs: readonly RegistrySub[]): { text: string; counts: Record<string, number> } {
+export function scrubRegistry(text: string, subs: readonly RegistrySub[]): { text: string; counts: Record<string, number>; cuts: RedactionCut[] } {
     const counts: Record<string, number> = {};
+    const cuts: RedactionCut[] = [];
     const hits = findHits(text, subs);
-    if (!hits.length) return { text, counts };
+    if (!hits.length) return { text, counts, cuts };
     let out = "";
     let pos = 0;
     for (const h of hits) {
-        out += text.slice(pos, h.start) + h.put;
+        out += text.slice(pos, h.start);
+        if (h.put === `[REDACTED:${h.name}]`) cuts.push([out.length, h.name]);
+        out += h.put;
         pos = h.end;
         counts[h.name] = (counts[h.name] ?? 0) + 1;
     }
-    return { text: out + text.slice(pos), counts };
+    return { text: out + text.slice(pos), counts, cuts };
 }
 
 /**

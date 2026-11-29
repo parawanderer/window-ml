@@ -3,7 +3,8 @@
 // SECRET_HANDLES.md, "The scrub as built": a value registered here is replaced by [REDACTED:NAME] wherever it would reach a
 // script or the model. The worker answers names and a count only (`SECRET_REGISTRY`, src/sw/sw-secret-registry.ts), so
 // this page never holds a value except in the input while it is typed, and clears that the moment it is sent.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { secretAsked } from "./secret-asked";
 import { entryRefusal, REGISTRY_MAX_ENTRIES } from "../../secret-registry";
 import { cursorTipOn } from "../ui-kit";
 
@@ -48,6 +49,20 @@ export function SecretsSectionBody({ initial }: { initial?: SecretsView }) {
         try { chrome.storage.onChanged.addListener(onChange); } catch { /* not an extension page */ }
         return () => { try { chrome.storage.onChanged.removeListener(onChange); } catch { /* ignore */ } };
     }, []);
+    // A redaction pill's click (RedactedMark) names the secret it was for: scroll to its row, or say the name is gone. Read
+    // once the names are known, then cleared, so a later visit to Secrets says nothing about it.
+    const asked = secretAsked.value;
+    const [gone, setGone] = useState<string | null>(null);
+    const listRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (!asked || !view) return;
+        secretAsked.value = null;
+        if (!view.names.includes(asked)) { setGone(asked); return; }
+        setGone(null);
+        const row = listRef.current?.querySelector(`[data-secret-name="${CSS.escape(asked)}"]`);
+        row?.scrollIntoView?.({ block: "center" });
+        row?.classList.add("set-marked");   // its outline fades out by itself (sidebar.css)
+    }, [asked, view]);
     if (!view) return <div class="set-hint">Reading…</div>;
     const send = (payload: Record<string, unknown>): Promise<boolean> => askSecrets(payload).then((r) => {
         if (r?.view) { setView(r.view); setErr(""); return true; }
@@ -66,9 +81,10 @@ export function SecretsSectionBody({ initial }: { initial?: SecretsView }) {
         <>
             <div class="set-note">The secret registry: values registered here are replaced by <code>[REDACTED:NAME]</code> wherever they would reach a script or the model, so a password or token you register is not shown to either. Only the names are shown on this page. The values are stored on this computer only (<code>chrome.storage.local</code>), never synced or backed up.</div>
             {err ? <div class="set-err secrets-err">{err}</div> : null}
+            {gone ? <div class="set-hint secrets-gone">No secret is named <code>{gone}</code> now; it was removed after this run.</div> : null}
             <div class="set-hint secrets-count">{view.count} of {REGISTRY_MAX_ENTRIES} secrets registered.</div>
             {view.names.length ? (
-                <div class="pol-rows">
+                <div class="pol-rows" ref={listRef}>
                     {view.names.map((n) => (
                         <div class="pol-row secrets-row" key={n} data-secret-name={n}>
                             <div class="pol-head">
