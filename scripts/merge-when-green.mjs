@@ -301,6 +301,12 @@ export function missingContexts(required, reported) {
     return (required ?? []).filter((c) => !have.has(c));
 }
 
+/** The waiter's exit code once a PR turned terminal under it: MERGED is the outcome it waited for; CLOSED is a
+ * refusal like every other, and a script that exits 0 tells its shell the merge happened. Pure, so it is testable. */
+export function alreadyExit(state) {
+    return state === "MERGED" ? 0 : 1;
+}
+
 /** The verdict from the facts gathered about a PR: `{ ok, pending, reason, rerun?, already? }`. Pure, so the rule is testable. */
 export function judge(f) {
     // A PR someone MERGED or CLOSED under this waiter is terminal, whatever GitHub still computes about it: after a
@@ -646,8 +652,12 @@ async function main() {
     for (let i = 0; ; i++) {
         f = facts(pr, session, read, awaitReview);
         v = judge(f);
-        // Merged or closed under the waiter: say what it is and stop, rather than poll a verdict GitHub will not change.
-        if (v.already) { console.log(`${pr}: already ${v.already}${f.mergeCommit ? ` ${f.mergeCommit.slice(0, 8)}` : ""}`); return; }
+        // Merged or closed under the waiter: say what it is and stop, rather than poll a verdict GitHub will not
+        // change. Only MERGED exits 0; a CLOSED PR is not merged, and a waiter that exits 0 would say it was.
+        if (v.already) {
+            console.log(`${pr}: already ${v.already}${f.mergeCommit ? ` ${f.mergeCommit.slice(0, 8)}` : ""}`);
+            process.exit(alreadyExit(v.already));
+        }
         // The merge-when-green trap: BLOCKED with every reported check green and a required context missing is a
         // job that never reported (a job-level `if` skip, 2026-11-13). Waiting on a status that will never arrive
         // is an indefinite hold, so the waiter reruns the run ONCE to force it. If the shape survives, the branch

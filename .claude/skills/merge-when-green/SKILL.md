@@ -14,7 +14,8 @@ node scripts/merge-when-green.mjs 501 --wait --merge --await-review   # you NAME
 
 Run the `--wait` form in the background (the `background-work` skill): it exits when the PR is merged or refused, so the
 completion notice is the signal. A PR merged by SOMEONE ELSE under the waiter ends it the same way, with `already
-MERGED <oid>` typed and exit 0 — never by polling to the cap.
+MERGED <oid>` typed and exit 0 — never by polling to the cap. A PR CLOSED under the waiter prints `already CLOSED`
+and exits 1: it was not merged, and a waiter that exits 0 would tell its shell it was.
 
 Waiting is not one API call: every minute's poll costs about 6 REST + 2 GraphQL calls (the PR view, the run and its
 jobs, the three post lists, the stacked list), so a wait that runs to its 90-minute cap costs ~540 REST calls. An

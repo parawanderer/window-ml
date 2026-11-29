@@ -5,7 +5,7 @@ import assert from "node:assert";
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { judge, blockedPlan, testLineCounts, deletedTests, diskOnly, keepBench, agentMarker, isOwnPost, postKey, pickUnread, postedByOthersAfter, awaitCount, unreadLine, localImports, pinPlan, PIN_SUPPORT, touchesTool, diffPaths, missingContexts } from "../scripts/merge-when-green.mjs";
+import { judge, alreadyExit, blockedPlan, testLineCounts, deletedTests, diskOnly, keepBench, agentMarker, isOwnPost, postKey, pickUnread, postedByOthersAfter, awaitCount, unreadLine, localImports, pinPlan, PIN_SUPPORT, touchesTool, diffPaths, missingContexts } from "../scripts/merge-when-green.mjs";
 
 // --- the rule: green pipeline, no test removed, nothing unread ---
 
@@ -53,6 +53,14 @@ test("a PR already merged or closed under the waiter is terminal, never pending"
     assert.match(closed.reason, /already CLOSED/);
     assert.equal(judge({ ...green, state: "OPEN" }).ok, true, "an open PR is judged as ever");
     assert.equal(judge({ ...green }).ok, true, "a fixture with no state at all is judged as ever, as before");
+});
+
+// The waiter's shell reads its exit code as "the merge happened". A CLOSED PR is a refusal: it exits 1 like every
+// other, where the first cut returned 0 for both terminal states (janitor-2, comment 7261350127 on #2209).
+test("a terminal PR exits 0 only for MERGED: CLOSED and any other terminal state exit 1", () => {
+    assert.equal(alreadyExit("MERGED"), 0);
+    assert.equal(alreadyExit("CLOSED"), 1);
+    assert.equal(alreadyExit("DRAFT"), 1, "the default, for any state judge treats as terminal but no one asked for");
 });
 
 // --- the merge-when-green trap: BLOCKED with every reported check green and a required context missing ---
