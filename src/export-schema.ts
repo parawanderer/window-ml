@@ -191,8 +191,8 @@ export interface ExportSession {
 
 /** One resume: where the session went, where it had been, how long it sat, and what did not come with it. */
 export interface ExportResume {
-    /** The page it resumed ON. */
-    url: string;
+    /** The page it resumed ON. Absent for a resume with NO tab (TABLESS_RUN.md, "Resuming with no page"). */
+    url?: string;
     /** The page it last ran on, when that was known. */
     fromUrl?: string;
     at: IsoTimestamp;
@@ -365,6 +365,11 @@ export interface ExportStep {
      * model-facing text, never only the prettier one.
      */
     modelResult?: string;
+    /** Where the worker's scrub cut a registered secret out of {@link ExportStep.result}, as `[start, name]`: `start` in
+     *  UTF-16 code units of `result` (and of `modelResult`, which only appends), the name the placeholder
+     *  `[REDACTED:<name>]` at that offset carries. Never a value or a length. Absent when nothing was cut, and in exports
+     *  of steps stored before it was recorded (2026-11-29). */
+    redactions?: [number, string][];
     /** Output the tool streamed as it worked, when it streamed. */
     streamOutput?: string;
     /** `[offsetInStreamOutput, epochMs]` per line, stamped by whatever produced the

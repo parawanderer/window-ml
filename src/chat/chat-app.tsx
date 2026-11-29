@@ -45,7 +45,7 @@ import { formatRoute, parseRoute } from "./route";
 import { DockFrame, type DockPanel } from "./dock";
 import type { ChatExtras } from "./extras";
 import { clientUi, lightboxSrc, type ClientPlatform } from "./platform";
-import { PageChip } from "./page-chip";
+import { PageChip, PagePick } from "./page-chip";
 import { FilesButton, FilesPanel, filesOpen, loadFilesOpen } from "./files-panel";
 import { SessionList } from "./session-list";
 import { useNarrow } from "./narrow";
@@ -120,13 +120,18 @@ function useHashRoute(): void {
     }, [key, main, tab]);
 }
 
-/** What a session's composer draws beside send: a chat's "This model sees images" toggle (sees-images.tsx), and the
+/** What a session's composer draws beside send: a chat's "This model sees images" toggle (sees-images.tsx), an agent
+ *  run's page on a runtime that runs one with no tab (`PagePick`, opening the attach form through `onPick`), and the
  *  model picker where the page puts it below. */
-function composerTools(store: ChatStore, rt: RuntimeInfo | undefined, summary: SessionSummary | undefined, sessionKey: SessionKey, modelBelow: boolean) {
+function composerTools(store: ChatStore, rt: RuntimeInfo | undefined, summary: SessionSummary | undefined, sessionKey: SessionKey, modelBelow: boolean, onPick: () => void) {
     if (!rt || !summary) return undefined;
     const eye = summary.kind === "chat" ? <ChatSeesImages store={store} rt={rt} model={summary.model ?? null} /> : null;
+    const busy = summary.status === "running" || summary.status === "waiting";
+    const page = summary.kind === "agent" && rt.capabilities.detachedResume
+        ? <PagePick page={summary.page} busy={busy} onPick={mayCommand(rt, "session.resume", { key: sessionKey, summary }, store.host.self) ? onPick : undefined} />
+        : null;
     const picker = modelBelow && summary.model ? <ModelTop store={store} rt={rt} model={summary.model} sessionKey={sessionKey} summary={summary} quiet /> : null;
-    return eye || picker ? <>{eye}{picker}</> : undefined;
+    return eye || page || picker ? <>{eye}{page}{picker}</> : undefined;
 }
 
 /** Sessions whose runtime answered `unsupported` to a switch: their loop runs in a page, whose script owns the model. */
@@ -334,7 +339,18 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
         // (pin-glide.ts says why). The reader scrolling away stops a glide where it is.
         const pin = pinGlide(el);
         glide.current = pin;
-        const ro = new ResizeObserver(() => { if (stuck.current) pin.follow(); });
+        // A GROWTH just after a TAP that does not keep the follow (onScroll, below) leaves the bottom HERE, before the
+        // follow moves: a jump lands exactly on the bottom, where onScroll re-sticks, and carried a tapped step's head off
+        // the top of a phone with its tip. Only a tap: a wheel or flick that reached the bottom must keep following, and a
+        // shrink (a tap closing a step) has nothing to follow.
+        let lastH = inner.offsetHeight;
+        const ro = new ResizeObserver(() => {
+            const h = inner.offsetHeight, grew = h > lastH;
+            lastH = h;
+            if (!stuck.current) return;
+            if (grew && Date.now() - byTap.current < USER_SCROLL_MS && !userKeeps.current) { stuck.current = false; pin.stop(); return; }
+            pin.follow();
+        });
         ro.observe(inner);
         return () => { ro.disconnect(); pin.stop(); glide.current = null; };
     }, [sessionKey]);
@@ -353,6 +369,23 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
     // state: ui (whether the reader's last gesture was on the RUNNING step or an approval card, which keeps the follow, below)
     const userKeeps = useRef(false);
     const markUser = (e?: Event) => { byUser.current = Date.now(); jumped.current = false; userKeeps.current = keepsFollow(e?.target instanceof Element ? e.target : null); };
+    // When the reader last TAPPED something in the transcript (a pointer down, Enter or Space, not on the scroller
+    // itself, whose own pointer down is its scrollbar), for the observer above. A wheel, or a finger moving past a tap's
+    // slop, is a scroll and clears it.
+    // state: ui (the last tap's time and where the finger went down)
+    const byTap = useRef(0), tapY = useRef(0);
+    const markTap = (e: PointerEvent | KeyboardEvent) => {
+        markUser(e);
+        if (e.target === scroller.current) return;
+        if ("key" in e) { if (e.key === "Enter" || e.key === " ") byTap.current = Date.now(); return; }
+        byTap.current = Date.now();
+        tapY.current = e.clientY;
+    };
+    const markScroll = (e: WheelEvent | TouchEvent) => {
+        markUser(e);
+        const t = "touches" in e ? e.touches[0] : null;
+        if (!t || Math.abs(t.clientY - tapY.current) > 10) byTap.current = 0;
+    };
     // READ, for the list's dot (read-marks.ts): this session's history is drawn, the end of it is on screen, and the
     // tab is visible. Asked when any of those can change: the session or its newest event, a scroll, the tab showing.
     const lastTs = summary?.lastTs ?? 0, status = summary?.status;
@@ -400,12 +433,17 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
 
     const [resuming, setResuming] = useState(false);
     const canDrive = !!rt && rt.online && mayCommand(rt, "session.send", { key: sessionKey, summary }, store.host.self);
-    const canResume = resumableHere(rt, sessionKey, summary, store.host.self);
+    // A RUNTIME THAT RUNS A SESSION WITH NO TAB keeps the composer for a run whose tab closed: the first message resumes
+    // it with none (`resumesOnSend`), and the page chip beside send attaches it to a tab. Without it, the resume bar.
+    const detached = !!rt?.capabilities.detachedResume;
+    const canResume = resumableHere(rt, sessionKey, summary, store.host.self) && !detached;
     // A run the worker says has no tab: a banner in the resume bar's place, with "Bring it here" where this device may.
     const noTab = !!summary?.background?.noTab;
-    const bringHere = mayBringHere(rt, sessionKey, summary, store.host.self);
+    const bringHere = !detached && mayBringHere(rt, sessionKey, summary, store.host.self);
     // A session whose page went away, opened while the form was up: the form is about THIS session, so it closes.
-    useEffect(() => setResuming(false), [sessionKey]);
+    // The page chip's attach form (`PagePick`), in the composer's place while it is up; about this session only.
+    const [attaching, setAttaching] = useState(false);
+    useEffect(() => { setResuming(false); setAttaching(false); }, [sessionKey]);
     const title = summary?.title || s?.title || summary?.task || s?.task || "Session";
     const waiting = (summary?.pendingApprovals ?? 0) > 0 && !!rt && mayCommand(rt, "approval.answer", { key: sessionKey, summary }, store.host.self);
     const jumpToApproval = () => (scroller.current?.querySelector(".astep-approve") as HTMLElement | null)?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -500,7 +538,7 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
                 </div>}
             {!native && waiting && (gateAway || !calm.value) ? <button class="chat-waiting" onClick={jumpToApproval}>Waiting on your approval<span class="chat-waiting-go">Review ›</span></button> : null}
             <div class="view chat-transcript fade-edges" ref={scroller} onScroll={onScroll}
-                onWheel={markUser} onTouchMove={markUser} onPointerDown={markUser} onKeyDown={markUser}>
+                onWheel={markScroll} onTouchMove={markScroll} onPointerDown={markTap} onKeyDown={markTap}>
                 <div ref={content}>
                     {bare ? <Lede title={title} rt={rt} summary={summary} id={id} store={store} sessionKey={sessionKey} native={native || modelBelow} /> : null}
                     <EarlierEdge store={store} sessionKey={sessionKey} scroller={scroller} rtName={rt?.name} truncated={truncated} />
@@ -532,8 +570,10 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
                     : <button class="chat-resume" onClick={() => setResuming(true)}>
                         <span class="chat-resume-what">The tab this run worked in has closed.</span><span class="chat-resume-go">Resume on a page</span>
                     </button>
-            ) : s && canDrive && !(noTab && canResume) ? <Composer s={s} multiline keys={{ learned: knowsKeys(keyUse.value), used: noteKeyUse }}
-                tools={composerTools(store, rt, summary, sessionKey, modelBelow)} />
+            ) : attaching && detached && id && rt ? <ResumeSession store={store} rt={rt} session={{ runtime: id.runtime, hash: id.hash }} extras={extras} attach
+                onResumed={() => setAttaching(false)} onCancel={() => setAttaching(false)} />
+            : s && canDrive && !(noTab && canResume) ? <Composer s={s} multiline keys={{ learned: knowsKeys(keyUse.value), used: noteKeyUse }}
+                tools={composerTools(store, rt, summary, sessionKey, modelBelow, () => setAttaching(true))} />
                 : s && rt && !(noTab && canDrive) ? <div class="chat-readonly">{!rt.online ? `${rt.name} is offline. You can read this session, and send to it once it is back.` : `This device may watch sessions on ${rt.name}, not drive them.`}</div>
                     : null}
             {filesShown ? <FilesPanel store={store} sessionKey={sessionKey} narrow={narrow} /> : null}

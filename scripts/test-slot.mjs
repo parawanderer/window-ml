@@ -531,9 +531,14 @@ export function submit({ cmd, cwd = process.cwd(), kind = "unit", workers = 1, m
     return { ticket: out.job.ticket, shared: out.shared, reaped };
 }
 
+/** How a spawned command's own end is recorded: its exit code, or null when a signal ended it. A wrapper that exits
+ *  128 for a signalled child still records null — the cool-off keys on the null, not on what the wrapper passed on. */
+export function exitOf(code, signal) { return code ?? (signal ? null : 1); }
+
 /** Mark a job ended with `exit` and start the next one. One its cap stopped ends `timedout`, with no footprint: its
- *  duration is the cap's, and would raise the next cap. One that ends with no exit code inside its first second (a
- *  signal, not a result) ends `lost`, with no footprint either. */
+ *  duration is the cap's, and would raise the next cap. One that ends with no exit code (a signal, not a result) ends
+ *  `lost` inside its first second and `done` after, with no footprint either way: a run killed part-way measured what
+ *  it held when it died, not what it costs. */
 export function finish(ticket, exit, { dir = slotDir(), deps = {}, peak = null } = {}) {
     let rec = null;
     withQueue(dir, (state) => {
@@ -545,7 +550,7 @@ export function finish(ticket, exit, { dir = slotDir(), deps = {}, peak = null }
         rec = j;
     }, deps);
     if (rec) (deps.leaveBench ?? leaveBench)(rec);
-    if (rec?.state === "done" && rec.peakRss && rec.durationMs >= MEASURE_MIN_MS && rec.jobs) {
+    if (rec?.state === "done" && rec.exit != null && rec.peakRss && rec.durationMs >= MEASURE_MIN_MS && rec.jobs) {
         try { fs.appendFileSync(path.join(dir, "footprints.jsonl"), `${JSON.stringify({ at: rec.endedAt, kind: rec.kind, jobs: rec.jobs, peakRss: rec.peakRss, perWorker: Math.round(rec.peakRss / rec.jobs), ...(rec.shape ? { shape: rec.shape } : {}), ...((rec.class ?? classOf(rec.shape)) ? { class: rec.class ?? classOf(rec.shape) } : {}), runs: rec.peakRuns ?? 1, durationMs: rec.durationMs, ...(rec.kind === "batch" && rec.durationMs > BATCH_OVERRUN_MS ? { overran: true } : {}), ticket })}\n`); } catch { /* unmeasured */ }
     }
     return rec;
@@ -638,12 +643,12 @@ export async function acquire({ cmd, cwd = process.cwd(), kind = "unit", workers
         if (q.job?.state === "running") {
             const peak = samplePeak();
             let done = false;
-            release = () => { if (done) return null; done = true; return finish(ticket, process.exitCode ?? null, { dir, peak: peak() }); };
+            release = (exit) => { if (done) return null; done = true; return finish(ticket, exit === undefined ? process.exitCode ?? null : exit, { dir, peak: peak() }); };
             process.once("exit", () => release());
             // What this run starts (a test that spawns test.mjs, test-isolated-bundle) is inside the slot, not behind it.
             Object.assign(process.env, { TEST_SLOT_TICKET: ticket, TEST_SLOT_JOBS: String(q.job.jobs) });
             log(grantLine(q.job));
-            return { jobs: q.job.jobs, ticket };
+            return { jobs: q.job.jobs, ticket, release };
         }
         if (!q.job || q.job.state !== "queued") throw new Error(`test-slot: ticket ${ticket} was ${q.job?.state ?? "removed"} before it ran`);
         if (signal?.aborted) { cancel(ticket, { dir }); throw signal.reason; }
@@ -694,10 +699,10 @@ async function runJob(ticket) {
     fs.writeSync(fd, `test-slot: ${ticket} in ${job.cwd} at ${job.head ?? "?"}${job.dirty ? ` (dirty ${job.dirty})` : ""}: ${cmdText(job.cmd)}\n${grantLine(job)}\n\n`);
     const peak = samplePeak();
     const child = spawn(job.cmd[0], job.cmd.slice(1), { cwd: job.cwd, env: { ...process.env, TEST_SLOT_TICKET: ticket, TEST_SLOT_JOBS: String(job.jobs) }, stdio: ["ignore", fd, fd] });
-    const code = await new Promise((r) => { child.on("error", (e) => { fs.writeSync(fd, `test-slot: could not start: ${e.message}\n`); r(127); }); child.on("exit", (c, s) => r(c ?? (s ? 128 : 1))); });
-    fs.writeSync(fd, `\ntest-slot: exit ${code}\n`);
+    const end = await new Promise((r) => { child.on("error", (e) => { fs.writeSync(fd, `test-slot: could not start: ${e.message}\n`); r({ code: 127 }); }); child.on("exit", (c, s) => r({ code: exitOf(c, s), signal: s })); });
+    fs.writeSync(fd, `\ntest-slot: ${end.code == null ? `killed by ${end.signal}: not a result` : `exit ${end.code}`}\n`);
     fs.closeSync(fd);
-    finish(ticket, code, { dir, peak: peak() });
+    finish(ticket, end.code, { dir, peak: peak() });
 }
 
 function printStatus(dir = slotDir()) {
@@ -730,9 +735,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === SELF) {
             if (refused) { console.error(`test-slot.mjs: refused: ${refused}`); process.exit(2); }
             console.log(`${ticket}${shared ? "  (the same tree and command was already queued: sharing its run)" : ""}\nwait: node scripts/test-slot.mjs wait ${ticket}\nlog:  ${path.join(slotDir(), `${ticket}.log`)}`);
         } else {
-            const { jobs } = await acquire({ cmd, kind, workers, maxTimeMs: maxTime }).catch((e) => { if (e.code !== "TEST_SLOT_REFUSED") throw e; console.error(e.message.replace("test-slot:", "test-slot.mjs:")); process.exit(2); });
+            const { jobs, release } = await acquire({ cmd, kind, workers, maxTimeMs: maxTime }).catch((e) => { if (e.code !== "TEST_SLOT_REFUSED") throw e; console.error(e.message.replace("test-slot:", "test-slot.mjs:")); process.exit(2); });
             const child = spawn(cmd[0], cmd.slice(1), { stdio: "inherit", env: { ...process.env, ...(jobs ? { TEST_SLOT_JOBS: String(jobs) } : {}) } });
-            child.on("exit", (c, s) => { process.exitCode = c ?? (s ? 128 : 1); });
+            // The wrapper still exits 128 for a signalled child; the RECORD is null, so the queue's cool-off sees one.
+            child.on("exit", (c, s) => { const code = exitOf(c, s); if (code == null) release?.(null); process.exitCode = c ?? (s ? 128 : 1); });
         }
     } else if (op === "wait" && rest[0]) {
         const job = await waitFor(rest[0]);

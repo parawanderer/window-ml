@@ -261,7 +261,7 @@ export function useTargetPick(store: ChatStore, rt: RuntimeInfo | undefined, ena
  * and the form used to take the transcript away to ask it — so deciding meant leaving, and changing your mind meant
  * finding the ×. It leaves the same way every other dialog here does (Escape, the backdrop, Cancel).
  */
-export function ResumeSession({ store, rt, session, onResumed, onCancel, extras }: {
+export function ResumeSession({ store, rt, session, onResumed, onCancel, extras, attach }: {
     store: ChatStore;
     rt: RuntimeInfo;
     session: { runtime: string; hash: string };
@@ -269,6 +269,9 @@ export function ResumeSession({ store, rt, session, onResumed, onCancel, extras 
     onCancel: () => void;
     /** what this device can fix here, for the permission a new tab may need (blank-start.ts) */
     extras?: ChatExtras;
+    /** the page chip's form (TABLESS_RUN.md, "Resuming with no page"): put the run on the tab picked and take no turn,
+     *  so no step budget is asked; the person's next message is the turn */
+    attach?: boolean;
 }) {
     const [busy, setBusy] = useState(false);
     // The budget it carries on with. A resume that re-homes a run and leaves it stopped is two presses for one
@@ -289,18 +292,18 @@ export function ResumeSession({ store, rt, session, onResumed, onCancel, extras 
         setBusy(true);
         try {
             // A refusal is already on screen as a notice, so the form stays as it is: pick somewhere else and retry.
-            const r = await store.send({ type: "session.resume", session, target: pick.target(), maxSteps: steps });
+            const r = await store.send({ type: "session.resume", session, target: pick.target(), ...(attach ? {} : { maxSteps: steps }) });
             if (r.ok) onResumed();
         } finally { setBusy(false); }
     };
     return (
         <Dialog onClose={onCancel} labelledBy="chat-res-h" describedBy="chat-res-p" wide>
-            <h2 id="chat-res-h">Resume this run</h2>
+            <h2 id="chat-res-h">{attach ? "Pick a tab" : "Resume this run"}</h2>
             {/* `inline`, not `fields`: the same pickers the start page uses, with the page's own icon on a tab and the
                 group rail down its list. The `fields` pair is a native `<select>` each, which reads as a different
                 product's form the moment it sits beside them. */}
             <div class="chat-dialog-form">
-                <div class="chat-dialog-pick"><span class="chat-dialog-lead">Resume on</span>{pick.inline}</div>
+                <div class="chat-dialog-pick"><span class="chat-dialog-lead">{attach ? "Attach to" : "Resume on"}</span>{pick.inline}</div>
                 {/* On its own row here too, and for the same reason: it is the widest thing either layout holds, and
                     beside the pill it squeezed the page's name to nothing. This dialog is also where it matters most
                     — a runtime with NO open tabs can only resume on a new one, so this is the whole answer then. */}
@@ -315,14 +318,14 @@ export function ResumeSession({ store, rt, session, onResumed, onCancel, extras 
                         onUrl={(u) => pick.useUrl(u)} onTabs={() => { pick.useTabs(); setAskingPage(false); }}
                         {...(canGrant && grantOrigin ? { grant: (o: string) => (grantOrigin(rt.id, o) ?? (async () => false))() } : {})} />
                 ) : null}
-                <div class="chat-dialog-pick"><span class="chat-dialog-lead">And give it</span>
+                {attach ? null : <div class="chat-dialog-pick"><span class="chat-dialog-lead">And give it</span>
                     <div class="chat-seg" role="radiogroup" aria-label="Steps to carry on with">
                         {STEP_BUDGETS.map((n) => (
                             <button key={n} type="button" role="radio" aria-checked={steps === n}
                                 class={`chat-seg-opt${steps === n ? " on" : ""}`} onClick={() => setSteps(n)}>{n} steps</button>
                         ))}
                     </div>
-                </div>
+                </div>}
                 <p id="chat-res-p" class="chat-resume-lost" data-field="lost">
                     The same run, not a new one: it keeps its hash and its history, and carries straight on from what
                     it had said, on the page you pick. It does not carry over live references to elements on the old page,
@@ -333,7 +336,7 @@ export function ResumeSession({ store, rt, session, onResumed, onCancel, extras 
             </div>
             <div class="chat-dialog-actions">
                 <button class="btn" onClick={onCancel}>Cancel</button>
-                <button class="btn primary" disabled={!ready || busy} onClick={() => void resume()}>{busy ? "Resuming…" : "Resume and go"}</button>
+                <button class="btn primary" disabled={!ready || busy} onClick={() => void resume()}>{attach ? (busy ? "Attaching…" : "Attach") : busy ? "Resuming…" : "Resume and go"}</button>
             </div>
         </Dialog>
     );

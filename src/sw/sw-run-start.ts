@@ -46,7 +46,7 @@ import { adoptOnTab } from "./adopt-run";
 import { holdStands } from "./nav-arrival";
 import { toPageUi } from "./sw-side-panel";
 import { resetTaskChain, setTaskTurnHost, taskTurnHasWork } from "./sw-tasks";
-import { isNoTab } from "./no-tab";
+import { isNoTab, NO_TAB_NAV_CLAUSE } from "./no-tab";
 import { refreshTaskRow } from "./sw-task-rows";
 
 /** Whether a run the worker builds offers `python_install`. On since the install step (docs/plan/repl/PACKAGES_INSTALL.md,
@@ -180,8 +180,6 @@ async function startMinted(tabId: number, tab: chrome.tabs.Tab | undefined, url:
 
 /** What a run started with no tab reads where a page's context would be: that there is none, and what still works. */
 const NO_TAB_CONTEXT = "This run has no tab: it started with no page. The tools that need a page answer that they need one; the others work. The person can bring this session to a tab.";
-/** Appended to {@link NO_TAB_CONTEXT} for a run that has `navigate`, which from no tab opens a tab (no-tab-nav.ts). */
-const NO_TAB_NAV_CLAUSE = " `navigate` to an absolute http(s) URL opens a tab there once the person approves, and the run goes on there.";
 
 /** A page context through the turn's scrub, absent when there is none. */
 const scrubbedContext = (scrub: TurnScrub, ctx: string | undefined): string | undefined => (ctx ? scrub.text(ctx) : ctx);
@@ -425,8 +423,9 @@ export async function userRunAction(hash: string, action: "send" | "continue", b
         // element, its files at rest and a long paste. The note goes to the model after it; the bubble never shows it.
         let note = "";
         let asIs: string[] = [];
+        let sent: TurnScrub | undefined;
         if (action === "send") {
-            const scrub = await forTurn({ asIs: asIsTokens(body.asIs) });
+            const scrub = sent = await forTurn({ asIs: asIsTokens(body.asIs) });
             const deps = { read: readPdfOffscreen, store: storeHeld, shelf, scrub };
             const files = await attachFiles(hash, checked.files, turn, deps);
             added.push(...files.added);
@@ -445,7 +444,8 @@ export async function userRunAction(hash: string, action: "send" | "continue", b
         if (action === "send" && !framed.text && !attached.length) return takeBack("none");
         // With a note, the bubble shows the words without it, as a display does.
         const plain = (note || asIs.length) && !framed.display ? { typed: framed.text, context: [] } : framed.display;
-        const display = plain && asIs.length ? { ...plain, asIs } : plain;
+        // The names sent as is, and where the scrub cut in the words the bubble shows (`withAsIs`).
+        const display = sent ? withAsIs(plain, sent, framed.text) as PromptDisplay | undefined : plain;
         const text = routed.notes ? (framed.text ? `${framed.text}\n\n${routed.notes}` : routed.notes) : framed.text;
         const steered = `${text}${note}`;
         const shown = attached.length ? { images: attached } : {};
