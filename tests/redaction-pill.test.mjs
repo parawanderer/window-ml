@@ -14,7 +14,8 @@ const { h, render } = createRequire(import.meta.url)("preact");
 const { scrubRegistry, registrySubs } = await import("../src/secret-registry.ts");
 const { splitCuts } = await import("../src/sidebar/transcript/turn-scan.ts");
 const { RedactedMark, UserText, redactedTip } = await import("../src/sidebar/transcript/user-text.tsx");
-const { PlainOutput } = await import("../src/sidebar/transcript/render-panel.tsx");
+const { PlainOutput, StrippedInside } = await import("../src/sidebar/transcript/render-panel.tsx");
+const { strippedInsideOf } = await import("../src/sidebar/transcript/turn-scan.ts");
 const { installServices, services } = await import("../src/sidebar/services.ts");
 const { secretAsked } = await import("../src/sidebar/settings/secret-asked.ts");
 const { withoutPageCuts, withoutPageWhy } = await import("../src/event-admission.ts");
@@ -159,6 +160,39 @@ test("the JSON export carries a step's `redactions`, offsets and names only; the
     const { md } = serializeSession(session);
     assert.match(md, /v \[REDACTED:PLUG_PASSWORD\]/);
     assert.doesNotMatch(JSON.stringify(sessionToJson({ ...session, steps: [{ ...session.steps[0], redactions: undefined }] })), /"redactions"/, "absent when nothing was cut");
+});
+
+// --- the step's "stripped inside" line: names and counts beside the output, never in it (slice 2) ---
+
+test("the line names each secret stripped inside the step once, sorted, as pills, with the total and its plural", () => {
+    const root = mount();
+    render(h(StrippedInside, { counts: { PLUG_PASSWORD: 2, DB_PASSWORD: 1 } }), root);
+    assert.deepEqual(pills(root), ["DB_PASSWORD", "PLUG_PASSWORD"]);
+    assert.match(root.textContent, /^3 secrets stripped inside this step: DB_PASSWORD, PLUG_PASSWORD$/);
+    render(h(StrippedInside, { counts: { PLUG_PASSWORD: 1 } }), root);
+    assert.match(root.textContent, /^1 secret stripped inside this step: PLUG_PASSWORD$/);
+    render(null, root);
+});
+
+test("UPGRADE and shape: a step with no `strippedInside` draws no line; a name the rule refuses or a count that is not a whole number above zero is dropped", () => {
+    const root = mount();
+    render(h(StrippedInside, { counts: undefined }), root);
+    assert.equal(root.textContent, "", "a step stored before slice 2");
+    assert.deepEqual(strippedInsideOf({ "lower case": 1, "[REDACTED:X]": 1, OK_NAME: 0, NEG: -1, FRAC: 1.5, STR: "2", GOOD: 2 }), { names: ["GOOD"], total: 2 });
+    assert.deepEqual(strippedInsideOf([["GOOD", 1]]), { names: [], total: 0 }, "an array is not the field's shape");
+    render(h(StrippedInside, { counts: { "lower case": 3 } }), root);
+    assert.equal(root.textContent, "", "nothing valid: no line");
+    render(null, root);
+});
+
+test("a page's event loses `strippedInside` too; the JSON export carries it, the Markdown export does not draw it", () => {
+    const ev = { kind: "agent-step", step: 1, result: "x", strippedInside: { [NAME]: 1 } };
+    assert.deepEqual(withoutPageCuts(ev), { kind: "agent-step", step: 1, result: "x" });
+    assert.equal(withoutPageWhy(ev).strippedInside, undefined);
+    const s = { ...session, steps: [{ ...session.steps[0], strippedInside: { [NAME]: 2 } }] };
+    assert.match(JSON.stringify(sessionToJson(s)), new RegExp(`"strippedInside":\\{"${NAME}":2\\}`));
+    assert.doesNotMatch(serializeSession(s).md, /stripped inside/);
+    assert.doesNotMatch(JSON.stringify(sessionToJson(session)), /strippedInside/, "absent when none");
 });
 
 // --- the Secrets section the click lands on ---

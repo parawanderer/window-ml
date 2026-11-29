@@ -449,6 +449,8 @@ export interface PageToolEnvelope {
     textValue?: string;
     /** The stored whole's length in characters (ToolResult.textChars). Same trust as `textValue`. */
     textChars?: number;
+    /** Where a scrub inside the tool cut (ToolResult.redactions). Same trust as `textValue`. */
+    redactions?: import("../secret-registry").RedactionCut[];
 }
 
 /** A resumable chat session persisted to chrome.storage.local for { save: true }

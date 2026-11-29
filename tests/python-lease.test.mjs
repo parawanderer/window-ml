@@ -358,6 +358,24 @@ test("task cancel answered 'ended' does not mark the task cancelled: a result th
 
 // --- tail ---
 
+test("a detached cell's tail cut by the scrub carries its cut, moved by the detach text before it (SECRET_HANDLES.md, \"Cuts made inside a tool\")", T, async () => {
+    const { _setRegistryForTest } = await import("../src/sw/sw-secret-registry.ts");
+    _setRegistryForTest([{ name: "PLUG_PASSWORD", value: "REALSECRET-4b1d-77" }]);
+    try {
+        tailAnswer = { running: true, text: "dsn \"x\"\npw=REALSECRET-4b1d-77\n" };
+        const c = await detached();
+        assert.ok(!c.r.text.includes("REALSECRET"), c.r.text);
+        assert.equal(c.r.redactions?.length, 1, JSON.stringify(c.r));
+        const [at, name] = c.r.redactions[0];
+        assert.ok(c.r.text.startsWith(`[REDACTED:${name}]`, at), `the cut is on its marker in the detach text: ${c.r.text.slice(at, at + 30)}`);
+        tailAnswer = { running: true, text: "" };
+        await done(c);
+        const plain = await detached();
+        assert.equal(plain.r.redactions, undefined, "nothing cut: no field");
+        await done(plain);
+    } finally { _setRegistryForTest([]); }
+});
+
 test("task tail sends PY_TAIL for the cell and returns the last `lines` lines under pyTailText's header", T, async () => {
     const c = await detached();
     tailAnswer = { running: true, text: "a\nb\nc\nd\n" };

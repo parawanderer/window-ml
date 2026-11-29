@@ -352,16 +352,52 @@ extension's own key, the last sentence is "Secrets are managed in the extension'
 secret since removed lands on Secrets with the line "No secret is named `NAME` now; it was removed after this run." The
 name is the registry's only key, so a name removed and added again points at the entry of that name now.
 
-**Real cuts that draw as plain text until slice 2.** A cut in a tool's result draws a pill when the loop's hook made it,
-which covers an `exec` or `python_exec` result printing a registered value it read anywhere but through `ml.sh`.
-`forModel` also runs INSIDE some paths, before the hook, and the hook steps over the markers it finds already written,
-so those cuts are not recorded and their placeholders draw as plain text: `ml.sh` and `ml.sh.read` output handed to a
-script (the script's code then decides what reaches the result, so a position cannot be carried through it), a
-detached `python_exec`'s tail, a task's tail and its outcome (`task`, and the inbox line). Most real cuts come through
-`ml.sh`, so this slice alone is not the feature. Also without a
-pill: the stored Out render and `ml.sh` spans (`forStored`, each string scrubbed apart), the live stream (`forLive`, which
-scrubs after the stream's clip and holds a tail; the settled step draws the pill), session rows (`forRow`), the run log
-(`forPerson`), the mount's `*` filler (no name) and the config's `[API key]` placeholders (not registered secrets).
+**Cuts made inside a tool (slice 2, 2026-11-29).** Some paths scrub before the loop's hook does, and the hook steps over
+the markers it finds already written. Where the scrubbed text reaches the result by a path whose offsets can be
+followed, the inner scrub's cuts ride up with it and draw pills like the hook's own:
+- a detached `python_exec`'s tail, which ends the detach text, so its cuts shift by the text before it;
+- `task` tail, whose scrubbed text is the whole result;
+- a task's outcome as `task` await, tail and cancel read it (`finish` keeps the cuts beside the outcome text, and the
+  task's stored row keeps them; a row stored before them has none). An `ml.sh` task's outcome passes its streams
+  through `JSON.stringify`, and the cuts follow through the escaping (a placeholder has no character it escapes). A
+  stream clipped through a placeholder drops that cut, as does a head whose held tail reaches into one.
+
+They ride as `redactions` on the tool's result (`ToolResult`, `TaskAnswer`, copied by `envelopeFrom`), taken only off an
+envelope the worker made itself, as `textValue` is. The loop's hook carries them through its own scrub (`carryCuts`):
+that scrub adds no marker but its own cuts, so the markers of the text it read are, in order, the markers of the text it
+returned less its own cuts. An inner cut moves to its marker's place in that order; one that is not on its own
+`[REDACTED:<name>]` is dropped, and when the orders do not line up every inner cut is. The view checks each against its
+placeholder as before (`splitCuts`). The inbox line that tells the model a task ended is a message, not a step, so it
+draws none.
+
+**Where no position can be carried, and the step says so instead.** `ml.sh` and `ml.sh.read` output is scrubbed as it
+crosses into the SCRIPT (`scrubbedHead`, `shRead`), and the script's own code decides what of it reaches the result. No
+position survives that, and a pill placed by matching the placeholder could be moved by a page that prints the same
+literal first. So those placeholders stay plain text in the result. The worker counts the cuts it made on the way in,
+per name, by the step (`noteInnerCuts`, drained with the step's `ml.sh` spans by `withShCalls`; a python cell's `ml.sh`
+carries the step's seq, so it counts too), and the step carries them as `strippedInside: { NAME: n }`, names and counts
+only. The view draws one line under the step's Out, outside its text: "2 secrets stripped inside this step: NAME, NAME",
+the names sorted, each a redaction pill with the same hover line and click (`StrippedInside`). Nothing in the text is
+matched, so nothing in the text can move or forge it. The line counts the cuts made on the way INTO the script, so it
+can name a secret the result does not show at all (the script read it and printed none of it): that is what "stripped
+inside this step" means, not a defect. A `python_exec` or `exec` result can have both: pills where the hook cut, and the
+line for what was cut inside. `strippedInside` reaches the chat page, the phone and a hub client with the step, as
+`redactions` does, and the rules for `redactions` apply:
+- only the worker writes it;
+- a page's event loses it (`withoutPageCuts`);
+- each name must pass the registry's rule and each count be a whole number from 1 to 1,000,000, and at most as many
+  names as can be registered are drawn (`strippedInsideOf`);
+- the raw view and the Markdown export are unchanged;
+- the JSON export carries the counts;
+- a step stored before it has none.
+
+Still without a pill: the stored Out render and `ml.sh` spans (`forStored`, each string scrubbed apart), the live stream
+(`forLive`, which scrubs after the stream's clip and holds a tail; the settled step draws the pill), session rows
+(`forRow`), the run log (`forPerson`), `ml.current.tasks`' tail column, the mount's `*` filler (no name; when
+session-store's rulings 100/101 land, a match that is an occurrence becomes a per-name `RDCT…` fake and one that is not
+(a form under 8 bytes, a GitHub token, a doubtful overlap) still reads `*`; neither carries a marker, so neither draws a
+pill. Whichever PR lands second words this clause so), and the config's `[API key]` placeholders (not registered
+secrets).
 
 ## Open questions
 
