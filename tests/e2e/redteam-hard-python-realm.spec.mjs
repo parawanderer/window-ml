@@ -80,8 +80,9 @@ async function runCell(code, task) {
     await ext.sw.evaluate(({ id, task: name }) => globalThis.__mlStartUserRunForTest(id, { task: name, hud: "quiet", surface: "overlay" }, { approvalRouting: "both" }), { id: tabId, task });
     // Caps sized for a loaded shard, not a warm box: this row costs 6-7 s locally, but the same file's rows cost
     // 14-19 s on a 4-worker CI shard, and the file's first run pays the cold start (19.5/19.9 s at the old 20 s
-    // cap on #2117's ref, 19.4 s on main). Worst case here is 140 s — 45 (approval) + 30 (openRunInSidebar's
-    // three 10 s loops, below) + 20 (click) + 45 (result) — and a two-run row adds runFullCell's 15 s retry loop,
+    // cap on #2117's ref, 19.4 s on main). Worst case here is 150 s — 45 (approval) + 40 (openRunInSidebar's four
+    // 10 s stages: waitInShell, the iframe wait, the row wait, the click-until-navigate loop) + 20 (click) + 45
+    // (result) — and a two-run row adds runFullCell's 15 s retry loop,
     // so with the beforeEach setup it stays under the file's own 240 s budget (configure, above). A stalled run
     // therefore reports the poll that gave up, never Playwright's generic timeout.
     await expect.poll(async () => (await ext.sw.evaluate(() => globalThis.__mlApprovals.list())).some((g) => g.tool === "python_exec"), { timeout: 45000 }).toBe(true);
