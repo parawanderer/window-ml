@@ -28,6 +28,8 @@ const VALUE = "hunter2-correct-horse";
 const subs = registrySubs([{ name: NAME, value: VALUE }, { name: "DB_PASSWORD", value: "db-pass-0000-xyz" }]);
 const mount = () => { const root = document.createElement("div"); document.body.appendChild(root); return root; };
 const pills = (root) => [...root.querySelectorAll(".utext-mark")].map((e) => e.textContent);
+/** Wait until `cond()` holds, up to `ms`: an effect runs after the frame, later still on a loaded CI runner. */
+const until = async (cond, ms = 3000) => { const end = Date.now() + ms; while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 5)); };
 
 // --- the scrub records where it cut, in the text it returns ---
 
@@ -165,7 +167,7 @@ test("the Secrets section says when the secret a pill named is gone, and clears 
     const root = mount();
     secretAsked.value = "OLD_TOKEN";
     render(h(SecretsSectionBody, { initial: { names: [NAME], count: 1 } }), root);
-    await new Promise((r) => setTimeout(r, 30));   // the line is state the effect sets: one more render
+    await until(() => root.querySelector(".secrets-gone"));   // the line is state the effect sets: one more render
     assert.match(root.querySelector(".secrets-gone")?.textContent ?? "", /No secret is named OLD_TOKEN now; it was removed after this run\./);
     assert.equal(secretAsked.value, null);
     render(null, root);   // a section left mounted would take the next test's ask
@@ -175,7 +177,7 @@ test("the Secrets section marks the row of a secret a pill named, with no line",
     const root = mount();
     secretAsked.value = NAME;
     render(h(SecretsSectionBody, { initial: { names: [NAME, "DB_PASSWORD"], count: 2 } }), root);
-    await new Promise((r) => setTimeout(r, 30));   // effects run after the frame
+    await until(() => secretAsked.value === null);   // the effect clears the ask, then marks the row in the same pass
     assert.equal(root.querySelector(".secrets-gone"), null);
     assert.ok(root.querySelector(`[data-secret-name="${NAME}"]`).classList.contains("set-marked"));
     render(null, root);
