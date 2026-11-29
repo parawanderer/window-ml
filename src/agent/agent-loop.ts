@@ -36,6 +36,7 @@ import { fileKindSaid, fileRef, fileSections, firstRead, isTextFile, LOOK_DOC_PA
 import { FILE_PREFIX } from "../pointers/token-prefixes";
 import type { PdfDoc } from "../pdf/pdf-read";
 import { CITABLE_TOOLS } from "../tools/tool-params";
+import { tableLiterals } from "../python/table-literals";
 
 export type Approval = "readonly" | "sandbox" | "same-origin" | "consented" | "self-source" | "user" | "denied" | "skipped" | "cancelled";
 /** What the loop knows about a tool besides running it: its name, whether it asks first, and where it runs. */
@@ -121,7 +122,7 @@ export interface AgentLoopDeps {
      *  the request goes out, so a surface can draw the call while it happens rather than back-dating a
      *  finished block over memory it already drew. Optional: a host that has no live surface omits it. */
     emitTurn?(ev: { step: number; phases?: import("../contract").GenPhase[] }): void;
-    emit?(ev: { step: number; seq?: number; pending?: boolean; thought?: string; reasoning?: unknown; tool?: string; arguments?: Record<string, unknown>; result?: string; modelResult?: string; token?: string; approval?: Approval; renderIn?: RenderDescriptor; renderOut?: RenderDescriptor; feedback?: ToolFeedback; usage?: unknown; elements?: unknown[]; reused?: import("../contract").ReusedGrant[]; streamOutput?: string; streamMarks?: [number, number][]; remoteMs?: import("../contract").RemoteTiming; shCalls?: import("../contract").ShCallSpan[] }): void;
+    emit?(ev: { step: number; seq?: number; pending?: boolean; thought?: string; reasoning?: unknown; tool?: string; arguments?: Record<string, unknown>; result?: string; modelResult?: string; token?: string; approval?: Approval; renderIn?: RenderDescriptor; renderOut?: RenderDescriptor; feedback?: ToolFeedback; usage?: unknown; elements?: unknown[]; reused?: import("../contract").ReusedGrant[]; streamOutput?: string; streamMarks?: [number, number][]; remoteMs?: import("../contract").RemoteTiming; shCalls?: import("../contract").ShCallSpan[]; cell?: import("./cell-facts").CellFacts }): void;
     // Mid-run STEERING (a.say()): drained at each step boundary (before the model call) — returns any user
     // messages queued since the last step, injected via pushUser so the model sees them on its next turn.
     // Omit → no steering. The queue lives in the caller's world (page handle / SW inbox).
@@ -150,6 +151,10 @@ export interface AgentLoopDeps {
      *  both exports draw it) and so a pointer's fuller capture, which a later `@tool:` read hands a script or the
      *  model. Omitted → unchanged. */
     scrubStored?<T>(value: T): Promise<T>;
+    /** What an `exec` or `python_exec` cell did (docs/spec/CELL_FACTS.md), asked once the step's approval and result are
+     *  final and carried on its DONE event. Recorded beside the step, never read by a decision and never shown to the
+     *  model. Omitted (a loop with no recorder outside the cell's realm, the page's) → the step has none: unknown. */
+    cellFacts?(name: string, seq: number, approval: Approval | undefined): Promise<import("./cell-facts").CellFacts | undefined>;
 }
 
 /** Where in a tool call's dispatch a throw happened: the read-only try, the auto-approve decision, the doomed-action
@@ -804,28 +809,25 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
         };
         return { value: derefPipe(v, TokenStore.slotOf(ref), pipe, limits), ...(warning ? { warning } : {}), meta };
     });
-    /** `python_exec` with a TABLE POINTER as a `tables` source (`tables: { df: "@tool:…" }`, or the single-source form).
-     *  The store lives here, so the loop resolves the pointer and hands the TABLE down by value (with the pointer's
-     *  name for the log); `ml.pythonExec` loads it, and refuses it when it is only a preview. Other sources pass through
-     *  untouched. A bad pointer, or one that is not a table, is an ERROR RESULT for the model to correct. */
+    /** `python_exec` whose code names a TABLE POINTER as an `ml.table("@tool:…")` literal (table-literals.ts). The store
+     *  lives here, so the loop resolves each such pointer and hands the TABLE down by value (with the pointer's name for
+     *  the log) as `_tablePointers`; a page-hosted cell reads it before the cell runs (ml-python.ts `hoistTables`), and a
+     *  worker-hosted one reads the pointer itself when the cell calls it. A bad pointer, or one that is not a table, is
+     *  held as its fault, which the cell's call raises at the line that names it. Null when the code names none. */
     const resolveTablePointers = (args: Record<string, unknown>, step: number): { args?: Record<string, unknown>; error?: string } | null => {
-        const tables = args?.tables;
-        const isRef = (v: unknown): v is string => typeof v === "string" && /^\s*@tool:/.test(v);
-        const refs = typeof tables === "string" ? (isRef(tables) ? [tables] : [])
-            : tables && typeof tables === "object" && !Array.isArray(tables) ? Object.values(tables).filter(isRef) : [];
+        if (typeof args?.code !== "string") return null;
+        const refs = [...new Set(tableLiterals(args.code).map((l) => l.src.trim()).filter((s) => /^@tool:/.test(s)))];
         if (!refs.length) return null;
-        const resolved = new Map<string, unknown>();
+        const resolved: Record<string, unknown> = {};
         for (const ref of refs) {
-            const { value: v } = tokenStore.resolveRef(ref.trim(), opts.labelMatch);
-            if (!v) return { error: memoryFault(ref.trim(), tokenStore.nearest(ref.trim()), step) };
-            if (!v.table) return { error: `@tool:${v.id} is ${describeToken(v)}, not a table, so python_exec cannot load it as a DataFrame. Pass a pointer to a table (a fetch_url of a CSV/TSV/Parquet/Arrow file, a python_exec that returned a DataFrame), a URL fetch_url read, a CSS selector, or 'current'.` };
-            // `value` names the WHOLE table in the value store when `table` is its preview: the loader reads that instead.
-            // Both hosts qualify — the worker gates the read itself, on the run it hosts or on the tab it gave the key
-            // to — so a page-hosted run loads the whole table rather than hitting the preview refusal.
-            resolved.set(ref, { ...v.table, pointer: `@tool:${v.id}${v.label ? ` (${JSON.stringify(v.label)})` : ""}`, ...(v.value ? { value: v.value } : {}) });
+            const { value: v } = tokenStore.resolveRef(ref, opts.labelMatch);
+            if (!v) { resolved[ref] = { error: memoryFault(ref, tokenStore.nearest(ref), step) }; continue; }
+            if (!v.table) { resolved[ref] = { error: `@tool:${v.id} is ${describeToken(v)}, not a table, so ml.table cannot read it as a DataFrame. Pass a pointer to a table (a fetch_url of a CSV/TSV/Parquet/Arrow file, a python_exec that returned a DataFrame), a URL fetch_url read, or a CSS selector.` }; continue; }
+            // `value` names the WHOLE table in the value store when `table` is its preview: the read takes that instead.
+            // Both hosts qualify: the worker gates the read itself, on the run it hosts or on the tab it gave the key to.
+            resolved[ref] = { ...v.table, pointer: `@tool:${v.id}${v.label ? ` (${JSON.stringify(v.label)})` : ""}`, ...(v.value ? { value: v.value } : {}) };
         }
-        const swap = (x: unknown) => (isRef(x) ? resolved.get(x) : x);
-        return { args: { ...args, tables: typeof tables === "string" ? swap(tables) : Object.fromEntries(Object.entries(tables as Record<string, unknown>).map(([k, x]) => [k, swap(x)])) } };
+        return { args: { ...args, _tablePointers: resolved } };
     };
     /** `look` at an ATTACHED DOCUMENT (`look({ doc: "@file:…", pages: "4" })`): the loop holds the shelf, so it draws the
      *  pages from the file's stored bytes and hands the images down, as for an image pointer. Null when the call names no
@@ -1315,7 +1317,12 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
             // beside it and not in a block of its own.
             const renderInWithDiff = revision && tr?.renderIn && (tr.renderIn.type === "code" || tr.renderIn.type === "python-in")
                 ? { ...tr.renderIn, revision } : tr?.renderIn;
-            deps.emit?.({ step, seq: s, tool: call.name, arguments: args, result, ...(tokenId ? { token: tokenId } : {}), ...(forModel !== result ? { modelResult: forModel } : {}), approval, renderIn: renderInWithDiff, renderOut: tr?.renderOut, feedback: tr?.feedback, elements: tr?.elements, reused: tr?.reused, ...(lastToolMs != null ? { toolMs: lastToolMs } : {}), ...(lastApproveMs != null ? { approveMs: lastApproveMs } : {}), ...(lastDispatchMs ? { dispatchMs: lastDispatchMs } : {}), ...(tr?.remoteMs ? { remoteMs: tr.remoteMs } : {}), ...(tr?.shCalls?.length ? { shCalls: tr.shCalls } : {}) });   // DONE (patches the START)
+            // The cell's recorded facts, after everything above has decided: a recorder that throws leaves the step without them.
+            let cell: import("./cell-facts").CellFacts | undefined;
+            if (deps.cellFacts && (call.name === "exec" || call.name === "python_exec")) {
+                try { cell = await deps.cellFacts(call.name, s, approval); } catch { cell = undefined; }
+            }
+            deps.emit?.({ step, seq: s, tool: call.name, arguments: args, result, ...(tokenId ? { token: tokenId } : {}), ...(forModel !== result ? { modelResult: forModel } : {}), approval, renderIn: renderInWithDiff, renderOut: tr?.renderOut, feedback: tr?.feedback, elements: tr?.elements, reused: tr?.reused, ...(lastToolMs != null ? { toolMs: lastToolMs } : {}), ...(lastApproveMs != null ? { approveMs: lastApproveMs } : {}), ...(lastDispatchMs ? { dispatchMs: lastDispatchMs } : {}), ...(tr?.remoteMs ? { remoteMs: tr.remoteMs } : {}), ...(tr?.shCalls?.length ? { shCalls: tr.shCalls } : {}), ...(cell ? { cell } : {}) });   // DONE (patches the START)
             pushed(() => deps.pushToolResult(messages, call, forModel), { seq: s, tool: call.name, truncated: cutBeforeModel(tr?.renderOut) });
             if (tr?.image) pendingImages.push({ image: tr.image, label: tr.imageLabel || "screenshot" });
             // Multiple images from one call (look's overlay + no-overlay) → each becomes its own inline image.
