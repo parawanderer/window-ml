@@ -11,6 +11,7 @@ import { DerefText } from "../tools/deref-read";
 import { pipeStages, derefPipe, TokenStore } from "../pointers/token-pipe";
 import { mlPipe, type PipeLimits } from "../pointers/text-pipe";
 import { fileSections } from "../pointers/file-pointer";
+import { lineCount } from "../attached-files";
 import type { PdfDoc } from "../pdf/pdf-read";
 import { mlJsonPath } from "../json-path";
 import { mlSchema } from "../ml/ml-schema";
@@ -44,7 +45,8 @@ export async function derefWhole(runId: string, deref: RunDeref, ref: string, st
     const base = deref(ref);
     const key = base.meta?.value, meta = base.meta;
     // An attached file is read here, every time, from the run's held rows: a PDF's read document as its `<page>`
-    // sections (what the dereference tool reads), a text file as itself. The key stays here; the caller gets the file.
+    // sections (what the dereference tool reads), a text file as attached (`data`, the resolver's key), with `lines`
+    // counted over the masked text read here. The key stays here; the caller gets the file.
     // Every caller here is CODE, which reads the file as the `/files` mount of the run's session gives it: its text
     // masked before any pipe runs, each secret's occurrence as the session's fake, and its name as a listing shows it (FILE_ATTACHMENTS.md, "Names under `/files`", rule 5). The model's
     // dereference tool does not come here.
@@ -55,7 +57,7 @@ export async function derefWhole(runId: string, deref: RunDeref, ref: string, st
         const stored = await readStoredText(key, runId, !stages.length && limits?.charge ? limits.charge : undefined);
         const body = fakeSecretText(meta.file.lines != null ? stored : fileSections(JSON.parse(stored) as PdfDoc), forms);
         const { value: _key, ...rest } = meta;
-        const file = { ...rest.file!, name: maskName(rest.file!.name, forms) };
+        const file = { ...rest.file!, name: maskName(rest.file!.name, forms), ...(rest.file!.lines != null ? { lines: lineCount(body) } : {}) };
         return { value: derefPipe({ id: meta.id, tool: meta.tool, kind: "text", out: body, t: 0, step: 0 }, "out", stages, limits), meta: { ...rest, file } };
     }
     if (!key || !meta || meta.table || meta.kind === "table" || TokenStore.slotOf(ref) === "in") {

@@ -332,6 +332,15 @@ Shane asked for it by name (2026-11-23, through the coordinator), ahead of steps
   resume writes the note afresh (the first went, unread, with the eviction), so the model reads the line once. Nothing new is kept,
   so `docs/dev/state.md` needs no row: the hold is its finished-run row's `bgRuns`, the note the declared `run.moved`.
   Row: `tests/no-tab-run.test.mjs`, "a run resumed with no tab and evicted before its next message is not held".
+- **The line is given once** (Shane, 2026-11-29, in the coordinator's session). A resume with no tab stores the note
+  it gives on the run's payload (`noTabTold`, run state `run.noTabTold`) and gives none when the note it would write is
+  string-equal to `noTabTold`, so an eviction after each turn does not repeat it. Every way onto a tab removes it (`offNoTab`: a move
+  between turns, a resume of a saved session onto a tab, and a turn's arrival on a page, which a navigate from no tab
+  and a move during a turn both are), so a run that had a tab and lost it is told again; so is one whose note reads
+  differently (another page, its Python names gone since). It is stored only with the turn that read it: evicted before
+  that turn, the note was never read, and the next resume gives it. A session saved before the field is given the line
+  once more at most. A page cannot set it (`PAGE_STRIPPED_KEYS`). Rows: `tests/no-tab-run.test.mjs`, "the no-tab note
+  given once".
 - Tests: `tests/no-tab-run.test.mjs`, "resuming with no tab"; `tests/chat-core.test.mjs`, `resumesOnSend` and the
   first send; `tests/e2e/chat-web.spec.mjs` and `tests/e2e/chat-page.spec.mjs` for the chip and the composer.
 

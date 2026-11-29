@@ -34,12 +34,15 @@ export interface FilePointer {
     read: number;
     /** The turn it was attached in, 1-based. */
     turn: number;
-    /** The value-store key of the read document (a JSON {@link PdfDoc}); a text file's text. */
+    /** The value-store key of the read document (a JSON {@link PdfDoc}); of a text file, its text after the turn's
+     *  scrub, which the model reads ({@link data}'s key when the scrub changed nothing). */
     doc: string;
-    /** The value-store key of the file's bytes. */
+    /** The value-store key of the file's bytes as attached, which `/files`, code's `ml.dereference` and `ml.sh.put`
+     *  read (a text file stored before 2026-11-29 holds its scrubbed text here, as `doc`). */
     data: string;
+    /** Of {@link data}. */
     sha256: string;
-    /** Characters of page text across the pages read (of a text file, its text). */
+    /** Characters of page text across the pages read (of a text file, of {@link doc}). */
     chars: number;
     /** Pages with a figure, and scanned pages, by number. */
     figures: number[];

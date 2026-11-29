@@ -40,9 +40,9 @@ differs by platform. A call run `host-plain` is bound by nothing.
 | `.netrc`, `.git-credentials`, `.pgpass` | held at a root's top, as above | unreadable at any depth | held at each root's top and under `$HOME`; deeper, readable |
 | Credential directories (`.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.password-store`, Keychains, `.config/gh`, `.config/gcloud`) | not a default of the browser copy | unreadable at any depth | masked under `$HOME` only |
 | `*.pem`, `id_*` and other secret-looking names inside a root | readable | READABLE; `rg pattern .` reads `root/key.pem` | the same |
-| A path a `hide` policy matches | held like a dotenv file; built (#2088) | not applied: a `spawn` carries no entry until window-ml-host#58 and its extension half | the same; then resolved when the call starts, so a file made later is readable to that call |
-| A path a `show` policy matches | released, readable and writable | not applied, as above | the same |
-| A held path NAMED in a call's marked path argument | not applicable | the call asks; approved, that path's READ is re-allowed for that call, and nothing else | the call asks; approved, the path is readable. Two DEFECTS at host 0.10.0 (the files-host lane's reading of `src/sandbox.rs`, 2026-11-24; the second checked by the coordinator): a named file at a root's top is also WRITABLE, and a named file under a credential directory unmasks the WHOLE directory for that call (`~/.ssh/id_ed25519.pub` named, the private key readable). Both are repaired on window-ml-host's main by its #59 (50430e62, 2026-11-24): a named secret opens only itself, for reading only. A released host carries the repair from the next tag after 0.10.0 |
+| A path a `hide` policy matches | held like a dotenv file; built (#2088) | read and write denied, by a rule after the template allow; built (window-ml-host#58, released in 0.11.0, and #2155) | resolved against the tree when the call starts and each match masked, so a file made later is readable to that call; past 256 matches the spawn fails; built, as for macOS |
+| A path a `show` policy matches | released, readable and writable | released by an allow after the denies, never over a credential directory; built, as above | not masked; built, as above |
+| A held path NAMED in a call's marked path argument | not applicable | the call asks; approved, that path's READ is re-allowed for that call, and nothing else | the call asks; approved, the path is readable. Two DEFECTS at host 0.10.0 (the files-host lane's reading of `src/sandbox.rs`, 2026-11-24; the second checked by the coordinator): a named file at a root's top is also WRITABLE, and a named file under a credential directory unmasks the WHOLE directory for that call (`~/.ssh/id_ed25519.pub` named, the private key readable). Both are repaired on window-ml-host's main by its #59 (50430e62, 2026-11-24): a named secret opens only itself, for reading only. Released in 0.11.0 |
 
 - **A hidden file's NAME is listed everywhere, and its content nowhere.** That is Shane's position (2026-11-24): the
   model should know a `.env` exists. No reader leaves the name out.
@@ -300,18 +300,22 @@ on real captured output in its PR.
   `scrubPersonInput`), so a token in it that is neither registered nor the extension's own key reaches the model until
   the shape detector (ruling 39, PR 3); a value that was transformed or only partly echoed (threat 2); a value
   registered after a session stored it (re-scrubbing stored sessions is a later slice); anything a pattern does not know
-  until PR 2 (the one pattern applied today is the GitHub token's shape, `GITHUB_TOKEN` in `src/secret-scrub.ts`); a script or model that already holds a guess can confirm it, by echoing the guess and seeing the marker;
-  the model's own tool arguments, which are not scrubbed; an approved page that drives a model can confirm a full guess
-  it already holds if the model repeats the marker, and learns no name; the page-world tool results of a page-hosted run
-  stay the page's own and are not scrubbed for the page; a page whose own text comes back in an error (a refusal that
-  quotes what it refused) can confirm that a guess equals a registered value, by seeing `[REDACTED]` where its text was,
-  though never which one; a registered value at rest in the value store behind a pointer (a `fetch_url` page's whole
-  text, a stored table) until PR 2 scrubs it where it is written: every model-bound read of it (a `@tool:` read, a
-  pipe's head, range or grep, the output of a script that called `ml.dereference`) crosses the scrub, so what remains is
-  the value at rest and an approved script that reads it and transforms it before printing; a registered value inside an
-  answer's `data` to a page (anything not under an error key) is not scrubbed, since the data is the handler's answer
-  and only the error text is the worker's own; `GET_CONFIG`'s answer to a page is not run through the registry, by
-  design, since what keeps a secret out of it is `publicConfig`'s fixed key list (`redteam-lifetimes-config.test.mjs`,
+  until PR 2 (the one pattern applied today is the GitHub token's shape, `GITHUB_TOKEN` in `src/secret-scrub.ts`); a
+  script or model that already holds a guess can confirm it, by echoing the guess and seeing the marker, and attempts
+  are unbounded, so any value the model can enumerate (a dictionary word, a default credential, a name plus a year, a
+  known-format token) is recoverable in a single call: the 8-character floor is a dictionary bound, not a length bound
+  (Shane, 2026-11-25, under ruling 113, whose mask widens the values this tests and not the mechanism); the model's own
+  tool arguments, which are not scrubbed; an approved page that drives a model can confirm a full guess it already holds
+  if the model repeats the marker, and learns no name; the page-world tool results of a page-hosted run stay the page's
+  own and are not scrubbed for the page; a page whose own text comes back in an error (a refusal that quotes what it
+  refused) can confirm that a guess equals a registered value, by seeing `[REDACTED]` where its text was, though never
+  which one; a registered value at rest in the value store behind a pointer (a `fetch_url` page's whole text, a stored
+  table) until PR 2 scrubs it where it is written: every model-bound read of it (a `@tool:` read, a pipe's head, range
+  or grep, the output of a script that called `ml.dereference`) crosses the scrub, so what remains is the value at rest
+  and an approved script that reads it and transforms it before printing; a registered value inside an answer's `data`
+  to a page (anything not under an error key) is not scrubbed, since the data is the handler's answer and only the error
+  text is the worker's own; `GET_CONFIG`'s answer to a page is not run through the registry, by design, since what keeps
+  a secret out of it is `publicConfig`'s fixed key list (`redteam-lifetimes-config.test.mjs`,
   #1942, enumerates it, no secret key among them), and a public value equal to a registered one reaches the model only
   through a crossing that scrubs it (a page-started request, or a tool result that read the page); when the registered
   secrets cannot be read, the stored scrub (`forStored`, which takes an object's keys as it takes its values) keeps a
@@ -717,8 +721,8 @@ model reads it, so what is stored is what the model saw. That point is, today:
 - an agent run's first turn (`buildMessages` in `agent-host.ts`, the task and the page context `firstUserTurn` adds),
   and a later turn (`pushUser`, a `say()` or a steer drained from the inbox);
 - the chat page's direct chat (`sw-chat.ts`), the typed words and the `<file>` blocks `frameFiles` adds;
-- an attachment's text when `sw-attach.ts` writes it to the value store, so the file is scrubbed at rest and every
-  read of its `@file:` pointer is too;
+- an attachment's text when `sw-attach.ts` writes the copy the model reads to the value store (`doc`; the file as
+  attached is kept beside it, "An attachment at rest, and `/files`" below);
 - the prompt string of a page-started call (`ml.agent`, `ml.step`, a page's model request). A page-started model
   request is already scrubbed by value in #1948 (`forBackendFromPage`); ruling 39 adds the shape detector there and
   the same scrub for a page-started run's task.
@@ -728,15 +732,11 @@ since the page reads the reply. An image is not scrubbed (the known limit of "Th
 string now crosses the shape detector and, under ruling 32, the `mask` confirm, so the timing-oracle remedy of "A
 secret the model never uses is stored hash-only" is required on this crossing as on the others.
 
-**An attachment at rest, and `/files`.** What is scrubbed at rest is the text `sw-attach.ts` writes to the value
-store, and what that is differs by kind. A PDF is stored twice: its bytes as attached, which are what `/files` serves
-(the `/files` section of `FILE_ATTACHMENTS.md`) and what its pointer's `bytes` and `sha256` describe, and its
-extracted text, scrubbed, which the dereference tool and code's `ml.dereference` read. A text file is stored ONCE, and
-scrubbed before it is stored: its `/files` copy is that scrubbed text, with each value registered by then as its
-`[REDACTED:<NAME>]`, and its pointer's `bytes`, `sha256` and `chars` are of the scrubbed text, so a hash of the
-`/files` copy, or a file written from it, is of the scrubbed text too, and two texts that differ only in such a value
-are one pointer. A long paste held as `@file:"pasted text"` is a text file in all of this. A read of either through the mount is a different crossing, with that section's same-length filler,
-which is what masks a value registered after the attach.
+**An attachment at rest, and `/files`.** A PDF and a text file are stored alike (ruling 132, 2026-11-29): `data`,
+the file as attached, which `/files`, code's `ml.dereference` (masked at read) and `ml.sh.put` read and the pointer's
+`bytes` and `sha256` describe, and `doc`, its text after this scrub, which the model reads. The rows, every reader and
+the upgrade: `FILE_ATTACHMENTS.md`, "A text file at rest: the bytes as attached, and a scrubbed copy". A long paste
+held as `@file:"pasted text"` is the person's message and stays one row, scrubbed as the turn is.
 
 **Sessions stored before this.** A session stored before this lands holds the person's turns unscrubbed. Such a turn
 is scrubbed when it crosses to the model on a resume (`forModelHistory`), with every exemption absent, and is not
@@ -1371,20 +1371,25 @@ file narrows. A `hide` on a dotenv file still hides it whole.
 
 **The grammar is dotenv, and there is one masker.** Version 1 reads one grammar: a line is blank, a comment, or
 `KEY=VALUE` with an optional `export`, the value bare, single-quoted or double-quoted, a double-quoted value possibly
-running over lines. A `mask` entry on any file is read with it. A line the grammar cannot read is masked WHOLE, its
-key included, so an unknown shape fails closed. The masker is one Rust crate built native for the host and to
-WebAssembly for the extension's reader (as window-ml-host#57 does for the describer), so both mask the same bytes; a
-shared vector file pins them. JSON, YAML and TOML are not read in this version: a `mask` on one masks every line,
-which is `hide` with the line count showing.
+running over lines. A `mask` entry on any file is read with it. A line the grammar cannot read is masked WHOLE, its key
+included, so an unknown shape fails closed. Its fake is ruling 101's shape at the line's length in bytes, its newline
+excluded, derived with the line's ordinal among the file's unparseable lines (`#1`, `#2`, and so on) as the name, since
+it has no key; a line of 1 to 7 bytes is `*` at its length. The masker is one Rust crate built native for the host and
+to WebAssembly for the extension's reader (as window-ml-host#57 does for the describer), so both mask the same bytes; a
+shared vector file pins them. JSON, YAML and TOML are not read in this version: a `mask` on one masks every line, which
+is `hide` with the line count showing.
 
 **What a read shows.**
 
 - *Keys, comments, quotes and layout* are as written. A comment is not parsed for values: a secret pasted into a
   comment is read, a stated limit.
 - *A value of 8 or more bytes* is replaced by its fake: ruling 101's shape (`RDCT`, then `[A-Za-z0-9]` to the value's
-  length) and derivation, with the name `<KEY>` and the session's fake key. The quotes stay; the fake is what is
-  between them. Two files with the same key and length show the same fake, which says nothing, since no value is an
-  input.
+  length) and derivation, with the name `<KEY>` and the session's fake key. The quotes stay; the fake is what is between
+  them. Two files with the same key and length show the same fake, which says nothing, since no value is an input.
+  Ruling 101's re-derivation applies: a masked fake equal to, inside or around another of the session's fakes or a
+  registered value's form is derived again with the counter raised. The host derives the masked copy's fakes with the
+  same key, but no registered value reaches it, so on the host the check covers the call's masked fakes and values only,
+  and a masked fake equal to a registered value's form (about 2^-23.8 a pair at 8 bytes) is a stated limit there.
 - *A value of 1 to 7 bytes* is `*` at its length. *An empty value* is empty. The mask is total: `PORT=3000` reads
   `PORT=****`. A person who wants a file's settings read marks the file `show` and registers its secrets; a per-key
   `show` is not designed.
@@ -1392,43 +1397,68 @@ which is `hide` with the line count showing.
 - *The same bytes for every reader of the masked copy*: `ml.fs`, Python's mount, the file browser's content view, an
   `@file:` reference, and a described tool run by the host.
 
-**The write-back, by key.** A mediated write is the one of rulings 100 and 101: an `ml.fs` write member, a Python
-file's close, and the host's `put`, `write` and `commit`. For a masked file the splice is by KEY, not by occurrence of
-a form. The new content is read with the grammar. For the k-th line of a key `K`, the current file's k-th value of `K`
-is restored when the written value is a well-formed fake of `K` at the written value's own length, or a run of 1 to 7
-`*`. The test is on the written value alone, never "equal to what a read shows now": the person may have changed the
-value, and its length, between the model's read and its write, and a stale fake must still restore the person's new
-value instead of landing over it. `K` is in the derivation, so a fake moved to another key lands as a fake. Any other
-value lands as written: that is the model setting a key, which the write's own policy judged. A key not in the new
-content is removed; a new key lands. A k past the file's last `K` takes the first `K`'s value, the default of ruling
-100's open point. Bytes are restored only into the file they came from, resolved by the holder: a fake written to any
-other path stays a fake, so a copy of a masked file made from a read is a file of fakes. A value of 1 to 7 `*` meant
-literally restores the current value, whatever its length: a stated limit.
+**The write-back, by key.** A mediated write is the one of rulings 100 and 101: an `ml.fs` write member, a Python file's
+close, and a mount's `store`, `write` and `commit` on the host (not `put`, which targets a root path the worker cannot
+read: AMENDED 2026-11-29, as ruling 100's host half was built, window-ml-host#61). For a masked file the splice is by
+KEY, not by occurrence of a form. The new content is read with the grammar. For the k-th line of a key `K`, the current
+file's k-th value of `K` is restored when the written value is a well-formed fake of `K` at the written value's own
+length, or a run of 1 to 7 `*`. Well-formed means ruling 101's derivation for `K` at that length, counter 0 upward, to
+the first counter its collision check accepts, the same walk the read made; nothing is kept between the read and the
+write, and a fake from before a registry change that moved the counter is dead, as ruling 101 states. A dead fake
+written back (the shape `RDCT…` at the value's length, but not one the walk derives now) is text and lands as written,
+ruling 101's rule for a dead fake. The test is on the written value alone, never "equal to what a read shows now": the
+person may have changed the value, and its length, between the model's read and its write, and a stale fake must still
+restore the person's new value instead of landing over it. `K` is in the derivation, so a fake moved to another key
+lands as a fake. Any other value lands as written: that is the model setting a key, which the write's own policy judged.
+A key not in the new content is removed; a new key lands. A written line that does not parse is restored by the ordinal
+its fake derives to, not by its position: the holder derives the current file's whole-line fakes once, as a read does,
+and a written line equal to the fake of `#j` restores the current file's j-th unparseable line wherever it sits in the
+new content. A line copied twice restores the same bytes twice, from the same file. So a line inserted or deleted above
+moves no other line's restore, which matters because a `mask` on a JSON, YAML or TOML file makes every line a `#k` fake.
+A written `RDCT…` line equal to no current fake is a dead fake and lands as written, as ruling 101 states. Two stated
+limits: a line the person changed in length between the model's read and its write no longer has the fake the model
+holds, so that stale fake lands as written over the person's line; and a run of 1 to 7 `*` carries no ordinal, so it
+restores by position, the k-th unparseable line of the new content taking the current file's k-th, and a line inserted
+or deleted above it shifts it. Any other line that does not parse lands as written. A k past the file's last `K` takes
+the first `K`'s value, the default of ruling 100's open point. Bytes are restored only into the file they came from,
+resolved by the holder: a fake written to any other path stays a fake, so a copy of a masked file made from a read, to a
+path no mask decides, is a file of fakes. A fake read from file B is the same as file A's at the same key and length, so
+writing it into A restores A's value, from A: no value crosses between files. A value of 1 to 7 `*` meant literally
+restores the current value, whatever its length: a stated limit.
 
 - *The offscreen document as holder* splices inside the store's commit, as under rulings 100 and 101.
-- *The host as holder* splices at `commit`, not at `put`: `put` only resolves the target and holds the parent
-  directory, and the bytes arrive in `write` chunks. At `commit` the host reads the current file through the held
-  parent descriptor (no symlink followed), splices, and renames the result over it. A read at `put` would race the
-  person's own edit. No value crosses to the worker.
-- *The protocol change.* Today `put` refuses a dotenv target outright (`Protected`, with no verdict that allows it). A
-  by-key write says so (`mask: true` on the `put`), and the host accepts the flag only when a `mask` entry of that
-  `put` decides the target; without the flag a dotenv target stays refused. The host declares `mask` in `hello`.
+- *The host as holder* splices at the store's `commit`, not at `store`: `store` only resolves the target, judges its
+  basis and holds the parent directory, and the bytes arrive in `write` chunks. At `commit` the host reads the current
+  file through the held parent descriptor (no symlink followed), splices, and renames the result over it, as ruling
+  100's splice does (window-ml-host PROTOCOL.md, "The splice"). A file changed between `store` and `commit` is not
+  spliced: the commit is refused as `ChangedSinceJudged` (row 14). A read at `store` would race the person's own edit.
+  No value crosses to the worker.
+- *The protocol change.* `store` does not refuse a dotenv target: `stat` reports it `secret: true` and the worker's
+  judge asks on it (`judgeMount`, "the name looks like a secret"). A by-key write says so (`mask: true` on the `store`),
+  and the host accepts the flag only when a `mask` entry of that `store` decides the target. A `store` to a target a
+  `mask` entry of that store decides, sent without `mask: true`, is refused by the host (`BadRequest`), and the worker
+  always sets the flag for such a target: a by-key write already lands as written any content that holds no fake, so
+  nothing needs a plain store there, and one would land the fakes once the person answered the ask. A dotenv name no
+  `mask` decides keeps the plain store behind `judgeMount`'s ask. The host declares `mask` in `hello`.
 - *What the commit keeps.* The by-key commit keeps the target's mode, and its owner where it can; a plain commit's
   mode (0666 less the umask) would turn a 0600 `.env` world-readable. Extended attributes and ACLs are copied where
   the platform allows. A hard link to the file is broken by the rename, as for any commit. `commit`'s `size` and
   `sha256` describe the bytes that LANDED, which differ from the bytes sent; the worker does not compare them with
   what it sent.
-- *A policy may allow the overwrite (RULING 115, Shane, 2026-11-24, in the coordinator's session: "This call is
-  fine").* A by-key write is to an existing file, and today an existing file always asks, whatever a policy allows
-  (`decidePut`, [shell.md](../dev/shell.md)), so every edit of a masked `.env` on a host root would raise a card that
-  becomes a click-through. For a by-key write to a path a `mask` entry decides, and for nothing else, an `allow`
-  policy of the write's consumer may answer the ask, and the worker then sends `replace: true` on its word. The reason
-  it is safe to free: the splice can only add, change or remove keys, and exposes no value. With no such policy the
-  write asks, as before. Every other overwrite of an existing file keeps asking whatever a policy allows. The card of
-  the first such write offers the policy ("always allow edits to this masked file"), scoped to the session by default.
-- *The fake key.* The session's fake key goes to the host on a `put` (for the write-back) and on a `spawn` (for the
+- *A policy may allow the overwrite (RULING 115, Shane, 2026-11-24, in the coordinator's session: "This call is fine").*
+  A by-key write is to an existing file, and today an existing file always asks, whatever a policy allows (`decidePut`,
+  [shell.md](../dev/shell.md)), so every edit of a masked `.env` on a host root would raise a card that becomes a
+  click-through. For a by-key write to a path a `mask` entry decides, and for nothing else, an `allow` policy of the
+  write's consumer may answer the ask, and the worker then sends `replace: true` on its word. AMENDED 2026-11-29: the
+  by-key write is a mount `store`, whose ask on a dotenv name is `judgeMount`'s `secret` row, not `decidePut`'s; the
+  same `allow` answers that row for a by-key write to a masked path and for nothing else, and `store` needs no
+  `replace`, since its judged basis already names the file it replaces. The reason it is safe to free: the splice can
+  only add, change or remove keys, and exposes no value. With no such policy the write asks, as before. Every other
+  overwrite of an existing file keeps asking whatever a policy allows. The card of the first such write offers the
+  policy ("always allow edits to this masked file"), scoped to the session by default.
+- *The fake key.* The session's fake key goes to the host on a `store` (for the write-back) and on a `spawn` (for the
   masked copy). It is no secret of the person's: a fake has no value as input, and a restore is bound to the file and
-  the key's name. Over the hub a `put` is refused (reason `scope`), so there is no by-key write over the hub; a
+  the key's name. Over the hub a `store` is refused (reason `scope`), so there is no by-key write over the hub; a
   relayed `spawn` carries the key sealed. So the fake key does reach a host on both transports.
 - *`stdoutTo` is not a mediated write.* It is not built. When it is, the host redirects the program's output to the
   file itself, nothing crosses `put`, and a masked target is refused.
@@ -1442,16 +1472,23 @@ literally restores the current value, whatever its length: a stated limit.
 | Any write by a program not allowed for the file | denied | fails (EROFS; EBUSY for a rename over it or a remove, since the path is a mount point) |
 | A program allowed for the file | reads the real file and writes it IN PLACE | the same |
 
-The masked copy is made when the call starts and removed when it ends.
+The masked copy is made when the call starts and removed when it ends. The deny is by name, independent of the rewrite
+table: a spelling that resolves to the masked file and is not in the table (another case on a case-insensitive volume, a
+`..` route) meets the deny alone and fails closed.
 
 - *The rewritten operand shows.* On macOS `grep KEY .env other` prints the copy's path as the file's name, and a
   program that branches on the basename sees another name. Stated, not repaired.
 - *An allowed program's writes.* The default holds deny writes too (Seatbelt's `file-write*` on the dotenv names; on
-  Linux a read-only bind, and Landlock). An allowed program's call is exempted from them for the files its entry
-  names, for a write in place. A writer that makes a temporary file and renames it over the original fails at a root's
-  top under `write: "roots"`, where names directly under a root cannot be created, removed or renamed, and on macOS at
-  any depth when the temporary file's name is itself a dotenv name (`.env.tmp`, an editor's `.env.swp`). That is a
-  stated limit of this version.
+  Linux a read-only bind, and Landlock). An allowed program's call is exempted from them for the files its entry names,
+  for writing their content in place and for nothing else: unlink, rename and link stay denied. Seatbelt splits these
+  (measured by the files-host lane, 2026-11-29, Darwin 25.6: under a `file-write*` deny with a `file-write-data` allow
+  on the file, a write in place, an append and a truncate run, and an unlink, a rename away, a rename over it, a hard
+  link, a `chmod` and setting its times are denied). On Linux the real file is bound read-write over itself, a mount
+  point, so a write in place lands and a rename over it or a remove fails with EBUSY and a link with EXDEV (not measured
+  yet; a row of slice 3). A writer that makes a temporary file and renames it over the original fails at a root's top
+  under `write: "roots"`, where names directly under a root cannot be created, removed or renamed, and on macOS at any
+  depth when the temporary file's name is itself a dotenv name (`.env.tmp`, an editor's `.env.swp`). That is a stated
+  limit of this version.
 - *Finding the files: one walk per root.* `default:dotenv` as a `mask` needs a pattern kind the hide list lacks, a
   BASENAME at any depth under a root (a hide pattern is absolute, with a fixed number of segments and no `**`). The
   host walks each root once per call for all such entries together, not once per entry, without following symlinks.
@@ -1475,37 +1512,48 @@ The masked copy is made when the call starts and removed when it ends.
 - *A file made after the call starts*, or renamed over the path, is not covered for that call (the hide list's stated
   limit). `host-plain` is bound by nothing, as today.
 
-**An allowed program.** The entry is a `show` scoped to a call: `show <pattern> for <program>`, where `<program>` is
-the resolved executable and, when the person pins it, a list of files with their SHA-256 (the script, a lock file,
-whatever the card listed). The model proposes it on a card that says "let `<program>` read the real `<file>`", or the
-person writes it. With it, a call of that program reads the real file and may write it in place, and does not ask on
-its account. Nothing else changes for the call: its own policy still judges whether it runs.
+**An allowed program.** The entry is a `show` scoped to a call: `show <pattern> for <program>`, where `<program>` is the
+resolved executable and, when the person pins it, a list of files with their SHA-256 (the script, a lock file, whatever
+the card listed). The model proposes it on a card that says "let `<program>` read the real `<file>`", or the person
+writes it. With it, a call of that program reads the real file and may write it in place, and does not ask on its
+account. Nothing else changes for the call: its own policy still judges whether it runs. A call that adds an environment
+variable outside SHELL.md's FREE list does not get the `show`: it asks. SHELL.md's REFUSED list (`LD_*`, `DYLD_*`,
+`NODE_OPTIONS`, `PYTHONSTARTUP` and their kind) never runs, approved or not.
 
-- *The pin.* The host hashes each pinned file when the call starts. A mismatch makes the call ASK, on a card that
-  names the file that changed since the person allowed it and offers "allow and update the pin". No `allow` policy
-  answers that ask, and nothing but the person's approval moves a pin: a pin the model could move by editing the file
-  would be no mitigation. A mediated write to a pinned file is not itself gated on the pin's account.
+- *An interpreter.* A `show` for an interpreter (`python3`, `node`, `bash` and their kind) with no pinned script list is
+  allowed only with a card line saying it is a `show` on the model's own code: the model writes what the interpreter
+  runs.
+
+- *The pin.* The host hashes each pinned file when the call starts. A file changed since the hash the person allowed
+  makes the call ASK, on a card that names the file, shows its hash before and after and whether a mediated write of
+  this session changed it, and offers "allow and update the pin". macOS has no `fexecve`, so the host cannot run the
+  bytes it hashed: the pinned files are write-denied to the call's own sandbox for the call, and a change by another
+  process between the hash and the program's read is a stated residual. No `allow` policy answers that ask, and nothing
+  but the person's approval moves a pin: a pin the model could move by editing the file would be no mitigation. A
+  mediated write to a pinned file is not itself gated on the pin's account.
 - *Unpinned* is permitted and is the person's choice; the card says in one line that the model can then change what
   the program does with the values.
 
 **The scrub of what a program prints.**
 
-- *By the host, for every call.* When a call starts, the host holds the values of the masked files its walk found
-  under the call's roots, those of 8 or more bytes but for the common-settings list, in memory for that call. The
-  call's output is scrubbed as it is WRITTEN to the host's store, by the masker crate, in the registry's forms (as
-  written, JSON, percent, base64, shell). A match reads `[REDACTED:<KEY>]`, naming the dotenv key, which is not
-  secret. This covers the allowed program and every other program alike: a `docker inspect` that prints the same value
-  is scrubbed though it never opened the file. No value leaves the host for this.
+- *By the host, for every call.* When a call starts, the host holds the values of the masked files its walk found under
+  the call's roots, those of 8 or more bytes but for the common-settings list, in memory for that call. The call's
+  output is scrubbed as it is WRITTEN to the host's store, by the masker crate, in the registry's forms (as written,
+  JSON, percent, base64, shell). It catches a direct print in those forms; any other encoding, or a value inside a
+  larger encoded envelope, passes. A match reads `[REDACTED:<KEY>]`, naming the dotenv key, which is not secret. This
+  covers the allowed program and every other program alike: a `docker inspect` that prints the same value is scrubbed
+  though it never opened the file. No value leaves the host for this.
 - *Every channel, by enumeration:* stdout, stderr, each pipe stage's stderr, a head, a later `read` range, `peek`, and
   the `diff` body. The `diff` shows a changed file's content before and after, so it also WITHHOLDS every path a
   `mask` decides, as it withholds a secret-looking name today, and the blob rule that catches `cp .env notes.txt`
   extends to masked paths. A value an allowed program writes during the call (a rotated key) was not held at the start
   and is not scrubbed from that call's output: a stated limit, which the withheld `diff` narrows.
 - *At write time, with a holdback.* The scrub keeps back the longest form's length less one byte, so a value split
-  across two chunks is caught. A scrub at `read` time would miss a value cut by a range's edge, and two overlapping
-  ranges would disagree. What follows: `done`'s `size` and `sha256` describe the scrubbed stream and `read` offsets
-  index it; `outputCap` counts raw bytes, the kept part is scrubbed, and a partial match at the cut is dropped, never
-  shown; `peek` trails the program by up to the holdback.
+  across two chunks is caught. The holdback is per stream: a value split across stdout and stderr is not matched, a
+  stated limit. A scrub at `read` time would miss a value cut by a range's edge, and two overlapping ranges would
+  disagree. What follows: `done`'s `size` and `sha256` describe the scrubbed stream and `read` offsets index it;
+  `outputCap` counts raw bytes, the kept part is scrubbed, and a partial match at the cut is dropped, never shown;
+  `peek` trails the program by up to the holdback.
 - *What it costs* (the files-host lane's measurement, 2026-11-24: aho-corasick 1.1.5, one thread, an Apple M5 Pro, 256
   MiB inputs, a value straddling every chunk boundary caught, chunked output identical to one pass). With 256 values
   (1,088 patterns, the longest 158 bytes) an explicit DFA scrubs about 700 MiB/s with no match and about 280 MiB/s
@@ -1538,10 +1586,21 @@ its account. Nothing else changes for the call: its own policy still judges whet
 **Stated limits.**
 
 - A model that can change what an allowed program runs can make it print a value cut, reversed or encoded past the
-  scrub. The pin is the mitigation; unpinned, there is none.
+  scrub. The pin covers the files its card listed, which the model drafted, and nothing else the program loads: an
+  import (`sitecustomize.py`, a `PYTHONPATH` entry, `node_modules`, a dlopened `.so`, a plugin directory) is outside it.
+  Within those files the pin is the mitigation; unpinned, there is none.
 - A value under 8 bytes, or on the common-settings list, is masked on read and not scrubbed from output.
-- A guess that comes back redacted confirms itself. A model can print candidates and see which is replaced. The 8-byte
-  floor and the common-settings list bound it to values that are hard to guess.
+- A guess that comes back redacted confirms itself. A model can print candidates and see which is replaced. The call's
+  set holds every masked file's values under its roots and the registry scrub every registered value, so every scrubbed
+  surface is the oracle (a program's output, a page's echoed text, a tool's output), not only an allowed program's
+  stdout. The redaction names the key, so a hit says "this string is the value of KEY", and for values that collide the
+  model learns which is which. The 8-byte floor and the common-settings list leave values that are hard to guess by an
+  unguided model; attempts are unbounded, and one call can test millions of candidates. Any value the model can
+  enumerate (a dictionary word, a default credential, a name plus a year, a known-format token) is recoverable in a
+  single call, so the floor is a dictionary bound, not a length bound; a high-entropy key cannot be found this way. What
+  stands between a confirmed value and a leak is the cost of finding it and the gates on sending it (the fetch gate, the
+  sandbox's network allowlist). Detecting the behaviour (many candidates printed, a redaction in the output of a program
+  that never opened the file) is not designed, and there is no redaction budget (Shane, 2026-11-25).
 - On macOS a program that loads `.env` without naming it in a marked path operand must be an allowed program, or its
   read fails.
 - A hard link to a masked file under another name reads the real values (the red team's shape D on window-ml-host#59),
@@ -1550,12 +1609,12 @@ its account. Nothing else changes for the call: its own policy still judges whet
   is also in a masked file under the call's roots, or registered.
 - A value's length is shown.
 
-**Slices, in order.** (1) The masker crate, with the grammar's vectors, native and WebAssembly (the files-host lane,
-on window-ml-host#57's pattern). (2) The reader: `mask` in the `files` consumer, the masked read and the by-key
-write-back in the store, session registration, the default switched in the browser's copy (the session-store lane's
-reader). (3) The host: the basename pattern kind and the one walk, the masked copy on both platforms, `mask: true` on
-`put` and the splice at `commit`, the output scrub, the default switched (the files-host lane). (4) The scoped `show`,
-its card and the pin. None is scheduled; the red team gets this section as its target before slice 2 opens.
+**Slices, in order.** (1) The masker crate, with the grammar's vectors, native and WebAssembly (the files-host lane, on
+window-ml-host#57's pattern). (2) The reader: `mask` in the `files` consumer, the masked read and the by-key write-back
+in the store, session registration, the default switched in the browser's copy (the session-store lane's reader). (3)
+The host: the basename pattern kind and the one walk, the masked copy on both platforms, `mask: true` on `store` and the
+splice at `commit`, the output scrub, the default switched (the files-host lane). (4) The scoped `show`, its card and
+the pin. None is scheduled; the red team gets this section as its target before slice 2 opens.
 
 **Rows, for whoever builds it.** Each is a test that fails first.
 
@@ -1570,7 +1629,8 @@ its card and the pin. None is scheduled; the red team gets this section as its t
 4. A changed value lands; a removed key is removed; a duplicated key maps by position; `K=***` over a three-byte value
    restores it; a fake read BEFORE the person changed the value's length restores the new value; a fake of `K` written
    under another key lands as a fake.
-5. A fake written to another file, a renamed or symlinked path included, stays a fake, in the store and on the host.
+5. A fake written to another file that no `mask` decides, a renamed or symlinked path included, stays a fake, in the
+   store and on the host.
 6. A program not allowed for the file cannot write, truncate, append to, rename over or remove it, on each platform;
    on Linux it reads the masked copy at any depth; on macOS a read by a call with no manifest, by a path inside an
    unsplit flag, and by a walk is refused.
@@ -1588,11 +1648,10 @@ its card and the pin. None is scheduled; the red team gets this section as its t
 13. Nothing of a value, a fake's derivation input or the fake key in the run log, the export, the backup or an error's
     text.
 
-14. The host's `put`: without `mask: true` a dotenv target is refused as today; with it and no `mask` entry deciding
-    the target, refused; a 0600 file is 0600 after a by-key commit; the file changed between `put` and `commit` is
-    spliced against its content at `commit`. `decidePut`: a by-key write to a masked path asks with no policy and runs
-    under an `allow`; the same `allow` does not free an overwrite of a file no `mask` decides, nor a write to the
-    masked path without `mask: true`.
+14. The host's `store`: `mask: true` with no `mask` entry deciding the target is refused; a 0600 file is 0600 after a
+    by-key commit; the file changed between `store` and `commit` is refused as `ChangedSinceJudged`. The judge: a by-key
+    write to a masked path asks with no policy and runs under an `allow`; the same `allow` does not free a store to a
+    secret-looking name no `mask` decides, nor a write to the masked path without `mask: true`.
 15. The scrub's channels, one row each: stdout, stderr, a pipe stage's stderr, a head, a `read` range, `peek`, the
     `diff` body (a masked path withheld). A value split across two chunks at every offset is scrubbed; `outputCap`
     cutting a value shows no part of it; two overlapping `read` ranges agree.
@@ -1602,6 +1661,12 @@ its card and the pin. None is scheduled; the red team gets this section as its t
     set back is found.
 17. The held values are absent from the core a CRASH of the host leaves during a call (SIGABRT), on each platform; a
     spawned program still leaves its own core file.
+18. A `store` whose target a `mask` entry of that store decides, sent without `mask: true`, is refused by the host
+    (`BadRequest`) and the file is unchanged; the worker sets the flag for every such target, so no click on the secret
+    ask lands a fake in a masked file; a dotenv name no `mask` decides stores plainly after `judgeMount`'s ask.
+19. A masked file whose lines all fail to parse (a `mask` on a JSON file): a written copy of the read with one line
+    inserted above, and one with a line deleted above, leave every other line restored byte for byte; a `RDCT…` line
+    equal to no current fake lands as written.
 
 The red team's properties are rows 5 and 8, that a page-started caller reaches none of it, and that no reader of a
 masked file exists outside the list in row 2.
