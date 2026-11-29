@@ -3517,6 +3517,31 @@ test("opening a running step at the bottom keeps the page following its output",
     expect(errors, "no page errors").toEqual([]);
 });
 
+// The other half: a tap opening a FINISHED step is someone about to read it, so the follow yields. Reduced motion makes the
+// order certain: the step grows in one frame and the follow jumps rather than glides, which is the order run 46139651961
+// (job 140962739070) caught by chance, with the tapped dot carried from 335 px to -121 px and its tip taken down.
+test("opening a finished step on a phone keeps its head on screen rather than following the bottom @mobile", async () => {
+    const ctx = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    try {
+        await page.goto(`${server.url}#/s/${encodeURIComponent(WAITING)}`);
+        const step = page.locator(".astep.tool").first();
+        const head = step.locator(".astep-head");
+        await expect(head).toBeVisible();
+        await page.waitForTimeout(300);
+        await head.tap();
+        await expect(step).toHaveClass(/\bopen\b/);
+        const scroller = page.locator(".chat-transcript");
+        expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight), "opening the step gave the page somewhere to scroll").toBe(true);
+        await page.waitForTimeout(500);
+        const [h, v] = await Promise.all([head.boundingBox(), scroller.boundingBox()]);
+        expect(h && v && h.y >= v.y - 1 && h.y + h.height <= v.y + v.height + 1, `the tapped head is still in the transcript's view (head ${JSON.stringify(h)}, view ${JSON.stringify(v)})`).toBe(true);
+        expect(errors, "no page errors").toEqual([]);
+    } finally { await ctx.close(); }
+});
+
 // --- what a remote client is not offered ---
 
 test("the Run state panel is not offered here: it reads this browser's own runs, and a remote client has none", async () => {

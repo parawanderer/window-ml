@@ -334,7 +334,14 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
         // (pin-glide.ts says why). The reader scrolling away stops a glide where it is.
         const pin = pinGlide(el);
         glide.current = pin;
-        const ro = new ResizeObserver(() => { if (stuck.current) pin.follow(); });
+        // A growth inside a gesture's window that does not keep the follow (onScroll, below) leaves the bottom HERE, before
+        // the follow moves: a jump lands exactly on the bottom, where onScroll re-sticks, and carried a tapped step's head
+        // off the top of a phone with its tip.
+        const ro = new ResizeObserver(() => {
+            if (!stuck.current) return;
+            if (Date.now() - byUser.current < USER_SCROLL_MS && !userKeeps.current) { stuck.current = false; pin.stop(); return; }
+            pin.follow();
+        });
         ro.observe(inner);
         return () => { ro.disconnect(); pin.stop(); glide.current = null; };
     }, [sessionKey]);
