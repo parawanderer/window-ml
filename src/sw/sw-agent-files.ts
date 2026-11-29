@@ -1,7 +1,7 @@
 // sw-agent-files.ts — the service worker's side of the files a session's runs keep under `/files/agent/`: deleting them
 // with their session, and declaring them to the state inspector. The offscreen document writes them (agent-files.ts).
 
-import { AgentFiles } from "../session/agent-files";
+import { AgentFiles, type AgentOp } from "../session/agent-files";
 import { recordHousekeeping } from "./sw-housekeeping";
 import { defineState } from "../state-registry";
 
@@ -32,4 +32,28 @@ export async function forgetAgentFiles(hash: string): Promise<void> {
     } catch (e) {
         recordHousekeeping({ subsystem: "files", kind: "delete-failed", key: hash, detail: { error: String((e as Error)?.message ?? e) } });
     }
+}
+
+/**
+ * TEST-ONLY: put files in a session's `/files/agent/` before its run's first model call, as if an earlier run had written
+ * them, in ONE commit (one IndexedDB transaction). Reached only through `__mlStartUserRunForTest`'s `agentFiles` (the
+ * SW realm, which no page and no content script reaches): the bench's secrets tasks need a file at rest there holding a
+ * registered value, or a hidden `.env`, which no attachment and no console seed can place without a setup step in the
+ * model's history.
+ * @param session the run's session hash
+ * @param files text by path, each path `agent/<relative path>`; the folders it names are made
+ * @throws when a path is outside `agent/` (absolute, empty, `.`/`..` segments, or not under `agent/`), or the commit refuses
+ */
+export async function seedAgentFilesForTest(session: string, files: Record<string, string>): Promise<void> {
+    const ops: AgentOp[] = [];
+    const dirs = new Set<string>();
+    for (const [given, text] of Object.entries(files)) {
+        const rel = given.startsWith("agent/") ? given.slice("agent/".length) : null;
+        const segs = rel?.split("/") ?? [];
+        if (!rel || segs.some((s) => s === "" || s === "." || s === "..")) throw new Error(`agentFiles: ${JSON.stringify(given)} is not a path under agent/`);
+        for (let i = 1; i < segs.length; i++) dirs.add(segs.slice(0, i).join("/"));
+        ops.push({ op: "put", path: rel, data: new Blob([text]) });
+    }
+    const mkdirs: AgentOp[] = [...dirs].sort((a, b) => a.split("/").length - b.split("/").length).map((path) => ({ op: "mkdir", path }));
+    await agentFiles().commit(session, [...mkdirs, ...ops]);
 }
