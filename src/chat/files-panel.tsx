@@ -210,14 +210,16 @@ export const rowLabel = (e: FileListEntry): string => (e.realName != null && e.r
 
 const truncated = (el: Element) => el.scrollWidth > el.clientWidth;
 
-/** One row of any file browser: the kind's icon (and a chevron for a folder), the name, the size, the time. */
-function BaseRow({ entry, open, shared, onToggle, notes, parentReadonly, menu }: { entry: FileListEntry; open: boolean; shared: boolean; onToggle: () => void; notes: boolean; parentReadonly: boolean; menu?: ComponentChildren }) {
+/** One row of any file browser: the kind's icon (and a chevron for a folder), the name, the size, the time. `handle`: the
+ *  row is a one-file handle folder drawn as its file, and the folder's name follows the file's, dim. */
+function BaseRow({ entry, open, shared, onToggle, notes, parentReadonly, menu, handle }: { entry: FileListEntry; open: boolean; shared: boolean; onToggle: () => void; notes: boolean; parentReadonly: boolean; menu?: ComponentChildren; handle?: string }) {
     const dir = entry.kind === "dir";
     const label = rowLabel(entry);
     const body = <>
         {dir ? <span class={`tri${open ? " open" : ""}`} aria-hidden="true"><IconChevron /></span> : <span class="tri-gap" aria-hidden="true" />}
         <span class="fp-kind" aria-hidden="true">{dir ? <IconFolder /> : <IconFile />}</span>
         <span class="fp-name" {...cursorTipOn(label, { delayMs: 500, onlyIf: truncated })}>{label}</span>
+        {handle != null ? <span class="fp-handle" {...cursorTipOn(`In attached/${handle}/`)}>{handle}</span> : null}
         {notes ? <RowNotes entry={entry} parentReadonly={parentReadonly} /> : null}
         <span class="fp-size">{dir ? "" : formatBytes(entry.size)}</span>
         <span class="fp-time" {...cursorTipOn(entry.mtimeMs ? fullStamp(entry.mtimeMs) : "No time")}>{entry.mtimeMs ? shortStamp(entry.mtimeMs) : "—"}</span>
@@ -225,7 +227,7 @@ function BaseRow({ entry, open, shared, onToggle, notes, parentReadonly, menu }:
     // A folder whose shown name two entries share cannot be opened: the runtime refuses the path rather than guess.
     const row = dir && shared ? <div class="fp-row fp-dir fp-shared" aria-disabled="true" {...cursorTipOn("Two entries share this name")}>{body}</div>
         : dir ? <button class="fp-row fp-dir" aria-expanded={open} onClick={onToggle}>{body}</button>
-        : <div class="fp-row fp-file">{body}</div>;
+        : <div class={`fp-row fp-file${handle != null ? " fp-one" : ""}`}>{body}</div>;
     // The menu sits beside the row, never inside it: a folder's row is a button, and a button holds no other.
     return menu ? <div class="fp-row-wrap">{row}{menu}</div> : row;
 }
@@ -247,6 +249,16 @@ function Level({ dirs, path, onToggle, onMore, notes, readonly = false, menuFor 
                 const open = e.kind === "dir" && dirs.has(p);
                 // The stored path only where the page carried the stored names: a shown name is not one.
                 const stored = d.detail && d.stored != null ? join(d.stored, rowLabel(e)) : null;
+                // A handle folder holding one file is drawn as that file: its row, notes and menu, on the file's path.
+                if (e.kind === "dir" && e.only?.kind === "file" && !open) {
+                    const one = e.only;
+                    return (
+                        <li key={i} role="treeitem">
+                            <BaseRow entry={one} open={false} shared={false} onToggle={() => {}} notes={notes} parentReadonly={readonly || e.readonly} handle={e.name}
+                                menu={menuFor?.(one, stored != null ? join(stored, rowLabel(one)) : null, d.detail === true)} />
+                        </li>
+                    );
+                }
                 return (
                     <li key={i} role="treeitem" aria-expanded={e.kind === "dir" ? open : undefined}>
                         <BaseRow entry={e} open={open} shared={(names.get(e.name) ?? 0) > 1} onToggle={() => onToggle(p, stored)} notes={notes} parentReadonly={readonly}
@@ -270,6 +282,7 @@ function Level({ dirs, path, onToggle, onMore, notes, readonly = false, menuFor 
  * @group chat
  * @gallery tree {"dirs": {"": {"entries": [{"name": "attached", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": true}, {"name": "agent", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": false}, {"name": "archive", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": true}]}, "attached": {"entries": [{"name": "3fa91c2", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": true}, {"name": "9b20e11", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": true}, {"name": "c41d7a0", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": true}], "next": "3"}, "attached/9b20e11": {"entries": [{"name": "upload-1.txt", "realName": "quarterly report.txt", "kind": "file", "size": 880, "mtimeMs": 1795100000000, "hidden": false, "readonly": true}]}, "agent": {"entries": [{"name": "out.json", "kind": "file", "size": 700, "mtimeMs": 1795100000000, "hidden": false, "readonly": false}, {"name": "data.csv", "kind": "file", "size": 2048, "mtimeMs": 1795100000000, "hidden": false, "readonly": false}, {"name": "data.csv", "kind": "file", "size": 4096, "mtimeMs": 1795100060000, "hidden": false, "readonly": false}, {"name": "plots", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": false}, {"name": "old", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": false}, {"name": "old", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": false}]}}}
  * @gallery closed folders {"dirs": {"": {"entries": [{"name": "attached", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": true}, {"name": "agent", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": false}]}}}
+ * @gallery one-file handle folders {"dirs": {"": {"entries": [{"name": "attached", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": true}]}, "attached": {"entries": [{"name": "3fa91c2", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": true, "only": {"name": "report.pdf", "kind": "file", "size": 482113, "mtimeMs": 1795100000000, "hidden": false, "readonly": true}}, {"name": "9b20e11", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": true, "only": {"name": "upload-1.txt", "kind": "file", "size": 880, "mtimeMs": 1795100000000, "hidden": false, "readonly": true, "realName": "quarterly report.txt"}}, {"name": "c41d7a0", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": true, "only": {"name": "keys.env", "kind": "file", "size": 96, "mtimeMs": 1795100000000, "hidden": true, "readonly": true}}, {"name": "d02e5f1", "kind": "dir", "size": 0, "mtimeMs": 1795100000000, "hidden": false, "readonly": true}]}}}
  * @gallery loading {"dirs": {"": {"entries": [], "loading": true}}}
  * @gallery failed {"dirs": {"": {"entries": [], "error": "The runtime is unreachable"}}}
  */

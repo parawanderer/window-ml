@@ -202,3 +202,66 @@ test("files.list without detail, or with anything but true: no detail key on the
         for (const e of r.ok.entries) assert.deepEqual(Object.keys(e).sort(), ["hidden", "kind", "mtimeMs", "name", "readonly", "size"], JSON.stringify(opts));
     }
 });
+
+// --- files.list: a one-file handle folder carries its file (`only`), for a person's listing alone ---
+
+const SIX = ["hidden", "kind", "mtimeMs", "name", "readonly", "size"];
+
+test("files.list of attached/: each handle folder carries its one file as `only`, the six fields and no `only` of its own; reads no bytes", T, async () => {
+    const { server, source } = setup();
+    const r = await server.list("s1", "attached");
+    assert.deepEqual(r.ok.entries.map((e) => [e.name, e.only?.name, e.only?.size]), [["h1", "a.bin", 1000], ["h2", "b.txt", 50]]);
+    for (const e of r.ok.entries) {
+        assert.deepEqual(Object.keys(e.only).sort(), SIX);
+        assert.equal(e.only.kind, "file");
+    }
+    assert.equal(source.stats.blobCalls, 0);
+});
+
+test("files.list: no other directory's entries carry `only` (the root, a handle folder)", T, async () => {
+    const { server } = setup();
+    for (const p of ["", "attached/h1"]) for (const e of (await server.list("s1", p)).ok.entries) assert.equal("only" in e, false, p);
+});
+
+test("files.list of attached/: `only` is gated as its entry: without detail the shown name alone, with detail the stored name and the rule", T, async () => {
+    const server = detailSetup();
+    const plain = (await server.list("s1", "attached")).ok.entries;
+    assert.deepEqual(plain.map((e) => e.only.name), [".env", "ok.txt", "[REDACTED:K].pdf"]);
+    for (const e of plain) assert.deepEqual(Object.keys(e.only).sort(), SIX);
+    assert.equal(JSON.stringify(plain).includes("hunter2"), false, "no stored name through only");
+    const det = (await server.list("s1", "attached", { detail: true })).ok.entries;
+    assert.equal(det[2].only.realName, "hunter2-db.pdf");
+    assert.deepEqual([det[0].only.hiddenBy, det[0].only.unhide], ["pol-1", "remove"]);
+});
+
+test("files.list of attached/: a folder of two, a folder holding a folder, one with a next page, or one the reader refuses carries no `only`", T, async () => {
+    const ent = (name, kind = "file") => ({ name, kind, size: 1, mtimeMs: 1, hidden: false, readonly: true });
+    const inner = {
+        "attached/two": { entries: [ent("a"), ent("b")] },
+        "attached/sub": { entries: [ent("d", "dir")] },
+        "attached/paged": { entries: [ent("a")], next: "c:0:a" },
+        "attached/one": { entries: [ent("a")] },
+    };
+    const ch = {
+        setSession() {}, dispose() {},
+        async opendir(p) {
+            if (p === "attached") return { entries: ["two", "sub", "paged", "refused", "one"].map((n) => ent(n, "dir")) };
+            if (inner[p]) return inner[p];
+            throw Object.assign(new Error("ambiguous"), { code: "EACCES" });
+        },
+    };
+    const server = filesListServer({ open: () => ch, attachedCount: async () => 0 });
+    const r = await server.list("s1", "attached");
+    assert.deepEqual(r.ok.entries.map((e) => [e.name, e.only?.name ?? null]), [["two", null], ["sub", null], ["paged", null], ["refused", null], ["one", "a"]]);
+});
+
+test("CODE never gets `only`: a channel's own listing of attached/ (ml.fs, Python's mount) has none, nor any stored name", T, async () => {
+    const SECRET = "hunter2-db";
+    const source = { ...fakeSource({ s1: [row("h1", `${SECRET}.pdf`)] }), secretForms: async () => [{ find: SECRET, put: "[REDACTED:K]" }] };
+    const ch = new RangedReader({ source, now: () => 123 }).openChannel("files");
+    ch.setSession("s1");
+    const page = await ch.opendir("attached", { limit: DIR_PAGE_MAX });
+    for (const e of page.entries) assert.equal("only" in e, false);
+    assert.equal(JSON.stringify(page).includes(SECRET), false);
+    ch.dispose();
+});

@@ -53,7 +53,8 @@ const rowOf = (label) => rows().find((r) => r.querySelector(".fp-name")?.textCon
 const click = async (el) => { assert.ok(el, `no such row in: ${root.innerHTML.slice(0, 400)}`); el.dispatchEvent(new dom.window.Event("click", { bubbles: true })); await flush(); };
 const prefs = (init = {}) => { const m = new Map(Object.entries(init)); return { get: (k) => m.get(k), set: (k, v) => m.set(k, v), m }; };
 const TREE = [
-    dir("attached", [file("a.txt"), file("b.txt"), file("c.txt"), dir("sub", [file("deep.txt")])]),
+    // `sub` holds two entries: a folder of one under `attached/` is drawn as its file (the section on handle folders, below)
+    dir("attached", [file("a.txt"), file("b.txt"), file("c.txt"), dir("sub", [file("deep.txt"), dir("empty", [])])]),
     dir("agent", []),
 ];
 
@@ -261,10 +262,9 @@ test("the read-only mark shows only where a row differs from its folder", async 
     await setup([ro(dir("attached", [dir("3fa91c2", [file("report.pdf")])])), dir("agent", [file("mine.txt"), file("pinned.txt", { readonly: true })])]);
     await mountPanel();
     await click(rowOf("attached"));
-    await click(rowOf("3fa91c2"));
     await click(rowOf("agent"));
     assert.ok(rowOf("attached").querySelector(".fp-ro"), "attached/ differs from the root, which is writable");
-    assert.equal(rowOf("report.pdf").querySelector(".fp-ro"), null, "a file inside a read-only folder says nothing more");
+    assert.equal(rowOf("report.pdf").querySelector(".fp-ro"), null, "a file inside a read-only folder says nothing more, drawn as its handle folder's one row");
     assert.equal(rowOf("mine.txt").querySelector(".fp-ro"), null);
     assert.ok(rowOf("pinned.txt").querySelector(".fp-ro"), "a read-only file in a writable folder is marked");
 });
@@ -312,7 +312,7 @@ test("showWords: a folder's wording does not claim only the folder", () => {
 const menuBtn = (label) => [...root.querySelectorAll(".fp-row-wrap")].find((w) => w.querySelector(".fp-name")?.textContent === label)?.querySelector(".fp-more-btn");
 
 test("the panel builds a subfolder's stored path from realName: the hide it sends names the stored folder and file", async () => {
-    await setup([dir("attached", [dir("up-1", [file("x.txt")], { realName: "real dir" })]), dir("agent", [])]);
+    await setup([dir("attached", [dir("up-1", [file("x.txt"), file("y.txt")], { realName: "real dir" })]), dir("agent", [])]);
     await mountPanel();
     await click(rowOf("attached"));
     assert.ok(menuBtn("real dir"), "the folder row has a menu");
@@ -338,4 +338,63 @@ test("with the host listing as for a hub client (no detail), no row has a menu, 
     host.filesChanged(KEY);
     await flush();
     assert.ok(root.querySelectorAll(".fp-more-btn").length > 0, "the same tree with detail offers menus");
+});
+
+// --- a one-file handle folder is drawn as its file (`only`) ---
+
+/** `attached/` as the reader lays it out: a folder per handle, each holding one file, and one folder holding two. */
+const HANDLES = () => [
+    dir("attached", [
+        dir("3fa91c2", [file("report.pdf", { size: 4000 })]),
+        dir("9b20e11", [file("upload-1.txt", { realName: "quarterly report.txt", size: 880 })]),
+        dir("c41d7a0", [file("one.txt"), file("two.txt")]),
+    ].map((n) => ({ ...n, readonly: true }))),
+    dir("agent", []),
+];
+
+test("a one-file handle folder is one row: the file's label, the handle dim after it, the file's size; never listed as a folder", async () => {
+    await setup(HANDLES());
+    await mountPanel();
+    await click(rowOf("attached"));
+    const report = rowOf("report.pdf");
+    assert.ok(report, "the file's row");
+    assert.equal(report.querySelector(".fp-handle")?.textContent, "3fa91c2");
+    assert.equal(report.querySelector(".fp-size").textContent, "3.91 KiB");
+    assert.equal(report.tagName, "DIV", "a file's row, not a folder's button");
+    assert.equal(rowOf("3fa91c2"), undefined, "no folder row for it");
+    assert.ok(rowOf("quarterly report.txt")?.querySelector(".fp-sees"), "the file's stored name and the model's name, as any file row");
+    assert.ok(rowOf("c41d7a0")?.matches("button.fp-dir"), "a folder of two stays a folder");
+    assert.deepEqual(listed(), ["", "attached"], "no handle folder was listed");
+});
+
+test("a one-file handle folder's menu acts on the file's stored path", async () => {
+    await setup(HANDLES());
+    await mountPanel();
+    await click(rowOf("attached"));
+    await click(menuBtn("quarterly report.txt"));
+    await click([...root.querySelectorAll(".fp-menu *")].find((n) => /Hide from the model/.test(n.textContent)));
+    const sent = host.commands.filter((c) => c.type === "policy.files");
+    assert.deepEqual(sent.map((c) => [c.op, c.effect, c.source, c.scope]), [["add", "hide", "/files/attached/9b20e11/quarterly report.txt", "session"]]);
+});
+
+test("UPGRADE: a runtime from before `only` lists handle folders as folders, and the panel opens them as before", async () => {
+    await setup(HANDLES());
+    host.filesOnly = false;
+    await mountPanel();
+    await click(rowOf("attached"));
+    assert.equal(rowOf("report.pdf"), undefined);
+    assert.equal(root.querySelector(".fp-handle"), null);
+    await click(rowOf("3fa91c2"));
+    assert.ok(rowOf("report.pdf"), "the file, inside its opened folder");
+    assert.deepEqual(listed(), ["", "attached", "attached/3fa91c2"]);
+});
+
+test("an `only` that is not a file is drawn as the folder it is on", async () => {
+    const page = { entries: [{ name: "h1", kind: "dir", size: 0, mtimeMs: 1, hidden: false, readonly: true, only: { name: "inner", kind: "dir", size: 0, mtimeMs: 1, hidden: false, readonly: true } }] };
+    await setup(HANDLES());
+    const { FilesPanelView } = await import("../src/chat/files-panel.tsx");
+    render(h(FilesPanelView, { dirs: { "": page } }), root);
+    await flush();
+    assert.ok(rowOf("h1")?.matches("button.fp-dir"));
+    assert.equal(rowOf("inner"), undefined);
 });
