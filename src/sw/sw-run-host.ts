@@ -62,11 +62,12 @@ import { withRuntime } from "./sw-current-runtime";
 import { isolationAvailable, pageApproved, runIsolatedExec } from "./sw-isolated-exec";
 import { handOverSettled } from "./nav-handover";
 import { fetchTarget } from "./sw-fetch-url";
-import { grantRunFetch, grantRunOrigin, runOriginGranted, runOrigins, runFetchConsented, grantRunPython, takePyRefusal, pythonDialectReady, retabWorkerRun } from "./worker-tools";
+import { grantRunFetch, grantRunOrigin, runOriginGranted, runOrigins, runFetchConsented, grantRunPython, takePyRefusal, takePyFacts, pythonDialectReady, retabWorkerRun } from "./worker-tools";
+import { composeCellFacts, sanitizeCellFacts, type CellNote } from "../agent/cell-facts";
 import { autoApprovePython } from "../agent/auto-approve";
 import { pyMediaFor, workerAnswerMedia } from "./worker-media";
 import { applyLiveMove, moveAfterTurn, takeMovedNote, type LiveTurn } from "./move-run";
-import { WORKER_ONLY_TOOLS, withoutWorkerOnly, hydrationDone, isWorkerRun, runRebuilds, navBarrier, bgRuns, firstTurnLeftTabs, runControllers, runInboxes, trackRun, persistRun, keptOnRebuild, turnTabCells, bufferReplay, resurrectedRuns, sessionTokens, readoptPageInfo, derefByRun, contextByRun, pageValueSession, turnByRun, execReads, tabPageUrl, untrackRun, deleteRun, runModelFor, startingControllers, beginStart, endStart } from "./sw-runs";
+import { WORKER_ONLY_TOOLS, withoutWorkerOnly, hydrationDone, isWorkerRun, runRebuilds, navBarrier, bgRuns, firstTurnLeftTabs, runControllers, runInboxes, trackRun, persistRun, keptOnRebuild, turnTabCells, bufferReplay, resurrectedRuns, sessionTokens, readoptPageInfo, derefByRun, contextByRun, pageValueSession, turnByRun, execReads, tabPageUrl, untrackRun, deleteRun, runModelFor, startingControllers, beginStart, endStart, rekeyRunInbox, releaseRunTab } from "./sw-runs";
 import { ingestSessionEvent, saveRunHistory } from "./sw-sessions";
 import { drawStoredPages } from "./sw-attach";
 import { claimValue, runMayClaim, valueHolders, readStoredBytes, readStoredColumns, readStoredText, withHeldValuesOnly } from "./sw-values";
@@ -77,14 +78,16 @@ import { focusLineFor } from "./sw-focus";
 import { delegateSend, CHANNEL_GONE } from "./delegate-send";
 import { NAV_COMMIT_MS } from "./nav-barrier";
 import { GATED_BUILTINS } from "../tools/tool-registry";
-import { isNoTab, needsPage, noPageText } from "./no-tab";
+import { isNoTab, needsPage, noPageText, NO_TAB } from "./no-tab";
+import { refreshTaskRow } from "./sw-task-rows";
+import { navigateFromNoTab, NO_TAB_RELATIVE, noTabNavRender, noTabNavTarget } from "./no-tab-nav";
 import { checkVerifyRequest, verifyAsked, verifyVerb, withoutPageVision, workerVerify, VERIFY_REFUSED, VERIFY_WITHHELD, type VerifyOutcome, type WorkerVerify } from "./worker-verify";
 import { topDocument } from "./worker-vision";
 import { capPageAnswer, capPageContext } from "./page-answer-caps";
 import { firstUserTurn } from "../agent/run-assembly";
 import { hostAsks, raiseAsk, stepAsks, type StepAsk } from "./sw-asks";
 import { ARRIVAL_ASK, ARRIVAL_DENIED } from "../contract";
-import { arrivalAnsweredText, arrivalDeniedText, clickDeniedText, arrivalWaitingText, arrivalHold, arrivalLine, arrivalSettled, arrivalVerdict, clearArrival, holdArrival, judgeTurnStart, watchArrivals, watchBetweenTurns } from "./nav-arrival";
+import { arrivalAnsweredText, arrivalNoBackText, arrivalDeniedText, clickDeniedText, arrivalWaitingText, arrivalHold, arrivalLine, arrivalSettled, arrivalVerdict, clearArrival, holdArrival, judgeTurnStart, unfragmented, watchArrivals, watchBetweenTurns } from "./nav-arrival";
 import { adoptOnTab } from "./adopt-run";
 import { approvalFor, cancelReasons, gatePageTurn, noteRunEnd, noteRunStart, personClaimed } from "./sw-start-approval";
 import { pageTurnText } from "../agent-start";
@@ -710,11 +713,18 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
             if (payload.renderOnly || payload.precheck || payload.readonlyTry) throw new Error("the run is held on this page");
             return { result: held.kind === "deny" ? arrivalDeniedText(held) : arrivalWaitingText(held) };
         }
+        // A navigate from NO tab is the worker's (no-tab-nav.ts): its card is drawn here, and the call opens the tab the run
+        // moves onto at its next step. It reached here past the gate: a card (`navNeedsConsent`), or a person's `allow` policy.
+        if (isNoTab(tabId) && payload.name === "navigate") {
+            if (payload.renderOnly) return { renderIn: await noTabNavRender(String(payload.args?.url ?? "")) };
+            if (payload.precheck || payload.readonlyTry) throw new Error("the run has no page");
+            return navigateFromNoTab(runId, String(payload.args?.url ?? ""));
+        }
         // Nor anything at all for a run with NO tab (no-tab.ts): a page tool is answered with how the run gets a page, and
         // stays in the tool list so the model learns there is one (TABLESS_RUN.md). The worker's own tools run as ever.
         if (isNoTab(tabId) && needsPage(payload.name, payload.args, p.tools.some((t) => t.name === payload.name && !!t.remote))) {
             if (payload.renderOnly || payload.precheck || payload.readonlyTry) throw new Error("the run has no page");
-            return { result: noPageText(payload.name) };
+            return { result: noPageText(payload.name, p.tools.some((t) => t.name === "navigate")) };
         }
         // A call built for the page-built run, whose run is the worker's now: built again (`againIfHandedOver`).
         const handedSince = (): void => { if (pageRouted && byWorker()) throw new HandedOverMidCall(); };
@@ -841,6 +851,19 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
         // state: plumbing — why this run's python_exec cell was not run inside the dialect, by its exact source: written by the
         // read-only try, read once by the gate's why-asks line. A cell with no entry (edited, or never tried) is outside.
         const pyOutside = new Map<string, string>();
+        // state: plumbing — what the worker noted about each exec and python_exec cell of this turn, by the step's seq, for the
+        // cell's recorded facts (docs/spec/CELL_FACTS.md): written by the inside tries and the approved call, taken once by
+        // `cellFacts` after the step's result is final. No decision reads it.
+        const cellNotes = new Map<number, CellNote>();
+        const noteCell = (seq: number | undefined, note: CellNote | undefined): void => {
+            if (seq === undefined || !note) return;
+            const was = cellNotes.get(seq) ?? {};
+            cellNotes.set(seq, { ...was, ...note, ...(was.workerKnown && !note.workerKnown ? { workerKnown: true, markedWorker: was.markedWorker } : {}), ...(was.markSet || note.markSet ? { markSet: true } : {}) });
+        };
+        /** A python_exec cell's facts as the worker saw them (worker-tools.ts `PyCellFacts`), as its note. */
+        const pyNote = (f: ReturnType<typeof takePyFacts>): CellNote | undefined => f && {
+            ...(f.wire ? { wire: f.wire } : {}), ...(f.markSet ? { markSet: true } : {}), ...(f.workerKnown ? { workerKnown: true, markedWorker: f.markedWorker === true } : {}),
+        };
         // Cross-origin navigation consent: origins this run may navigate to WITHOUT re-prompting — seeded
         // with the start origin, and each cross-origin nav the user approves is added (so repeat navs to it
         // skip the gate). A run that didn't opt into crossOrigin never gates (its tool refuses cross-origin).
@@ -854,7 +877,9 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
             tabId: () => tabId,
             page: () => ({ title: p.pageTitle, url: tabUrlNow() }),
             rebuild: () => (p.crossPage === false ? undefined : runRebuilds.get(runId) ?? p.rebuild),
-            onPage: ({ origin, url, title }) => { p = { ...p, pageOrigin: origin, pageUrl: url, pageTitle: title }; consentedOrigins.add(origin); },
+            onPage: ({ origin, url, title }, judged) => { p = { ...p, pageOrigin: origin, pageUrl: url, pageTitle: title }; if (!judged) consentedOrigins.add(origin); },
+            // The tab a navigate from no tab opened: its named page passes, any other is judged as an arrival (`judgeHere`).
+            arrived: (url, named) => { namedNav = named; judgeHere(url); return !!arrivalHold(runId); },
         };
         // Origins an `allow` row let an arrival reach: consented for NAVIGATION only (POLICIES.md, ruling (b) as built). The
         // FETCH_URL choke point does not count them, so the gate does not either: a read there goes to its card.
@@ -875,6 +900,9 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
         /** Whether a read of the start origin still counts as consented: the tab is on that origin, or the person granted it. */
         const startOriginRead = (url: string): boolean => fetchOnPageOrigin(url) || (byWorker() && runsInWorker(p, "fetch_url") && runOriginGranted(runId, url));
         const navNeedsConsent = (url: string): boolean => {
+            // From NO tab every destination is another site, whatever `crossOrigin` says: there is no site for it to be the
+            // same as, and no origin consented before counts (TABLESS_RUN.md). One it refuses (a relative URL) never gets here (`unrunnable`).
+            if (isNoTab(tabId)) return true;
             if (!p.crossOrigin) return false;   // can't cross origins → tool refuses cross-origin; same-site fine → no gate
             try {
                 // Judged on where the browser goes, never on the spelling: a backslash, a scheme with too few slashes and a
@@ -988,14 +1016,31 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
         // is that navigate's, already judged with the same facts, so it is not judged (or asked about) again. Any other
         // commit, a redirect included, clears it and is judged.
         let namedNav: string | undefined;
-        /** A URL without its fragment, for telling the named page from another: a fragment is not another read. */
-        const unfragmented = (url: string): string | undefined => { try { const u = new URL(url); u.hash = ""; return u.href; } catch { return undefined; } };
         // The ask hold's card, answered once for every call waiting on it: whether the run may act on the page, and what
         // the model reads of the answer.
         let askAnswer: Promise<{ allowed: boolean; text: string }> | undefined;
         // That answer when no call waited on it (the person answered while the step that moved the tab still ran): the
         // next call's result carries it, so the model reads it once.
         let unreadAnswer: string | undefined;
+        /**
+         * Take the run's tab back a page, for a declined arrival or a deny card's Go back. A tab with no page to go back to
+         * (one a navigate from no tab opened: TABLESS_RUN.md, part 3) is left open and untouched, and the run goes on with
+         * no tab, as a closed tab leaves it.
+         * @returns true when the tab went back; false when the run has no tab now
+         */
+        const backOrNoTab = async (): Promise<boolean> => {
+            const from = tabId;
+            const back = await Promise.resolve(chrome.tabs.goBack?.(from)).then(() => true, () => false);
+            if (back || isNoTab(from)) return true;
+            clearArrival(runId);
+            rekeyRunInbox(runId, NO_TAB);
+            releaseRunTab(from, runId);
+            const snap = bgRuns.get(runId);
+            if (snap) snap.tabId = NO_TAB;
+            recordRunLog(runId, { subsystem: "tab", kind: "no-tab", reason: "no-back", detail: { wasTab: from } });
+            void refreshTaskRow(runId);
+            return false;
+        };
         /** The deny hold's card: Go back takes the tab back (that arrival is judged in turn), End run stops the run. */
         const raiseDenyCard = (seq = runningSeq()): void => {
             const h = arrivalHold(runId);
@@ -1004,7 +1049,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
             const line = arrivalLine(h);
             void raiseAsk(runId, seq, { kind: ARRIVAL_DENIED, facts: { url: h.url }, why: { line, detail: line, cause: "deny-policy", policy: h.label } }).then(async (o) => {
                 if (arrivalHold(runId) !== h) return;
-                if (o.allowed) { await Promise.resolve(chrome.tabs.goBack?.(tabId)).catch(() => {}); return; }
+                if (o.allowed) { await backOrNoTab(); return; }
                 if (o.state === "denied") { endRun(); return; }
                 denyCarded = false;   // nobody answered: the next call raises it again
             });
@@ -1029,8 +1074,9 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                     if (arrivalHold(runId) === h) clearArrival(runId);
                     return a;
                 }
-                if (o.state !== "cancelled") await Promise.resolve(chrome.tabs.goBack?.(tabId)).catch(() => {});
-                return answered({ allowed: false, text: arrivalAnsweredText(h, false, o.state === "denied" ? o.note : undefined) });
+                const note = o.state === "denied" ? o.note : undefined;
+                if (o.state !== "cancelled" && !await backOrNoTab()) return answered({ allowed: false, text: arrivalNoBackText(note) });
+                return answered({ allowed: false, text: arrivalAnsweredText(h, false, note) });
             });
             return askAnswer;
         };
@@ -1215,26 +1261,29 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
          * `pyOutside` says where, and the call goes to the person, whose approval runs it on the full path. Only a run the
          * worker drives, with Python auto-approval on and every other gate of `autoApprovePython` passed.
          */
-        const tryPythonInside = async (args: Record<string, unknown>): Promise<import("../agent/agent-loop").ToolRunResult | null> => {
+        const tryPythonInside = async (args: Record<string, unknown>, seq?: number): Promise<import("../agent/agent-loop").ToolRunResult | null> => {
             const code = String((args as { code?: unknown }).code ?? "");
             pyOutside.delete(code);
             await handOverSettled(tabId);
-            const declined = (why: string): null => { pyOutside.set(code, why); return null; };
+            const declined = (why: string, note?: CellNote): null => { pyOutside.set(code, why); noteCell(seq, note); return null; };
             if (!p.autoApprovePython) return declined("auto-approval of Python is off");
-            if (!byWorker() || !runsInWorker(p, "python_exec")) return declined("this run's Python runs on the page, where nothing is tried inside the dialect");
-            if (!autoApprovePython(args, { autoApprovePython: true }, (id) => approvedSheets.has(id), () => true)) return declined("it asks for something the dialect does not decide (an unapproved sheet, a raised output cap, or hidden characters)");
+            if (!byWorker() || !runsInWorker(p, "python_exec")) return declined("this run's Python runs on the page, where nothing is tried inside the dialect", { why: { kind: "routing" } });
+            if (!autoApprovePython(args, { autoApprovePython: true }, (id) => approvedSheets.has(id), () => true)) return declined("it asks for something the dialect does not decide (an unapproved sheet, a raised output cap, or hidden characters)", { why: { kind: "argument" } });
             await ensureLocalTools(runId, p, tabId, () => tabPageUrl.get(tabId) || p.pageUrl || "", pyMedia);
             // A sandbox that cannot judge membership (the stock core) refuses every cell, so none of the call's inputs is read.
             const unready = await pythonDialectReady(runId);
             if (unready) return declined(unready);
-            grantRunPython(runId, { sheets: externalSheetIds(args), code: null, inside: true });
+            grantRunPython(runId, { sheets: [...approvedSheets, ...externalSheetIds(args)], approveSheet: (id) => approvedSheets.add(id), code: null, inside: true });
             let env: Partial<import("../contract").PageToolEnvelope> | null;
             let refused: string | undefined;
+            let facts: CellNote | undefined;
             try { env = await sendTool({ runId, name: "python_exec", args }) as Partial<import("../contract").PageToolEnvelope> | null; }
-            finally { refused = takePyRefusal(runId); grantRunPython(runId, null); }
+            finally { refused = takePyRefusal(runId); facts = pyNote(takePyFacts(runId)); grantRunPython(runId, null); }
+            noteCell(seq, facts);
             if (refused !== undefined) {
                 recordRunLog(runId, { subsystem: "routing", kind: "python-outside", reason: "not-in-dialect", detail: { tool: "python_exec", where: refused } });
-                return declined(refused);
+                // The fork's refusal is text: its kind is what the worker knows (the mark), and its name waits for the fork to carry one.
+                return declined(refused, { why: { kind: facts?.markedWorker ? "marked" : "not-in-dialect" } });
             }
             if (!env) return declined("the worker did not run it");
             recordRunLog(runId, { subsystem: "routing", kind: "python-inside", reason: "in-dialect", detail: { tool: "python_exec" } });
@@ -1421,7 +1470,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                         // The JavaScript bridges only for a cell a PERSON approved with the card's line showing (bridge-names.ts).
                         const bridges = outsideCode !== null && call?.person === true && namesJsBridge(outsideCode);
                         if (bridges) await markPythonBridged(runId);
-                        grantRunPython(runId, { sheets: externalSheetIds(args), code: outsideCode, ...(call ? { step: { seq: seqBase + call.seq, local: { seq: call.seq, step: call.step } } } : {}), ...(bridges ? { bridges: true } : {}) });
+                        grantRunPython(runId, { sheets: [...approvedSheets, ...externalSheetIds(args)], approveSheet: (id) => approvedSheets.add(id), code: outsideCode, ...(call ? { step: { seq: seqBase + call.seq, local: { seq: call.seq, step: call.step } } } : {}), ...(bridges ? { bridges: true } : {}) });
                     }
                     // What this call puts on the TAB for its own sub-ops (tabGrantsForCall, grant-extract.ts): an exec's literal
                     // fetch URLs, a server tool's exact call, and a page-built run's python_exec's outside-the-dialect code and sheets.
@@ -1509,7 +1558,8 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                         // webNavigation.onCommitted, which can lose the race to the loop's next (fast, local)
                         // model call + tool delegation, letting the next tool fire into the dying document.
                         // The next delegateSend then waits for the new page to re-adopt. Skip an errored nav.
-                        if (name === "navigate" && !String(env?.result || "").startsWith("Error")) {
+                        // From NO tab the worker opened the tab and waited for its load (no-tab-nav.ts): no tab of the run's navigates.
+                        if (name === "navigate" && !isNoTab(tabId) && !String(env?.result || "").startsWith("Error")) {
                             navBarrier.noteNavigating(tabId, sentTo); hasNavigated = true;
                             // Orient-on-nav: WAIT for the new document to re-adopt, then fold its pageInfo into
                             // THIS tool's result — so the model's next turn already knows where it landed instead
@@ -1719,7 +1769,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                         return { result: (env?.result || `Error: the page returned nothing for tool "${name}".`) + (execNote ? `\n\n${execNote}` : ""), renderIn: env?.renderIn, renderOut: env?.renderOut, feedback: env?.feedback, image: env?.image, imageLabel: env?.imageLabel, images: env?.images, remoteMs: env?.remoteMs, ...(env && workerEnvelopes.has(env) && typeof env.textValue === "string" ? { textValue: env.textValue, ...(typeof env.textChars === "number" ? { textChars: env.textChars } : {}) } : {}) };
                     } finally {
                         dropCallGrants(tabId, callKey);   // grants were for THIS approved call's sub-ops only; another run's call on the tab keeps its own
-                        if (pyInWorker) grantRunPython(runId, null);
+                        if (pyInWorker) { noteCell(call?.seq, pyNote(takePyFacts(runId))); grantRunPython(runId, null); }
                         if (reads) execReads.delete(runId);
                         if (onStream) delegateStreams.delete(runId);   // the call is done — stop routing live chunks to it
                     }
@@ -1755,7 +1805,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                     // A run held on its page (nav-arrival.ts) surveys nothing there, and runs no cell: the call goes on to its hold.
                     await arrivalSettled(tabId);
                     if (arrivalHold(runId)) return null;
-                    if (name === "python_exec") return tryPythonInside(args);
+                    if (name === "python_exec") return tryPythonInside(args, call?.seq);
                     if (name !== "exec" || !p.autoApproveReadonly) return null;
                     // Every decision below reads `byWorker()`: a navigation's hand-over must be decided first, as delegateTool does.
                     await handOverSettled(tabId);
@@ -1765,9 +1815,10 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                     const world = (args as { world?: unknown }).world ?? undefined;   // null is omitted
                     // A page-built run's exec runs in the page's world or not at all: a world it cannot have is refused in the
                     // precheck below, never surveyed by the page.
-                    if (!byWorker() && pageWorldRefusal(world)) return null;
+                    const routed = (): null => { noteCell(call?.seq, { why: { kind: "routing" } }); return null; };
+                    if (!byWorker() && pageWorldRefusal(world)) return routed();
                     const worldAsked = byWorker() && world !== undefined;
-                    if (worldAsked && (typeof args.js !== "string" || (await execRoute(args.js, world)).where === "refused")) return null;
+                    if (worldAsked && (typeof args.js !== "string" || (await execRoute(args.js, world)).where === "refused")) return routed();
                     // Nor one policy isolates for what the SCRIPT names (`ml.sh`, `ml.current`, a pointer), on any setting.
                     // A page-built run keeps its page leg for any script: its approved exec is never routed and runs in the
                     // page's world too (`js` above, in the tool call), so the survey answers where the exec would.
@@ -1813,12 +1864,16 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                     }
                     if (w.kind !== "needs-page") {
                         recordRunLog(runId, { subsystem: "routing", kind: "readonly-worker", reason: w.kind === "answered" ? "no-page-reads" : "out-of-dialect", detail: { tool: name } });
+                        noteCell(call?.seq, w.cell);
                         return w.kind === "answered" ? { result: w.result, renderIn: w.renderIn, renderOut: w.renderOut } : null;
                     }
                     if (!scriptLegOk || !pageLegOk) {
                         recordRunLog(runId, { subsystem: "routing", kind: "readonly-worker", reason: scriptLegOk ? "world-isolated" : "script-isolated", detail: { tool: name } });
+                        noteCell(call?.seq, { realm: "worker", why: { kind: "routing" } });
                         return null;
                     }
+                    // The page evaluates it from here: of what it reports, the cell's facts keep only what the worker decides.
+                    noteCell(call?.seq, { realm: "page" });
                     // Live console lines reach the loop's fan the way a delegated tool's do (delegateStreams). Dropped
                     // BEFORE returning, so a chunk still in flight from a refused try cannot land after the loop's
                     // discard: it finds no sink.
@@ -1847,6 +1902,15 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                 // model's view of the log never carries.
                 toolThrew: (name, phase, e) => recordRunLog(runId, { level: "error", subsystem: "tool", kind: "threw", reason: phase,
                     key: thrownKey(e), detail: { tool: name } }),
+                // A cell's recorded facts (docs/spec/CELL_FACTS.md): composed from the step's approval and what this worker
+                // noted, crossed through the stored-text scrub, checked by enumeration, and kept once in the execution log.
+                cellFacts: async (name, seq, approval) => {
+                    const note = cellNotes.get(seq);
+                    cellNotes.delete(seq);
+                    const cell = sanitizeCellFacts(await forStored(composeCellFacts(name === "exec" ? "js" : "python", approval, note)));
+                    if (cell) recordRunLog(runId, { subsystem: "cell", kind: "facts", detail: { seq: seqBase + seq, cell } });
+                    return cell ?? undefined;
+                },
                 // Doomed-action precheck (click/type): ask the page to resolve the target side-effect-free.
                 // A non-null error → the gate is SKIPPED and the error returned. Only delegated for tools
                 // that HAVE a precheck (avoids a useless round-trip on every gated call).
@@ -1904,7 +1968,10 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                     return name === "click" ? clickLinkRefusal(env?.href) ?? null : null;
                 },
                 // A page tool of a run with no tab: answered before the gate, which would ask on a card no tab shows.
-                unrunnable: (name, args) => (isNoTab(tabId) && needsPage(name, args, p.tools.some((t) => t.name === name && !!t.remote)) ? noPageText(name) : null),
+                unrunnable: (name, args) => (!isNoTab(tabId) ? null
+                    : needsPage(name, args, p.tools.some((t) => t.name === name && !!t.remote)) ? noPageText(name, p.tools.some((t) => t.name === "navigate"))
+                    // A navigate from no tab to a URL it cannot go to (a relative one) is refused before any card (no-tab-nav.ts).
+                    : name === "navigate" && !noTabNavTarget(String(args.url ?? "")) ? NO_TAB_RELATIVE : null),
                 approve: async ({ tool, arguments: args, seq, step, askWhy: gateWhy }) => {
                     // A page the run is held on is answered first (nav-arrival.ts): this call's card follows only if the
                     // person lets the run act there.
