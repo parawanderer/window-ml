@@ -65,3 +65,15 @@ const NS_GONE_CLAUSE = " Its Python namespace was not kept: names defined in ear
  */
 export const resumedNoTabNote = (o: { fromUrl?: string; nsGone: boolean; navigate: boolean }): string =>
     `[this session was resumed with no tab: the tab it ran on${o.fromUrl ? ` (${o.fromUrl})` : ""} is not open. The tools that need a page answer that they need one; the others work.${o.nsGone ? NS_GONE_CLAUSE : ""}${o.navigate ? NO_TAB_NAV_CLAUSE : ""}]`;
+
+/**
+ * A payload without the no-tab note it last gave the model (`StartRunPayload.noTabTold`): what every way onto a tab
+ * stores, so a run that had a tab and lost it is told again.
+ * @param p the payload
+ * @returns `p` itself when it holds none, else a copy without it
+ */
+export function offNoTab<T extends { noTabTold?: string }>(p: T): T {
+    if (p.noTabTold === undefined) return p;
+    const { noTabTold: _told, ...rest } = p;
+    return rest as T;
+}
