@@ -311,7 +311,7 @@ worker drives with `autoApprovePython` on:
    listed). numpy's sized scalar types (`np.int64`, `np.float64` and the rest) are listed as values and constructors;
    their own attributes ask. `Decimal.quantize` and the `ROUND_*` modes are listed; `Decimal.as_tuple` is not, since C
    builds its `DecimalTuple` through `type.__new__`, which the gate refuses whatever is registered.
-   that runs inside or a reason. Both functions go when the fork does this itself. **`pd.read_csv` runs inside over a
+   **`pd.read_csv` runs inside over a
    `/files/` file or the cell's own buffer** (`_ml_read_csv_inside`; the rules are docs/spec/ML_TABLE.md's). The fork's
    `load_manifests` leaves `read_csv` out, and `allow_module` replaces a module's names, so pandas is re-admitted with
    it. The registered callable is the one a cell reaches: the prelude's loader redirect (`LOADERS_INSTALL`), which the
