@@ -47,7 +47,7 @@ function toolWorld({ doc = SIX(), script = [], refuse = [], scrubResult } = {}) 
         now: () => 1000,
         images: async () => ({ route: "model" }),
         read: async () => "",
-        scrub: async () => ({ text: (s) => s, again: (s) => s, prior: (s) => s, deep: (v) => v, note: () => "", sentAsIs: () => [] }),
+        scrub: async () => ({ text: (s) => s, again: (s) => s, prior: (s) => s, deep: (v) => v, note: () => "", sentAsIs: () => [], cutsOf: () => [] }),
         pdf: { read: async () => ({ ok: true, doc }), render: async () => ({ ok: false, code: "unreadable", refusal: "no" }) },
         hold: async (blob, format) => { const key = `row-${rows.size + 1}`; rows.set(key, format === "paged" ? await blob.text() : ""); return { key }; },
         takesTools: async () => true,

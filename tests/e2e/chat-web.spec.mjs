@@ -3528,6 +3528,74 @@ test("opening a running step at the bottom keeps the page following its output",
     expect(errors, "no page errors").toEqual([]);
 });
 
+// The other half: a tap opening a FINISHED step is someone about to read it, so the follow yields. Reduced motion makes the
+// order certain: the step grows in one frame and the follow jumps rather than glides, which is the order run 46139651961
+// (job 140962739070) caught by chance, with the tapped dot carried from 335 px to -121 px and its tip taken down.
+test("opening a finished step on a phone keeps its head on screen rather than following the bottom @mobile", async () => {
+    const ctx = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true, reducedMotion: "reduce" });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    try {
+        await page.goto(`${server.url}#/s/${encodeURIComponent(WAITING)}`);
+        const step = page.locator(".astep.tool").first();
+        const head = step.locator(".astep-head");
+        await expect(head).toBeVisible();
+        await page.waitForTimeout(300);
+        await head.tap();
+        await expect(step).toHaveClass(/\bopen\b/);
+        const scroller = page.locator(".chat-transcript");
+        expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight), "opening the step gave the page somewhere to scroll").toBe(true);
+        await page.waitForTimeout(500);
+        const [h, v] = await Promise.all([head.boundingBox(), scroller.boundingBox()]);
+        expect(h && v && h.y >= v.y - 1 && h.y + h.height <= v.y + v.height + 1, `the tapped head is still in the transcript's view (head ${JSON.stringify(h)}, view ${JSON.stringify(v)})`).toBe(true);
+        expect(errors, "no page errors").toEqual([]);
+    } finally { await ctx.close(); }
+});
+
+// A wheel that brings the reader back TO the bottom re-sticks (onScroll), and output streamed within the gesture's
+// window is followed: the observer's own unstick is for a tap that opens a step, never a scroll (review of #2202).
+test("wheeling back to the bottom keeps the page following output streamed straight after", async () => {
+    const { page, errors } = await open(PHONE);
+    const hash = "f011040e", key = `laptop:${hash}`;
+    const emit = (e) => page.evaluate(([k, h, ev]) => globalThis.__chatFake.emit(k, { id: h, ts: Date.now(), save: ev.kind !== "agent-stream", session: { hash: h, turn: 0 }, ...ev }), [key, hash, e]);
+    await page.evaluate(([k, h]) => globalThis.__chatFake.addSession({ id: { runtime: "laptop", hash: h }, kind: "agent", status: "running", createdTs: Date.now(), lastTs: Date.now(), pendingApprovals: 0, saved: true, task: "Count to forty" }), [key, hash]);
+    await emit({ kind: "agent", task: "Count to forty", model: "fake", maxSteps: 10 });
+    await page.goto(server.url + `#/s/${encodeURIComponent(key)}`);
+    const scroller = page.locator(".chat-transcript");
+    await scroller.waitFor();
+    const gap = () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    const code = Array.from({ length: 40 }, (_, i) => `print("line ${i}")`).join("\n");
+    await emit({ kind: "agent-step", step: 1, seq: 1, pending: true, tool: "python_exec", arguments: { code }, renderIn: { type: "python-in", mode: "script", code } });
+    const head = page.locator('.astep.tool[data-astep-seq="1"] .astep-head');
+    await head.waitFor();
+    await head.click();
+    let out = "";
+    const more = async (n) => {
+        for (let i = 0; i < n; i++) {
+            out += `line ${out.length}\n`;
+            await emit({ kind: "agent-step", step: 1, seq: 1, streamOutput: out });
+            await page.waitForTimeout(60);
+        }
+    };
+    await more(6);
+    expect(await scroller.evaluate((el) => el.scrollHeight > el.clientHeight), "the page has somewhere to scroll").toBe(true);
+    await expect.poll(gap, { timeout: 3000 }).toBeLessThan(40);
+    // The reader's wheel, on the transcript itself (not the running step, whose gestures keep the follow anyway): up, then
+    // back down to the bottom.
+    const wheel = (dy, top) => scroller.evaluate((el, [d, t]) => { el.dispatchEvent(new WheelEvent("wheel", { deltaY: d, bubbles: true })); el.scrollTop = t === null ? el.scrollTop + d : el.scrollHeight; }, [dy, top]);
+    await wheel(-300, null);
+    await page.waitForTimeout(100);
+    expect(await gap(), "the wheel up left the bottom").toBeGreaterThan(40);
+    await wheel(600, "bottom");
+    await page.waitForTimeout(50);
+    const h0 = await scroller.evaluate((el) => el.scrollHeight);
+    await more(8);
+    expect(await scroller.evaluate((el) => el.scrollHeight) - h0, "the page grew after the wheel").toBeGreaterThan(40);
+    await expect.poll(gap, { timeout: 3000 }).toBeLessThan(40);
+    expect(errors, "no page errors").toEqual([]);
+});
+
 // --- what a remote client is not offered ---
 
 test("the Run state panel is not offered here: it reads this browser's own runs, and a remote client has none", async () => {

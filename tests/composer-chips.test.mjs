@@ -75,11 +75,13 @@ test("what a shell relays: strings only, at most 64, or nothing", () => {
     assert.equal(T.cleanAsIs(Array.from({ length: 100 }, (_, i) => `t${i}`)).length, 64);
 });
 
-test("a message is split at its markers, and a message without one is one text part", () => {
-    assert.deepEqual(T.splitMarks("use [REDACTED:PLUG_PASSWORD] and [REDACTED:window-ml-api-key]."), [
+test("a message is split at its RECORDED cuts only, and a message without one is one text part", () => {
+    const text = "use [REDACTED:PLUG_PASSWORD] and [REDACTED:window-ml-api-key].";
+    assert.deepEqual(T.splitCuts(text, [[4, "PLUG_PASSWORD"], [33, "window-ml-api-key"]]), [
         { text: "use " }, { mark: "PLUG_PASSWORD" }, { text: " and " }, { mark: "window-ml-api-key" }, { text: "." }]);
-    assert.deepEqual(T.splitMarks("plain"), [{ text: "plain" }]);
-    assert.deepEqual(T.splitMarks("[REDACTED:A b]"), [{ text: "[REDACTED:A b]" }], "not a marker the scrub writes");
+    assert.deepEqual(T.splitCuts(text, [[4, "PLUG_PASSWORD"]]), [{ text: "use " }, { mark: "PLUG_PASSWORD" }, { text: " and [REDACTED:window-ml-api-key]." }], "a marker with no cut is text");
+    assert.deepEqual(T.splitCuts(text, undefined), [{ text }], "no cuts: no pill, whatever the text says");
+    assert.deepEqual(T.splitCuts("plain", []), [{ text: "plain" }]);
 });
 
 // --- the hook: debounced, stale answers dropped, never a block ---
@@ -177,13 +179,16 @@ test("a file with registered values shows a count; its press chooses every value
 
 // --- the transcript: markers and the quiet line ---
 
-test("a message you sent shows each marker as a chip with the name; the raw view keeps the text as stored", () => {
+test("a message you sent shows each recorded cut as a pill with the name; the raw view keeps the text as stored", () => {
     const root = document.createElement("div");
     document.body.appendChild(root);
-    render(h(UserText, { text: "pw is [REDACTED:PLUG_PASSWORD] ok", marks: true }), root);
+    render(h(UserText, { text: "pw is [REDACTED:PLUG_PASSWORD] ok", marks: true, cuts: [[6, "PLUG_PASSWORD"]] }), root);
     assert.equal(root.querySelector(".utext-mark").textContent, "PLUG_PASSWORD");
     assert.equal(root.querySelector(".utext").textContent, "pw is PLUG_PASSWORD ok");
-    render(h(UserText, { text: "pw is [REDACTED:PLUG_PASSWORD] ok" }), root);
+    render(h(UserText, { text: "pw is [REDACTED:PLUG_PASSWORD] ok", marks: true }), root);
+    assert.equal(root.querySelector(".utext-mark"), null, "the same text with no recorded cut draws as written");
+    assert.equal(root.querySelector(".utext").textContent, "pw is [REDACTED:PLUG_PASSWORD] ok");
+    render(h(UserText, { text: "pw is [REDACTED:PLUG_PASSWORD] ok", cuts: [[6, "PLUG_PASSWORD"]] }), root);
     assert.equal(root.querySelector(".utext-mark"), null);
     assert.equal(root.querySelector(".utext").textContent, "pw is [REDACTED:PLUG_PASSWORD] ok");
 });
@@ -218,7 +223,7 @@ test("the JSON export carries the names in the turn's display", () => {
 
 // --- UPGRADE: a turn stored by the code before "send as is" (#2049) ---
 
-test("UPGRADE: a turn #2049 stored, its display with markers and no asIs, exports and draws with no 'Sent as is' and its markers kept", () => {
+test("UPGRADE: a turn #2049 stored, its display with markers and no asIs or cuts, exports with its markers and draws them as text, with no 'Sent as is'", () => {
     const old = {
         ...withAsIs,
         turns: [{ id: "t1", ts: 1, user: "pw is [REDACTED:PLUG_PASSWORD]\n[1 secret redacted (PLUG_PASSWORD)]", assistant: "ok", status: "ok", display: { typed: "pw is [REDACTED:PLUG_PASSWORD]", context: [] } }],
@@ -229,7 +234,9 @@ test("UPGRADE: a turn #2049 stored, its display with markers and no asIs, export
     assert.doesNotMatch(JSON.stringify(sessionToJson(old)), /"asIs"/);
     const root = document.createElement("div");
     document.body.appendChild(root);
-    render(h("div", null, h(UserText, { text: old.turns[0].display.typed, marks: true }), h(SentAsIs, { names: old.turns[0].display.asIs })), root);
-    assert.equal(root.querySelector(".utext-mark").textContent, "PLUG_PASSWORD");
+    render(h("div", null, h(UserText, { text: old.turns[0].display.typed, marks: true, cuts: old.turns[0].display.cuts }), h(SentAsIs, { names: old.turns[0].display.asIs })), root);
+    // Stored before the scrub recorded its cuts (2026-11-29): no pill, since a marker is drawn only where a cut was recorded.
+    assert.equal(root.querySelector(".utext-mark"), null);
+    assert.match(root.querySelector(".utext").textContent, /\[REDACTED:PLUG_PASSWORD\]/);
     assert.equal(root.querySelector(".sent-asis"), null);
 });

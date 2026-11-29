@@ -1370,7 +1370,9 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                     const r = await forModel(result);
                     const registered = Object.keys(r.counts).length > 0;
                     if (r.changed) recordRunLog(runId, { level: "warn", subsystem: "tool", kind: "scrubbed", reason: registered ? "registered-secret" : "config-secret", key: forPerson(result), detail: { tool: name, ...(registered ? { names: Object.keys(r.counts).sort().join(",") } : {}) } });
-                    return r.text + redactedNote(r.counts);
+                    // The cuts ride beside the text (the count line only appends, so they hold for it): the views draw a pill
+                    // only where the scrub recorded one (SECRET_HANDLES.md, "Where the scrub cut").
+                    return { text: r.text + redactedNote(r.counts), redactions: r.cuts };
                 },
                 scrubText: (text, live) => live ? forLive(text) : forPerson(text),
                 scrubStored: forStored,

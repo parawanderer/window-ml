@@ -94,7 +94,7 @@ test("a run's task holding a registered value: the model reads the marker and th
     const [user] = usersOf(w.chats()[0]).slice(-1);
     assert.deepEqual([split(user).words.endsWith(`log in with ${MARK} please`), split(user).note !== null], [true, true], user);
     const [start] = fanned(w.bg, "agent");
-    assert.deepEqual(plain(start.display), { typed: `log in with ${MARK} please`, context: [] }, "the bubble shows the scrubbed words, no note");
+    assert.deepEqual(plain(start.display), { typed: `log in with ${MARK} please`, context: [], cuts: [["log in with ".length, NAME]] }, "the bubble shows the scrubbed words, no note, and where the scrub cut in them");
     assert.ok(!JSON.stringify(start.display).includes("redacted ("), "no note in the bubble");
     assert.ok(!w.chats().some((c) => JSON.stringify(c.body).includes(VALUE)), "the model's requests never carried the value");
     assert.ok(!w.everything().includes(VALUE), "no event or stored snapshot carries the value");

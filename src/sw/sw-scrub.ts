@@ -4,7 +4,7 @@ import { getConfig } from "./sw-llm";
 import { API_KEY_SLUG, mapErrorStrings, mergeSecrets, scrubSecrets, secretFieldsOf, secretsOf, type SecretField, type SecretSub } from "../secret-scrub";
 import type { MlConfig } from "../contract/contract-config";
 import type { NeutralMessage, ToolCall } from "../contract/contract-chat";
-import { findSpans, heldTail, redactedLine, scrubRegistry, TurnUnreadable, type RegistrySub } from "../secret-registry";
+import { findSpans, heldTail, redactedLine, scrubRegistry, TurnUnreadable, type RedactionCut, type RegistrySub } from "../secret-registry";
 import { registryIsReady, registryReady, registrySubsNow } from "./sw-secret-registry";
 import type { SecretForm } from "../secret-mask";
 import { rowForEgress, textForEgress } from "../session/session-row-scrub";
@@ -175,13 +175,14 @@ function mapStrings<T>(value: T, f: (s: string) => string, key: (k: string) => s
  * keeps the text as the tool wrote it, less the registered values, where only the person reads it (the run log's
  * `key`, {@link forPerson}).
  * @param text the tool's result
- * @returns the text the model may read, whether it differs from `text`, and how many registered values each name had
+ * @returns the text the model may read, whether it differs from `text`, how many registered values each name had, and
+ *  where each cut landed in the returned text
  */
-export async function forModel(text: string): Promise<{ text: string; changed: boolean; counts: Record<string, number> }> {
+export async function forModel(text: string): Promise<{ text: string; changed: boolean; counts: Record<string, number>; cuts: RedactionCut[] }> {
     let secrets: SecretSub[];
-    try { secrets = await configSecrets(); await registryReady(); } catch { return { text: "Error: the tool failed (its message could not be checked).", changed: true, counts: {} }; }
+    try { secrets = await configSecrets(); await registryReady(); } catch { return { text: "Error: the tool failed (its message could not be checked).", changed: true, counts: {}, cuts: [] }; }
     const reg = scrubRegistry(scrubSecrets(text, secrets), registrySubsNow());
-    return { text: reg.text, changed: reg.text !== text, counts: reg.counts };
+    return { text: reg.text, changed: reg.text !== text, counts: reg.counts, cuts: reg.cuts };
 }
 
 /**
@@ -244,10 +245,14 @@ export interface TurnScrub {
     /** the names of the values this turn sent as is ("send as is" on the composer's chip), for the turn's display: names
      *  only, never a token */
     sentAsIs(): string[];
+    /** where this scrub cut, by name, in a text it RETURNED (from `text`, `again`, `prior` or `deep`), matched whole: the
+     *  cuts a bubble draws pills at (SECRET_HANDLES.md, "Where the scrub cut"). Empty for any other text, so a text
+     *  composed after the scrub (a framed task, a note) has none, and draws none */
+    cutsOf(s: string): RedactionCut[];
 }
 
 /** A scrub that changes nothing: the setting is off, or the person's call asked for its turn as it is. */
-const AS_IS: TurnScrub = { text: (s) => s, again: (s) => s, prior: (s) => s, deep: (v) => v, note: () => "", sentAsIs: () => [] };
+const AS_IS: TurnScrub = { text: (s) => s, again: (s) => s, prior: (s) => s, deep: (v) => v, note: () => "", sentAsIs: () => [], cutsOf: () => [] };
 
 /**
  * The person's substitutions for a turn: every registered value under its name, and the extension's own saved API key
@@ -366,10 +371,13 @@ export async function forTurn(opts: { site?: boolean; off?: boolean; asIs?: read
     const subs = exempt.length ? all.filter((s) => !exempt.includes(s)) : all;
     const counts: Record<string, number> = {};
     const kept = new Set<string>();
+    // Each text this scrub returned, with where it cut in it: a site's bare `[REDACTED]` records none (`scrubRegistry`).
+    const cut = new Map<string, RedactionCut[]>();
+    const recorded = (r: { text: string; cuts: RedactionCut[] }): string => { if (r.cuts.length) cut.set(r.text, r.cuts); return r.text; };
     const counted = (s: string, by: RegistrySub[]): string => {
         const r = scrubRegistry(s, by);
         for (const [n, c] of Object.entries(r.counts)) counts[n] = (counts[n] ?? 0) + c;
-        return r.text;
+        return recorded(r);
     };
     const text = (s: string): string => {
         const out = counted(s, subs);
@@ -377,8 +385,8 @@ export async function forTurn(opts: { site?: boolean; off?: boolean; asIs?: read
         return out;
     };
     return {
-        text, again: (s) => scrubRegistry(s, subs).text, prior: (s) => counted(s, all), deep: (v) => mapStrings(v, text, (k) => k, 8),
-        note: () => (site ? "" : redactedNote(counts)), sentAsIs: () => [...kept].sort(),
+        text, again: (s) => recorded(scrubRegistry(s, subs)), prior: (s) => counted(s, all), deep: (v) => mapStrings(v, text, (k) => k, 8),
+        note: () => (site ? "" : redactedNote(counts)), sentAsIs: () => [...kept].sort(), cutsOf: (s) => cut.get(s)?.map((c) => [c[0], c[1]] as RedactionCut) ?? [],
     };
 }
 
@@ -394,18 +402,24 @@ export function asIsTokens(v: unknown): string[] | undefined {
 }
 
 /**
- * A turn's display with the names it sent as is ({@link TurnScrub.sentAsIs}), so the transcript and both exports mark
- * the value by name: the value itself is in the message, as the model read it.
+ * A turn's display with what its scrub says about it: the names it sent as is ({@link TurnScrub.sentAsIs}), so the
+ * transcript and both exports mark the value by name (the value itself is in the message, as the model read it), and
+ * where it cut in the words the bubble shows (`cuts`, {@link TurnScrub.cutsOf}), the only places a bubble draws a pill.
+ * Any `cuts` the display arrived with is dropped first: only this scrub says where it cut, and a page's display could
+ * carry its own.
  * @param display the turn's display, scrubbed
  * @param sc the turn's scrub, after every text of the turn went through it
- * @param typed the words to show when the turn had no display and one is needed to carry the names
- * @returns the display, unchanged when nothing was sent as is
+ * @param typed the words to show when the turn had no display and one is needed to carry the names or the cuts
+ * @returns the display, unchanged (less any `cuts` it arrived with) when nothing was sent as is or cut
  */
-export function withAsIs<T extends { typed: string; context: unknown[] }>(display: T | undefined, sc: TurnScrub, typed?: string): T | { typed: string; context: unknown[]; asIs: string[] } | undefined {
+export function withAsIs<T extends { typed: string; context: unknown[] }>(display: T | undefined, sc: TurnScrub, typed?: string): T | { typed: string; context: unknown[]; asIs?: string[]; cuts?: RedactionCut[] } | undefined {
     const names = sc.sentAsIs();
-    if (!names.length) return display;
-    if (display) return { ...display, asIs: names };
-    return typed === undefined ? undefined : { typed, context: [], asIs: names };
+    let base: T | { typed: string; context: unknown[] } | undefined = display;
+    if (base && "cuts" in base) { const { cuts: _c, ...rest } = base as T & { cuts?: unknown }; base = rest as unknown as T; }
+    const cuts = sc.cutsOf(base ? base.typed : typed ?? "");
+    if (!names.length && !cuts.length) return base;
+    if (!base) { if (typed === undefined) return undefined; base = { typed, context: [] }; }
+    return { ...base, ...(names.length ? { asIs: names } : {}), ...(cuts.length ? { cuts } : {}) };
 }
 
 /**
