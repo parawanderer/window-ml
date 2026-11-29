@@ -266,16 +266,17 @@ async function restarted({ script = [], pyHeld, tools } = {}) {
 
 /**
  * A NEW worker over another's store and local storage, with its worker memory gone (the `ml_bgrun_` snapshots too: a
- * settled run's is deleted when its turn ends), as an eviction leaves it. Tab 7 is gone; tab 8 is open.
+ * settled run's is deleted when its turn ends), as an eviction leaves it. Tab 7 is gone; tab 8 is open unless `tab8` is
+ * false; `extraTabs` are open too, and take a run as tab 8 does; `openCreated`: a tab the run opens is open (helpers.js).
  * @returns as {@link restarted}
  */
-async function boot({ indexedDB, from, hash, script = [], pyHeld, tab8 = true }) {
+async function boot({ indexedDB, from, hash, script = [], pyHeld, tab8 = true, extraTabs = [], openCreated = false }) {
     const local = structuredClone(from.localStore);
     for (const k of Object.keys(local)) if (k.startsWith("ml_bgrun_")) delete local[k];
     const bg = loadBackground({
-        indexedDB, local, ...(pyHeld ? { pyHeld } : {}),
+        indexedDB, local, openCreated, ...(pyHeld ? { pyHeld } : {}),
         config: { chatUrl: "http://host/api/chat/completions", apiKey: "k", model: "m", apiFormat: "openai", debugMode: "off" },
-        openTabs: tab8 ? [{ id: 8, windowId: 3, active: true, url: OTHER_URL, title: "Other" }] : [],
+        openTabs: [...(tab8 ? [{ id: 8, windowId: 3, active: true, url: OTHER_URL, title: "Other" }] : []), ...extraTabs],
         onFetch: async (call) => {
             if (call.url.endsWith("/api/models")) return jsonResponse({ data: [{ id: "m" }] });
             if (!call.url.includes("/chat/completions")) return jsonResponse({});
@@ -292,6 +293,7 @@ async function boot({ indexedDB, from, hash, script = [], pyHeld, tab8 = true })
         },
     });
     if (tab8) bg.commit?.(8, { documentId: "doc-8", url: OTHER_URL });
+    for (const t of extraTabs) bg.commit?.(t.id, { documentId: `doc-${t.id}`, url: t.url });
     const port = bg.connect("ml-sessions", PAGE);
     port.send({ type: "sessions" });
     const rows = () => {
@@ -443,6 +445,121 @@ test("a run resumed with no tab after it worked on another tab is told that tab'
     assert.ok(await until(() => !e2.live() && e2.bodies().length >= 1));
     const notes = readText(e2.bodies().at(-1)).match(/\[this session was resumed with no tab: the tab it ran on \([^)]*\)/g) ?? [];
     assert.deepEqual(notes.map((n) => n.match(/\(([^)]*)\)/)[1]), [SITE_URL, OTHER_URL], "the first resume named the first page, this one the tab it last ran on");
+});
+
+// --- the no-tab note given once: `noTabTold` on the payload, cleared by every way onto a tab ---
+
+/** The no-tab notes in a request, by the page each names. */
+const noTabNotes = (body) => (readText(body).match(/\[this session was resumed with no tab: the tab it ran on \(([^)]*)\)/g) ?? []).map((n) => n.match(/\(([^)]*)\)$/)[1]);
+
+/** Resume with no tab, send, wait for the turn and its store write; returns the turn's request. */
+async function noTabTurn(w, text) {
+    const res = await w.command({ type: "session.resume", session: session(w.hash), target: { kind: "detached" } });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    return await turnOf(w, text);
+}
+
+/** Send, wait for the turn and its store write; returns the turn's request. */
+async function turnOf(w, text) {
+    const before = w.bodies().length;
+    const sent = await w.command({ type: "session.send", session: session(w.hash), text });
+    assert.equal(sent.ok, true, JSON.stringify(sent));
+    assert.ok(await until(() => !w.live() && w.bodies().length > before), `the turn "${text}" ends`);
+    assert.ok(await stored(w), `the turn "${text}" is stored`);
+    return w.bodies().at(-1);
+}
+
+/** Rewrite a saved session's payload in the store (`runmeta`), as an older build wrote it. */
+async function patchPayload(idb, hash, fn) {
+    await new Promise((resolve, reject) => {
+        const open = idb.open("ml-saved-sessions");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+            const db = open.result;
+            const tx = db.transaction("runmeta", "readwrite");
+            const store = tx.objectStore("runmeta");
+            const get = store.get(hash);
+            get.onsuccess = () => { const meta = get.result; fn(meta.payload); store.put(meta, hash); };
+            tx.oncomplete = () => { db.close(); resolve(); };
+            tx.onerror = () => { db.close(); reject(tx.error); };
+        };
+    });
+}
+
+test("the no-tab note is given once: resumed with no tab, evicted, resumed with no tab again, the model reads the line once", T, async () => {
+    const r = await restarted();
+    assert.deepEqual(noTabNotes(await noTabTurn(r, "one")), [SITE_URL], "control: the first resume gives the line");
+    const e1 = await boot({ indexedDB: r.indexedDB, from: r.bg, hash: r.hash, tab8: false });
+    assert.ok(await until(() => e1.rows().get(r.hash)));
+    assert.deepEqual(noTabNotes(await noTabTurn(e1, "two")), [SITE_URL], "the second resume gives none: the history holds the first");
+    const e2 = await boot({ indexedDB: r.indexedDB, from: e1.bg, hash: r.hash, tab8: false });
+    assert.ok(await until(() => e2.rows().get(r.hash)));
+    assert.deepEqual(noTabNotes(await noTabTurn(e2, "three")), [SITE_URL], "nor the third");
+});
+
+test("a run that took a tab and lost it is told again, even when the note reads the same as the last one", T, async () => {
+    const r = await restarted();
+    // Onto tab 8 (other.example) and a turn there, then no tab: the note names other.example.
+    assert.equal((await r.command({ type: "session.resume", session: session(r.hash), target: { kind: "tab", tabId: 8 } })).ok, true);
+    await turnOf(r, "on eight");
+    const e2 = await boot({ indexedDB: r.indexedDB, from: r.bg, hash: r.hash, tab8: false });
+    assert.ok(await until(() => e2.rows().get(r.hash)));
+    assert.deepEqual(noTabNotes(await noTabTurn(e2, "no tab")), [OTHER_URL]);
+    // Onto tab 8 again, the same page, and no tab again: the same words, and told again, because it had a tab since.
+    const e3 = await boot({ indexedDB: r.indexedDB, from: e2.bg, hash: r.hash });
+    assert.ok(await until(() => e3.rows().get(r.hash)));
+    assert.equal((await e3.command({ type: "session.resume", session: session(r.hash), target: { kind: "tab", tabId: 8 } })).ok, true);
+    await turnOf(e3, "on eight again");
+    const e4 = await boot({ indexedDB: r.indexedDB, from: e3.bg, hash: r.hash, tab8: false });
+    assert.ok(await until(() => e4.rows().get(r.hash)));
+    assert.deepEqual(noTabNotes(await noTabTurn(e4, "no tab again")), [OTHER_URL, OTHER_URL]);
+});
+
+test("a run brought onto a tab while it is held with no tab (moveRun) is told again after it loses that tab", T, async () => {
+    const r = await restarted();
+    // Tab 9 is on the page the first note names, so the second note reads the same: only the clear tells them apart.
+    const e1 = await boot({ indexedDB: r.indexedDB, from: r.bg, hash: r.hash, tab8: false, extraTabs: [{ id: 9, windowId: 3, active: true, url: SITE_URL, title: "Site" }] });
+    assert.ok(await until(() => e1.rows().get(r.hash)));
+    assert.deepEqual(noTabNotes(await noTabTurn(e1, "one")), [SITE_URL]);
+    // Still held with no tab, so the resume onto tab 9 is a move between turns, not a rehydrate.
+    assert.equal((await e1.command({ type: "session.resume", session: session(r.hash), target: { kind: "tab", tabId: 9 } })).ok, true);
+    await turnOf(e1, "on nine");
+    e1.bg.closeTab(9);
+    assert.ok(await until(() => e1.rows().get(r.hash)?.background?.noTab === true), "control: tab 9 closed, held with no tab");
+    const e2 = await boot({ indexedDB: r.indexedDB, from: e1.bg, hash: r.hash, tab8: false });
+    assert.ok(await until(() => e2.rows().get(r.hash)));
+    assert.deepEqual(noTabNotes(await noTabTurn(e2, "two")), [SITE_URL, SITE_URL]);
+});
+
+test("a run whose navigate from no tab put it on a tab is told again after it loses that tab", T, async () => {
+    const r = await restarted();
+    // Its navigate goes back to the page the first note names, so the second note reads the same.
+    const e1 = await boot({ indexedDB: r.indexedDB, from: r.bg, hash: r.hash, tab8: false, openCreated: true, script: [nav(SITE_URL)] });
+    assert.ok(await until(() => e1.rows().get(r.hash)));
+    assert.equal((await e1.command({ type: "session.resume", session: session(r.hash), target: { kind: "detached" } })).ok, true);
+    assert.equal((await e1.command({ type: "session.send", session: session(r.hash), text: "go back" })).ok, true);
+    await answerCard(e1, "navigate", "approve");
+    assert.ok(await until(() => !e1.live() && e1.bodies().length >= 2), "the turn ends");
+    assert.deepEqual(noTabNotes(e1.bodies()[0]), [SITE_URL], "control: the resume gave the line");
+    assert.deepEqual(e1.bg.tabsCreated.map((t) => t.url), [SITE_URL], "control: its navigate opened a tab");
+    assert.ok(await stored(e1), "the turn is stored");
+    e1.bg.closeTab(4243);
+    const e2 = await boot({ indexedDB: r.indexedDB, from: e1.bg, hash: r.hash, tab8: false });
+    assert.ok(await until(() => e2.rows().get(r.hash)));
+    assert.deepEqual(noTabNotes(await noTabTurn(e2, "two")), [SITE_URL, SITE_URL]);
+});
+
+test("UPGRADE: a session saved before noTabTold, its history ending in the no-tab line, is given the line once more at most", T, async () => {
+    const r = await restarted();
+    await noTabTurn(r, "one");
+    // The payload as a build before the flag stored it: the line in the history, nothing on the payload.
+    await patchPayload(r.indexedDB, r.hash, (p) => { assert.equal(typeof p.noTabTold, "string", "control: this build stores it"); delete p.noTabTold; });
+    const e1 = await boot({ indexedDB: r.indexedDB, from: r.bg, hash: r.hash, tab8: false });
+    assert.ok(await until(() => e1.rows().get(r.hash)));
+    assert.deepEqual(noTabNotes(await noTabTurn(e1, "two")), [SITE_URL, SITE_URL], "once more: the old payload says nothing was told");
+    const e2 = await boot({ indexedDB: r.indexedDB, from: e1.bg, hash: r.hash, tab8: false });
+    assert.ok(await until(() => e2.rows().get(r.hash)));
+    assert.deepEqual(noTabNotes(await noTabTurn(e2, "three")), [SITE_URL, SITE_URL], "and no more");
 });
 
 test("session.resume with no tab of a run held on an open tab is refused; one already held with no tab is answered as done", T, async () => {
