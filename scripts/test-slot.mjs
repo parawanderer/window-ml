@@ -104,6 +104,11 @@ export const TIME_CAP_FACTOR = 5;
 export const SLOW_FACTOR = 3;
 /** How long a job sent SIGTERM at its cap has to end before what is left of it gets SIGKILL. */
 export const KILL_GRACE_MS = 30_000;
+/** After a run dies by a signal (no exit code, `lost` or `done`), how long admission starts one run at a time: a wave of
+ *  kills must not become a wave of starts. A `cancelled` or `timedout` run was stopped by us and does not count. */
+export const SIGNAL_COOLOFF_MS = 30_000;
+/** A run that ends with no exit code inside this many milliseconds never ran: it was signalled, not answered. */
+export const SHORT_RUN_MS = 1_000;
 /** The longest `--max-time` (minutes): a day. */
 export const MAX_TIME_MAX_MIN = 24 * 60;
 /** How many finished jobs the queue keeps (their logs go with them). */
@@ -295,6 +300,10 @@ function benchComing() {
 export function promisedBy(running, resident = residentOf()) {
     return running.reduce((a, j) => a + Math.max(0, (j.jobs ? priceAt(priceOfSizing(j.sizing), j.jobs) : 0) - resident(j)), 0);
 }
+/** Whether `j` ended by a signal the queue did not send — `lost`, or `done` with no exit code — inside the last
+ *  SIGNAL_COOLOFF_MS. Those ended because something outside killed them, and what killed them may kill the next. */
+const diedBySignal = (j, now = Date.now()) => (j.state === "lost" || (j.state === "done" && j.exit == null)) && j.endedAt != null && now - Date.parse(j.endedAt) < SIGNAL_COOLOFF_MS;
+
 /** A job's process tree's resident memory, from one process table. */
 function residentOf() {
     let table = null;
@@ -443,13 +452,19 @@ export function startNext(state, dir, deps = {}) {
     let promised = promisedBy(running, deps.resident ?? residentOf()), workers = running.reduce((a, j) => a + (j.jobs ?? 0), 0);
     const started = [];
     let batches = running.filter((j) => j.kind === "batch").length;
+    const cooled = state.jobs.find((j) => diedBySignal(j));
     for (const job of [...queued.filter((j) => j.kind !== "batch"), ...queued.filter((j) => j.kind === "batch")]) {
+        // A run killed by a signal is not room: one run at a time until the wave has passed, so a wave of kills cannot
+        // become a wave of starts (on 2026-11-28 a pkill killed four runs and the queue started four in nine seconds).
+        if (cooled && running.length) { state.waiting ??= { ticket: job.ticket, why: `a run ended by a signal ${age(cooled.endedAt)} ago; one run at a time until it settles` }; break; }
         const k = sizingFor(job, m, dir, deps);
         const room = above - promised;
         const a = admit({ kind: job.kind, running: running.length, workers, room, price: k, cap: k.cap, maxRuns, maxWorkers, want: job.kind === "batch" ? job.want ?? 1 : 0, batches });
         if (!a.jobs) { state.waiting ??= { ticket: job.ticket, why: a.why }; if (running.length >= maxRuns) break; continue; }
+        const floor = job.kind === "batch" ? job.want ?? 1 : minWorkersFor(job.kind);
         Object.assign(job, { state: "running", grantedAt: new Date().toISOString(), jobs: a.jobs, capMs: job.maxTimeMs ?? (deps.timeCap ?? timeCapFor)(job.kind, dir),
-            sizing: { available: m.available, coming: (m.coming ?? 0) + promised, total: m.total, base: k.base, slope: k.slope, from: k.from ?? null, measured: k.measured ?? 0, runs: running.length + 1, workers: workers + a.jobs } });
+            sizing: { available: m.available, coming: (m.coming ?? 0) + promised, total: m.total, base: k.base, slope: k.slope, from: k.from ?? null, measured: k.measured ?? 0, runs: running.length + 1, workers: workers + a.jobs,
+                ...(running.length === 0 && a.jobs < floor ? { alone: true, floor, room: Math.max(0, room) } : {}) } });
         if (job.mode === "attached") Object.assign(job, { pid: job.by.pid, started: job.by.started });
         else Object.assign(job, (deps.spawnJob ?? spawnJob)(job, dir));
         (deps.joinBench ?? joinBench)(job);
@@ -517,14 +532,16 @@ export function submit({ cmd, cwd = process.cwd(), kind = "unit", workers = 1, m
 }
 
 /** Mark a job ended with `exit` and start the next one. One its cap stopped ends `timedout`, with no footprint: its
- *  duration is the cap's, and would raise the next cap. */
+ *  duration is the cap's, and would raise the next cap. One that ends with no exit code inside its first second (a
+ *  signal, not a result) ends `lost`, with no footprint either. */
 export function finish(ticket, exit, { dir = slotDir(), deps = {}, peak = null } = {}) {
     let rec = null;
     withQueue(dir, (state) => {
         const j = state.jobs.find((x) => x.ticket === ticket);
         if (!j || j.state !== "running") return;
-        const endedAt = new Date();
-        Object.assign(j, { state: j.termAt ? "timedout" : "done", exit, endedAt: endedAt.toISOString(), durationMs: endedAt - new Date(j.grantedAt), ...(peak ? { peakRss: peak } : {}) });
+        const endedAt = new Date(), ranMs = endedAt - new Date(j.grantedAt);
+        const signalled = exit == null && ranMs < SHORT_RUN_MS;
+        Object.assign(j, { state: j.termAt ? "timedout" : signalled ? "lost" : "done", exit, endedAt: endedAt.toISOString(), durationMs: ranMs, ...(peak ? { peakRss: peak } : {}) });
         rec = j;
     }, deps);
     if (rec) (deps.leaveBench ?? leaveBench)(rec);
@@ -558,10 +575,12 @@ export function waitingLine({ running = [], ahead, why = null }, now = Date.now(
 /** What a grant's price was measured from, in words. */
 const fromText = (z) => (z.from === "shape" ? `, from ${z.measured} run${z.measured === 1 ? "" : "s"} of this command` : z.from === "class" ? `, from ${z.measured} run${z.measured === 1 ? "" : "s"} of commands like this one` : z.from === "kind" ? `, from ${z.measured} run${z.measured === 1 ? "" : "s"} of this kind` : z.from === "default" ? ", unmeasured: the defaults" : "");
 
-/** The line a granted run prints: its workers, the memory the run is priced at and the reading they came from. */
+/** The line a granted run prints: its workers, the memory the run is priced at and the reading they came from; when the
+ *  alone rule started it below its kind's floor, that too and the figures it could not meet. */
 export function grantLine(job) {
     const z = job.sizing, p = priceOfSizing(z);
-    return `test-slot: ${job.jobs} worker${job.jobs === 1 ? "" : "s"} (~${fmtBytes(priceAt(p, job.jobs))} for the run: ${p.base ? `${fmtBytes(p.base)} + ` : ""}${fmtBytes(p.slope)} a worker${fromText(z)}; ${fmtBytes(z.available)} available${z.coming ? `, ${fmtBytes(z.coming)} of it promised to bench browsers and other test runs starting up` : ""}, ${fmtBytes(RESERVE_FRAC * z.total)} reserved${z.runs > 1 ? `; run ${z.runs} at once, ${z.workers} workers between them` : ""})`;
+    const alone = z.alone ? `; started alone below its kind's ${z.floor}-worker floor: ${fmtBytes(z.room)} above the reserve, ${z.floor} workers take ~${fmtBytes(priceAt(p, z.floor))}; with nothing running it starts anyway` : "";
+    return `test-slot: ${job.jobs} worker${job.jobs === 1 ? "" : "s"} (~${fmtBytes(priceAt(p, job.jobs))} for the run: ${p.base ? `${fmtBytes(p.base)} + ` : ""}${fmtBytes(p.slope)} a worker${fromText(z)}; ${fmtBytes(z.available)} available${z.coming ? `, ${fmtBytes(z.coming)} of it promised to bench browsers and other test runs starting up` : ""}, ${fmtBytes(RESERVE_FRAC * z.total)} reserved${z.runs > 1 ? `; run ${z.runs} at once, ${z.workers} workers between them` : ""}${alone})`;
 }
 
 /** `--max-time`'s minutes as milliseconds: a whole number from 1 to MAX_TIME_MAX_MIN, else NaN. */
