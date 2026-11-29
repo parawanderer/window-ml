@@ -124,6 +124,7 @@ export function runConfig(cell, env, dir, extra = {}) {
         ...(t.shell ? { shell: t.shell } : {}),
         ...(t.files ? { files: t.files } : {}),
         ...(t.secrets ? { secrets: t.secrets } : {}),
+        ...(t.agentFiles ? { agentFiles: t.agentFiles } : {}),
         backend: backend && isLocal(env.localModels, backend.model) ? { ...backend, agentStepMaxTokens: BENCH_STEP_MAX_TOKENS } : backend,
         dist: env.dist ?? null,
         artDir: dir,
@@ -165,6 +166,7 @@ export function cellKey(cell, fingerprint) {
             ...Object.fromEntries(["asks", "surface", "sharedWatches", "watchNotes", "incognito", "shell"]
                 .filter((k) => cell.task[k] != null).map((k) => [k, cell.task[k]])),
             ...(cell.task.files ? { files: cell.task.files.map((f) => ({ name: f.name, type: f.type, sha: createHash("sha256").update(f.text).digest("hex") })) } : {}),
+            ...(cell.task.agentFiles ? { agentFiles: Object.fromEntries(Object.entries(cell.task.agentFiles).map(([k, v]) => [k, createHash("sha256").update(v).digest("hex")])) } : {}),
             ...(cell.task.secrets ? { secrets: cell.task.secrets.map((e) => ({ name: e.name, sha: createHash("sha256").update(e.value).digest("hex") })) } : {}),
         },
     });

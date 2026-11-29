@@ -100,6 +100,12 @@ export interface BenchTask {
      * A fixture's value is a fixed fake string, never a real credential. Part of the task's hash (names and the values' sha).
      */
     secrets?: { name: string; value: string }[];
+    /**
+     * Files at rest in the run's `/files/agent/` before its first model call, keyed `agent/<path>` (the TEST-ONLY
+     * `agentFiles` of `__mlStartUserRunForTest`): a state no attachment produces, such as a hidden `.env` or a file whose
+     * registered value reads masked. Needs a UI `surface`. Part of the task's hash (paths and the texts' sha).
+     */
+    agentFiles?: Record<string, string>;
     /** a SECOND measured turn in the same session */
     followup?: string;
     /**

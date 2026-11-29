@@ -487,6 +487,8 @@ export const FACTORY_TOOLS = [["fetch_url", "fetchTool"], ["click", "clickTool"]
  *   HUD (`__mlStartUserRunForTest`'s `files`, the HUD's own attach path). Needs a UI `surface`.
  * @param {{ name: string, value: string }[] | null} [cfg.secrets] put in the secret registry before the run, as Settings,
  *   Secrets stores them: the worker reads the key through `storage.onChanged`, so every crossing scrubs them from the start.
+ * @param {Record<string, string> | null} [cfg.agentFiles] files at rest in the run's `/files/agent/` before its first model
+ *   call (`__mlStartUserRunForTest`'s TEST-ONLY `agentFiles`, keys `agent/<path>`). Needs a UI `surface`.
  * @returns {Promise<{events, session, runMd, runJson, images, result, error, runMs, stepCount, approvals, transcript, finalUrl, startUrl, backendLabel, models, seedBoundaryStep, seedMs, captured, stream}>}
  *   `stream` is whether the run asked to stream; its `agent-stream` events say whether it did. `seedMs` is how long a
  *   seeded run's scripted first turn took (0 unseeded); `runMs` includes it.
@@ -498,7 +500,7 @@ export async function runOnce(cfg = {}) {
         backend = null, script = DEFAULT_SCRIPT, warm = true, warmAll = false,
         dist = null, artDir = null, approve = "auto", capture = "failure",
         focusSidebar = true, hold = false, synthetic = true, sharedWatches = [], watchNotes = {}, nextTurn = null, decide = null, surface = null, keep = null, window: windowMode = null, havePrice = null,
-        timeoutMs = followup ? 240000 : 120000, shell = null, files = null, secrets = null,
+        timeoutMs = followup ? 240000 : 120000, shell = null, files = null, secrets = null, agentFiles = null,
         log = () => {}, onEvent = null,
     } = cfg;
 
@@ -513,6 +515,7 @@ export async function runOnce(cfg = {}) {
     const wmlhost = shell ? wmlhostBinary() : null;
     if (shell && !wmlhost) throw new Error("runOnce: `shell` needs a built wmlhost (E2E_WMLHOST, or `cargo build --release` in a sibling window-ml-host)");
     if (shell && !surface) throw new Error("runOnce: `shell` needs a UI `surface`: ml.sh exists only in a run the worker built");
+    if (agentFiles && !surface) throw new Error("runOnce: `agentFiles` needs a UI `surface`: only the HUD's start seam places them");
     if (files && !surface) throw new Error("runOnce: `files` needs a UI `surface`: a console run has no session files");
     const profile = shell ? tempProfile() : "", workspace = shell ? tempWorkspace() : null;
     for (const [name, text] of Object.entries(shell?.files ?? {})) writeFileSync(path.join(/** @type {string} */ (workspace), name), text);
@@ -756,8 +759,8 @@ export async function runOnce(cfg = {}) {
                     const tabId = await ext.sw.evaluate(async (u) => (await chrome.tabs.query({})).find((x) => x.url?.startsWith(u))?.id, site.url);
                     // approvalRouting "both": the gates stay in the UI and are ALSO ruled on through __mlApprovals, as a
                     // console run's are here. Only the SW-realm test hook can ask for it.
-                    ({ hash: uiHash } = await ext.sw.evaluate(({ tabId, req }) => globalThis.__mlStartUserRunForTest(tabId, req, { approvalRouting: "both" }),
-                        { tabId, req: { task: t, surface, hud: "quiet", ...(stream ? { stream: true } : {}), ...(files ? { files } : {}) } }));
+                    ({ hash: uiHash } = await ext.sw.evaluate(({ tabId, req, agentFiles }) => globalThis.__mlStartUserRunForTest(tabId, req, { approvalRouting: "both", ...(agentFiles ? { agentFiles } : {}) }),
+                        { tabId, agentFiles, req: { task: t, surface, hud: "quiet", ...(stream ? { stream: true } : {}), ...(files ? { files } : {}) } }));
                 } else {
                     const outcome = await ext.sw.evaluate(({ h, t, surface }) => globalThis.__mlUserRunActionForTest(h, "send", { text: t, surface }), { h: uiHash, t, surface });
                     if (outcome !== "turn") log(`  (the message started no new turn: ${outcome})`);
@@ -875,6 +878,26 @@ export async function runOnce(cfg = {}) {
             if (b64) priceBodies[hash] = { kind, b64 };
         }
 
+        // What the run left in its /files/agent/, read from the worker's own store (agent-files.ts: nodes keyed [session,
+        // path], a file's bytes under its `blob` key): a task that seeds files is scored on what is on disk after the run.
+        const agentFilesAfter = agentFiles && uiHash ? await ext.sw.evaluate((h) => new Promise((res) => {
+            const req = indexedDB.open("ml-agent-files");
+            req.onerror = () => res(null);
+            req.onsuccess = () => {
+                const tx = req.result.transaction(["nodes", "blobs"]);
+                const all = tx.objectStore("nodes").index("session").getAll(h);
+                all.onsuccess = async () => {
+                    const files = all.result.filter((n) => n.kind === "file");
+                    const blobs = await Promise.all(files.map((n) => new Promise((r) => { const g = tx.objectStore("blobs").get(n.blob); g.onsuccess = () => r(g.result); g.onerror = () => r(null); })));
+                    const out = {};
+                    for (let i = 0; i < files.length; i++) out[`agent/${files[i].path}`] = blobs[i] ? await new Response(blobs[i]).text() : null;
+                    res(out);
+                };
+                all.onerror = () => res(null);
+            };
+        }), uiHash).catch(() => null) : null;
+        if (artDir && agentFilesAfter) await writeFile(path.join(artDir, "agent-files-after.json"), JSON.stringify(agentFilesAfter, null, 2));
+
         transcript.push({ kind: "result", task, finalUrl, steps: stepCount, runMs, error: error || null, result: result ?? null });
         if (artDir) {
             await writeFile(path.join(artDir, "transcript.txt"),
@@ -884,7 +907,7 @@ export async function runOnce(cfg = {}) {
         }
 
         const out = { events, session, runMd: md, runJson: json, images, result, error, runMs, stepCount, approvals, transcript, finalUrl, startUrl, backendLabel, models, look: lookRoute(session), seedBoundaryStep, seedMs, captured, priceBodies,
-            stream: stream ?? (surface ? false : agentOptions.stream === true), ...(shellInfo ? { shell: shellInfo } : {}) };
+            stream: stream ?? (surface ? false : agentOptions.stream === true), ...(shellInfo ? { shell: shellInfo } : {}), ...(agentFilesAfter ? { agentFilesAfter } : {}) };
         if (keep) {
             // The run is over and measured; the browser, the session and its gates stay live for as long as `keep` says.
             // Each `talk` is one more turn in the same session, with its own deadline.

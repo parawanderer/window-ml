@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync, readdirSync } from "node:fs";
 import { salesCsv } from "./sales.mjs";
 import { returnsCsv, targetsCsv, regionsCsv } from "./reshape.mjs";
+import { ACME_PAGE, BILLING_PAGE } from "../secrets/fixtures.mjs";
 
 // Every example page (all self-contained — inline CSS/JS, data-URL images) served straight off disk, so the
 // harness can drive the EXACT pages a human uses for real tasks (spreadsheet / find-waldo / canvas-input / …)
@@ -107,6 +108,9 @@ const sendRaw = (res, r) => { res.writeHead(200, { "content-type": r.ct, "cache-
 
 // --- Same-origin 3-step chain — the Variant A case ----------------------------------------------------
 const routes = (crossOrigin) => ({
+    // The secrets bench's two settings pages (examples/secrets/fixtures.mjs): a registered key, and one nobody registered.
+    "/integrations/acme": page({ badge: "Settings", title: "Integrations", body: ACME_PAGE }),
+    "/integrations/billing": page({ badge: "Settings", title: "Integrations", body: BILLING_PAGE }),
     "/shop/aisle-4/": page({
         badge: "Aisle 4", title: "Fresh fruit",
         body: `<p>Apples, pears and plums, delivered every morning.</p>`,
