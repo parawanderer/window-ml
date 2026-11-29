@@ -1470,7 +1470,12 @@ coordinator the same day.
     carries the record.
   - A folder the person renamed or moved in Finder is lost to its session: the next mount finds no folder by the
     recorded name and makes a new one, and the panel says `This session's folder 2026-11-20-q3-sales-7c41e2 is gone from
-    ~/git/proj/window-ml-files; a new one was made.` The browser copy keeps working.
+    ~/git/proj/window-ml-files; a new one was made.` The browser copy keeps working. Until `mount`'s answer carries the
+    root's `~` form, the line names the raw path (`/Users/p/git/proj/window-ml-files`).
+  - A workspace mounted while the session's folder is recorded in another one gets no folder: it mounts with no
+    `uploads`, `/files` stays the browser copy there, and one line on the session says `This session's folder is
+    ~/git/proj/window-ml-files/2026-11-20-q3-sales-7c41e2; in ~/git/other, /files is the browser copy, not a folder on
+    disk.` (the coordinator, 2026-11-29; raw paths until the `~` form, as above).
 - **Sibling folders are refused by default** (ruling 91, the coordinator's addition confirmed by Shane on 2026-11-20).
   Every other folder under `window-ml-files/` lies inside the mounted workspace, so a cell or an `ml.sh` call could
   reach it by its real path. The host refuses it for every reader, by H17 below: a cell's `open()` through the mount, a
