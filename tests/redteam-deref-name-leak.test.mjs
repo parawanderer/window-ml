@@ -14,7 +14,10 @@
 //   2. the CELL's `ml.dereference` — the wire's value carries `meta.file.name` (worker-readonly-ml.ts, derefWhole), and
 //      past WIRE_VALUE_CAP the pointer is LABELLED with it (sw-ml-wire.ts, dereferenceOverWire).
 //   3. the CONTENT: `/files` masks registered values byte-wise in a read (ranged-reader.ts, maskSecretBytes), and the same
-//      file through `ml.dereference` comes back raw — so the two reads disagree, and a pipe can grep the value.
+//      file through `ml.dereference` comes back raw — so the two reads disagree, and a pipe can grep the value. Measured
+//      with the value registered AFTER the attach (the attach's turn scrub, sw-attach.ts, ruling 39, masks one it has
+//      already seen), so the stored row is raw and the mask is the read's job; the equality compares the two reads of
+//      that one stored row.
 //
 // The PAGE client's path needs no rows here: ML_CALL is never relayed from a page and a hostile sender is refused
 // (tests/redteam-ml-wire.test.mjs), so what is measured is the extension-side carriers above.
@@ -54,7 +57,9 @@ const K = "[REDACTED:K_FILE]";
 const STORED = `${SECRET}-notes.txt`;
 const SHOWN = `${K}-notes.txt`;
 const TEXT = `boot ok\n${SECRET} in the body\nretry\n`;
-_setRegistryForTest([{ name: "K_FILE", value: SECRET }]);
+const REGISTRY = [{ name: "K_FILE", value: SECRET }];
+// The tsx modules' registry (the tool's forModel); the WORKER has its own, seeded per cell below.
+_setRegistryForTest(REGISTRY);
 
 // --- 1: the dereference TOOL's header ---
 
@@ -103,18 +108,23 @@ test("control: a plain-named file's header names it as itself — the property i
 
 // --- 2: the CELL's ml.dereference, over the wire ---
 
-/** A worker-built run holding one attached text file, whose python cell calls ml.dereference on it. */
+/** A worker-built run holding one attached text file, whose python cell calls ml.dereference on it. The value is
+ *  registered in the WORKER's registry INSIDE the cell: the attach already happened, so the turn scrub (sw-attach.ts,
+ *  ruling 39) stored the text raw — the case the mount's read-time mask exists for, and the one a read-time repair must
+ *  cover. Registering before the attach would prove only that the attach scrubbed. */
 async function cellRead({ name = STORED, text = TEXT, pipe } = {}) {
     let answer;
     const { hash } = await wireRun(async (wire, bg) => {
+        bg.setLocal({ ml_secret_registry: REGISTRY });
         answer = await wireCall(bg, wire, "dereference", [`@file:${fileId(wire.run, 1)}`, ...(pipe ? [{ pipe }] : [])]);
     }, { files: [{ name, type: "text/plain", text }], calls: [{ name: "python_exec", args: { code: "print(1)" } }], store: true });
     return { answer, hash };
 }
 
-test("control: the cell's ml.dereference really reads the file — its value is the text, so the rows below measure a populated answer", T, async () => {
+test("control: the cell's ml.dereference really reads the file — its value is the body, so the rows below measure a populated answer", T, async () => {
     const { answer } = await cellRead();
-    assert.equal(answer.value?.text, TEXT, JSON.stringify(answer).slice(0, 200));
+    // Raw before the repair, masked after it (registering after the attach is what makes the mask the read's job).
+    assert.match(answer.value?.text ?? "", /^boot ok\n.*in the body\nretry\n$/s, JSON.stringify(answer).slice(0, 200));
 });
 
 test("RED TEAM (deref name): a cell's ml.dereference of an @file: carries no part of the stored name in its answer", { ...T, todo: "open: worker-readonly-ml.ts derefWhole answers `meta: rest` with `file.name` = FilePointer.name, the STORED name (the same name ranged-reader.ts masks in a listing); sw-ml-wire.ts returns {text, meta} unscrubbed — the wire scrubs only error strings (sw-scrub.ts, scrub)" }, async () => {
