@@ -13,8 +13,11 @@ export const FAKE_KEY_STORAGE = "ml_fake_key";
 /** The master key, read or made once. */
 let master: Promise<Uint8Array> | null = null;   // state: cache — the stored key (`secrets.fake-key`), read once
 /** Each session's forms with their fakes, by session hash: derived once, dropped whenever the registry or a secret
- *  setting changes, since either can add a form. */
+ *  setting changes, since either can add a form. At most {@link FAKES_KEPT}, the oldest dropped first. */
 const bySession = new Map<string, Promise<FakedForm[]>>();   // state: cache — rebuilt from the key, the config and the registry
+
+/** How many sessions' fakes are kept: a page-started cell's key is one too, so the map is bounded. */
+const FAKES_KEPT = 64;
 
 defineState({
     id: "secrets.fake-key", scope: "browser", realm: "worker", audience: "never", lostOn: [],
@@ -39,8 +42,10 @@ function masterKey(): Promise<Uint8Array> {
 }
 
 /**
- * A session's forms with their fakes, in the stable order. Plaintext: for the offscreen document only.
- * @param session the session's hash
+ * A session's forms with their fakes, in the stable order. Plaintext: for the offscreen document and the worker's own
+ * masks only. A caller with no session (a page-started cell) passes a key of its own in a namespace no session hash
+ * takes (`page:<handle>`), so its fakes are its own.
+ * @param session the session's hash, or such a key
  * @returns the forms
  * @throws when the key, the config or the registry cannot be read
  */
@@ -54,6 +59,7 @@ export function sessionFakeForms(session: string): Promise<FakedForm[]> {
         })();
         p.catch(() => bySession.delete(session));
         bySession.set(session, p);
+        while (bySession.size > FAKES_KEPT) bySession.delete(bySession.keys().next().value!);
     }
     return p;
 }
