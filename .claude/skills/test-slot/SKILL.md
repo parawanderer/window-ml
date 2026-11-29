@@ -12,6 +12,8 @@ queued run starts when free memory, less the 25% reserve, less what the running 
 room for its minimum (2 workers for unit, 1 for e2e) at the run's price, `base + slope × workers` (see State and
 sizing); it gets the most workers that room buys, up to its kind's cap. FIFO among the admissible: a job is passed only by one that fits while it does not (a small
 e2e probe past a waiting suite). With nothing running the head always starts, on one worker if that is all there is.
+After a run dies by a signal (no exit code; `lost`, not `done`, when it dies inside its first second) admission starts one
+run at a time for 30 s: a wave of kills must not become a wave of starts.
 Why the limits: on 2026-11-08 nine runners from different sessions ran at once (34 workers, 27 GB of swap); one at a
 time then queued twelve sessions' suites behind a single 3-worker run.
 
@@ -35,6 +37,13 @@ waiting job. When its turn comes it prints the grant line:
 `test-slot: 5 workers (~2.6 GB for the run: 1.6 GB + 205 MB a worker, from 12 runs of this command; 18.2 GB available, 6.0 GB
 reserved; run 2 at once, 9 workers between them)`. `from` says what priced it: runs of this command, runs of commands like this one
 (the class), runs of this kind, or "unmeasured: the defaults". A waiting job's reason reads `memory: 1.5 GB above the reserve, 2 workers take ~2.2 GB`.
+When the alone rule starts a run on fewer workers than its kind's floor, the line says so and why: `; started alone below
+its kind's 2-worker floor: 1.9 GB above the reserve, 2 workers take ~4.8 GB; with nothing running it starts anyway`.
+
+Give up a waiting run with `node scripts/test-slot.mjs cancel <ticket>`, never `pkill`, `killall` or `kill` by pattern,
+and never a direct `node --test` to skip the wait. On 2026-11-28 a subagent's `pkill -f … -P 0` read `-P` and `0` as two
+patterns, and `-f 0` matched every command line with a zero in it: SIGTERM to 46 launchd jobs, the browser's and the
+editor's helpers among them. The whole incident: [`CASE_2026-11-28_PKILL.md`](../../../docs/plan/repl/CASE_2026-11-28_PKILL.md).
 
 ## Non-test jobs: `--kind batch`
 
