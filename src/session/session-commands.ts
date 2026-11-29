@@ -160,7 +160,7 @@ export interface CommandDeps {
     /**
      * Hand a saved run back to this worker with NO tab (`AgentTarget` `detached`, TABLESS_RUN.md step 4): held as a closed
      * tab leaves a run, its next message a turn with no page. `"held"` when the worker holds it so now, or already did;
-     * `"on-tab"` when it holds it on an open tab. Absent where the runtime offers none (`capabilities.detached`).
+     * `"on-tab"` when it holds it on an open tab. Absent where the runtime offers none (`capabilities.detachedResume`).
      * `fromUrl`: the page it was last on, which the model's note names (the payload's `pageUrl` when absent).
      */
     resumeDetached?(hash: string, history: SessionHistory, fromUrl?: string): Promise<"held" | "on-tab" | "none">;
