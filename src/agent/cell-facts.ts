@@ -32,6 +32,9 @@ export interface CellFacts {
     why?: { kind: CellWhyKind; name?: string };
     /** JS only: the step meter at the cell's end, for an inside cell and for one that tripped the budget. */
     steps?: { used: number; budget: number };
+    /** JS worker cells inside: the bound that stopped the cell (since #2136 a trip is answered, not asked), as `budget` and
+     *  the bound's name; absent for a cell that ran to its end. */
+    stopped?: { kind: "budget"; name: string };
     /** JS inside cells: the host functions called, largest charge first. */
     lifted?: CellLifted[];
     /** Rows of `lifted` cut by the row cap or the size bound. */
@@ -57,6 +60,8 @@ export interface CellNote {
     workerKnown?: boolean;
     /** Python: the cell set the outside mark. */
     markSet?: boolean;
+    /** JS: the bound that stopped the cell, when one did. */
+    stopped?: { kind: "budget"; name: string };
 }
 
 /** Rows kept per list. */
@@ -111,6 +116,7 @@ export function composeCellFacts(lang: CellLang, approval: string | undefined, n
         }
         if (why) out.why = isCellName(why.name) ? { kind: why.kind, name: why.name } : { kind: why.kind };
         if (note.steps && (ran === "inside" || why?.kind === "budget")) out.steps = { used: note.steps.used, budget: note.steps.budget };
+        if (ran === "inside" && note.stopped?.kind === "budget" && isCellName(note.stopped.name)) out.stopped = { kind: "budget", name: note.stopped.name };
         if (ran === "inside") {
             const lifted = (note.lifted ?? []).filter((l) => isCellName(l.name));
             if (lifted.length) out.lifted = [...lifted].sort((a, b) => b.charged - a.charged || b.calls - a.calls || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).map((l) => ({ ...l }));
@@ -167,7 +173,7 @@ const isCount = (v: unknown): v is number => typeof v === "number" && Number.isI
 export function sanitizeCellFacts(raw: unknown): CellFacts | null {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const r = raw as Record<string, unknown>;
-    const known = new Set(["lang", "ran", "realm", "class", "why", "steps", "lifted", "liftedMore", "wire", "wireMore", "marked"]);
+    const known = new Set(["lang", "ran", "realm", "class", "why", "steps", "stopped", "lifted", "liftedMore", "wire", "wireMore", "marked"]);
     if (Object.keys(r).some((k) => !known.has(k))) return null;
     if (r.lang !== "js" && r.lang !== "python") return null;
     if (r.ran !== "inside" && r.ran !== "outside" && r.ran !== "not-run") return null;
@@ -186,6 +192,12 @@ export function sanitizeCellFacts(raw: unknown): CellFacts | null {
         if (r.lang !== "js" || !s || typeof s !== "object" || Array.isArray(s) || Object.keys(s).some((k) => k !== "used" && k !== "budget")) return null;
         if (!isCount(s.used) || !isCount(s.budget)) return null;
         out.steps = { used: s.used, budget: s.budget };
+    }
+    if (r.stopped !== undefined) {
+        const o = r.stopped as Record<string, unknown> | null;
+        if (r.lang !== "js" || r.ran !== "inside" || r.realm !== "worker" || !o || typeof o !== "object" || Array.isArray(o) || Object.keys(o).some((k) => k !== "kind" && k !== "name")) return null;
+        if (o.kind !== "budget" || !isCellName(o.name)) return null;
+        out.stopped = { kind: "budget", name: o.name };
     }
     if (r.lifted !== undefined) {
         if (r.lang !== "js" || !Array.isArray(r.lifted) || r.lifted.length > CELL_ROWS_MAX) return null;
@@ -226,6 +238,7 @@ export function cellFactsLine(f: CellFacts): string {
     if (f.class) parts.push(`class ${f.class}`);
     if (f.why) parts.push(`why ${f.why.kind}${f.why.name ? ` ${f.why.name}` : ""}`);
     if (f.steps) parts.push(`steps ${f.steps.used}/${f.steps.budget}`);
+    if (f.stopped) parts.push(`stopped ${f.stopped.kind} ${f.stopped.name}`);
     if (f.lifted?.length || f.liftedMore) parts.push(`lifted ${(f.lifted ?? []).map((l) => `${l.name}×${l.calls} (${l.charged})`).join(", ")}${f.liftedMore ? ` +${f.liftedMore} more` : ""}`);
     if (f.wire?.length || f.wireMore) parts.push(`wire ${(f.wire ?? []).map((w) => `${w.member}×${w.calls}`).join(", ")}${f.wireMore ? ` +${f.wireMore} more` : ""}`);
     if (f.marked) parts.push("set the outside mark");
