@@ -12,15 +12,18 @@
 //
 // The reader's opendir defaults `detail` off, which is what `ml.fs` and Python's mount read; ranged-reader-names.test.mjs
 // holds that default directly (its "ml.fs-style: no detail keys" row), and the reader rows here restate it against a
-// masked entry and a configured hiding rule in one listing. No export reads a listing, so the export bullet has no
-// carrier to test; the stored names a PERSON sees are the human-only state inspector (`session.files`), rule 9's stated
-// exception.
+// masked entry and a configured hiding rule in one listing. A listing leaves two traces a name could hide in: the
+// `ml_files_listed` record in session storage (a rule's source can BE a stored path, so the record must be a
+// fingerprint and nothing else) and the session's own history, which is what the exports read (a files-changed is
+// never kept). A resumed subscription's hint carries no dirs — the one hint this slice added that says nothing. The
+// stored names a PERSON sees are the human-only panel and state inspector, rule 9's stated exception.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 
 import { SessionIndex } from "../src/session/session-index.ts";
+import { SessionServer } from "../src/session/session-server.ts";
 import { createCommandHandler, THIS_BROWSER } from "../src/session/session-commands.ts";
 import { listSessionFiles } from "../src/sw/sw-files-list.ts";
 import { RangedReader } from "../src/session/ranged-reader.ts";
@@ -85,11 +88,12 @@ test("RED TEAM (file detail): a hub device's files.list never asks for detail, a
     assert.ok(!JSON.stringify(r).includes(RULE), "the deciding rule is not in the reply in any field");
 });
 
-test("RED TEAM (file detail): a hub command naming detail, realName, hiddenBy and unhide changes nothing — the command's own fields are never the reader's options", T, async () => {
+test("RED TEAM (file detail): a hub command naming detail, realName, hiddenBy and unhide — or claiming a sender of its own — changes nothing", T, async () => {
     const w = world();
     w.answer(fullPage);
-    const r = await w.run(listCmd({ detail: true, realName: STORED, hiddenBy: RULE, unhide: "remove" }), { via: "hub", scopes: ["view"] });
-    assert.deepEqual(w.asked[0].opts, {}, "the gate reads the sender, not the command");
+    // Every field a hub could add to the command, including ones claiming to be this browser.
+    const r = await w.run(listCmd({ detail: true, realName: STORED, hiddenBy: RULE, unhide: "remove", via: "this browser", from: { via: "this browser" }, sender: "this browser" }), { via: "hub", scopes: ["view"] });
+    assert.deepEqual(w.asked[0].opts, {}, "the gate reads the sender argument, not a field of the command");
     assert.equal("detail" in w.sent[0], false);
     assert.ok(!JSON.stringify(r).includes(STORED), "the stored name the hub itself sent is not echoed back");
     assert.deepEqual(detailPaths(r.data), []);
@@ -188,6 +192,70 @@ test("control: asked WITH detail, the reader gives the stored name and the decid
     assert.equal(page.entries.find((e) => e.name === "[REDACTED:DB_PASS]-plan.txt").realName, "sekret-one-plan.txt");
     const hidden = page.entries.find((e) => e.name === "plans.txt");
     assert.deepEqual([hidden.hiddenBy, hidden.unhide], [RULE, "remove"]);
+});
+
+// --- the record a listing leaves behind: a fingerprint, and never a name ---
+
+test("RED TEAM (file detail): the stored map of listed sessions (ml_files_listed) keeps a fingerprint, never a rule's source — a rule written as a stored name is not kept", T, async () => {
+    const sessionStored = {};
+    globalThis.chrome = {
+        runtime: { getURL: (p) => `chrome-extension://test/${p}`, sendMessage: async () => {} },
+        storage: {
+            local: { get: async () => ({}), set: async () => {} },
+            session: {
+                get: async (keys) => Object.fromEntries(keys.filter((k) => k in sessionStored).map((k) => [k, structuredClone(sessionStored[k])])),
+                set: async (o) => { Object.assign(sessionStored, structuredClone(o)); },
+            },
+        },
+    };
+    const H = await import(`../src/sw/sw-files-hide.ts?redteam=${Date.now()}`);
+    // A hide the person wrote as a stored path — the one shape whose source IS a name the listing masks.
+    const rule = H.addFilesRule(HASH, { effect: "hide", source: `/files/agent/${STORED}`, scope: "session" });
+    assert.ok(rule.id, JSON.stringify(rule));
+    await H.noteFilesListed(HASH);
+    await H.filesListedIdle();
+    const map = sessionStored[H.FILES_LISTED_KEY];
+    assert.ok(Array.isArray(map), "the listing is recorded");
+    assert.deepEqual(map.map(([h]) => h), [HASH]);
+    assert.match(map[0][1], /^[0-9a-z]{1,11}$/, "the value is a radix-36 fingerprint, not the rules");
+    const kept = JSON.stringify(map);
+    for (const secret of [STORED, "hunter2", "/files/", "source", "effect", "hidden"]) assert.ok(!kept.includes(secret), `${secret} is not in the stored record: ${kept}`);
+    H.removeFilesRule(HASH, rule.id, true);
+    await H.filesListedIdle();
+});
+
+// --- a listing leaves nothing an export could carry ---
+
+const startEvent = () => ({ kind: "agent", id: HASH, ts: 1, save: false, session: { hash: HASH, turn: 0 }, task: "t", model: "m", maxSteps: 3, config: null });
+
+/** A session server holding one session, a port to post to, and the page's own listen function. */
+function served() {
+    const server = new SessionServer(new SessionIndex({ runtime: "local", spawn: "w1" }), { runtime: () => ({ id: "local" }), command: async () => ({ ok: true, data: {} }) });
+    server.ingest(startEvent(), { tabId: 1, trusted: true });
+    const posted = [];
+    let listen;
+    server.attach({ postMessage: (m) => posted.push(m), onMessage: { addListener: (fn) => { listen = fn; } }, onDisconnect: { addListener: () => {} }, disconnect: () => {} });
+    return { server, posted, listen };
+}
+
+test("RED TEAM (file detail): a resumed subscription's hint carries no dirs, no name and no rule — the resuming tree lists everything and is told nothing", T, async () => {
+    const { posted, listen } = served();
+    listen({ type: "events", sub: 1, hash: HASH });
+    const epoch = posted.find((m) => m.type === "stream" && m.message.type === "event").message.epoch;
+    listen({ type: "events", sub: 2, hash: HASH, since: { epoch, cursor: 1 } });
+    const hints = posted.filter((m) => m.sub === 2 && m.message.type === "files-changed").map((m) => m.message);
+    assert.deepEqual(hints, [{ type: "files-changed", session: sid() }], "one hint, never a dir and never a name");
+    assert.deepEqual(detailPaths(hints[0]), []);
+});
+
+test("RED TEAM (file detail): nothing an export reads holds a listing's detail — the session's own history carries no files-changed and no stored name", T, async () => {
+    const { server } = served();
+    server.filesChanged(HASH, ["attached"]);
+    const history = server.index.backfill(HASH);
+    assert.ok(history.length > 0, "the control: the history the export reads is not empty");
+    assert.ok(!history.some((m) => m.type === "files-changed" || m.event?.kind === "files-changed"), "a hint is never kept");
+    assert.deepEqual(detailPaths(history), []);
+    assert.ok(!JSON.stringify(history).includes(STORED));
 });
 
 // --- the hub stream: a files-changed is rebuilt from its own keys ---
