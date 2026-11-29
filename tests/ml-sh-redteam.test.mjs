@@ -730,6 +730,29 @@ test("ml.sh.put: a new file in a folder is written with no card (the built-in de
     } finally { unhost(); }
 });
 
+test("ml.sh.put of a text file attached with a registered value writes it as attached, not its scrubbed copy (ruling 132)", T, async () => {
+    releasePolicies();
+    const host = useHost(putHost());
+    const { attachFiles } = await import("../src/sw/sw-attach.ts");
+    const { storeHeld } = await import("../src/sw/sw-values.ts");
+    globalThis.indexedDB ??= new IDBFactory();
+    globalThis.IDBKeyRange ??= IDBKeyRange;
+    const runId = `put-run-${++putRun}`;
+    const ctl = new AbortController();
+    const ctx = ctxFor(runId, ctl.signal);
+    const text = "user = app\npassword = hunter2-correct-horse\n";
+    const scrub = (s) => s.split("hunter2-correct-horse").join("[REDACTED:DB_PASS]");
+    const { added: [file] } = await attachFiles(runId, [{ name: "app.env", type: "text/plain", text }], 1, { read: async () => null, store: storeHeld, shelf: ctx.tokens.files, scrub: { text: scrub, again: scrub, deep: (x) => x } });
+    assert.notEqual(file.doc, file.data, "positive control: the scrub changed it, so it is two rows");
+    const unhost = hostAsks({ runId, unattended: false, routing: "ui", signal: ctl.signal, emit: () => {}, stepOf: () => 1, running: () => true, waitMs: 5000 });
+    try {
+        const r = await shPut({ ...ctx, seq: PUT_SEQ, origin: () => ({}) }, [`@file:${file.id}`, "inbox/app.env"]);
+        assert.equal(r.ok?.sha256, createHash("sha256").update(text).digest("hex"), JSON.stringify(r));
+        assert.equal(r.ok.sha256, file.sha256, "the pointer's sha256 is of what was written");
+        assert.equal(Buffer.concat(host.written).toString(), text, "the host got the text as attached");
+    } finally { unhost(); }
+});
+
 test("ml.sh.put: a new top-level name asks; allowed it is written, declined nothing is written and the host discards", T, async () => {
     releasePolicies();
     for (const approve of [true, false]) {

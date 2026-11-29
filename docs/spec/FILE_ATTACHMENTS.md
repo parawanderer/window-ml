@@ -919,9 +919,9 @@ then crosses `forModel` as every tool result does. The residual is the mask's (#
 an attached file from code (a Python cell, an isolated exec, a survey) is masked by the same rule, with the fakes of the
 run's session, before any pipe runs (`derefWhole`, `src/sw/worker-readonly-ml.ts`). When the registered values cannot be
 read, a code caller gets a `Failed` answer and never the unmasked text, and the tool's head line, which names the file,
-never reaches code. What it masks is the file's extracted text, which for a PDF no stored bytes correspond to, so a
-value the extraction split or rewrote is not matched either: a line break or a hyphen inside it, columns interleaved, a
-ligature, a value the PDF reader drops.
+never reaches code. What it masks is a text file as attached ("A text file at rest", ruling 132) and a PDF's extracted
+text, which no stored bytes correspond to, so in a PDF a value the extraction split or rewrote is not matched either: a
+line break or a hyphen inside it, columns interleaved, a ligature, a value the PDF reader drops.
 
 RULED 2026-11-22 (Shane, ruling 101), BUILT for the read and for Python's writes: the `*` became a per-secret fake
 value of the same length, and a fake or a marker written back to the file that holds the value is restored from that
@@ -2616,6 +2616,88 @@ attribute is absent: the file is still attached, its block still names its point
 the attribute's decoded value is the path. A hidden attachment carries its path, since its name is listed; the read is
 refused by the hide rule. A message stored before this is replayed as stored. It costs 32 characters and the name per
 attached file.
+
+### A text file at rest: the bytes as attached, and a scrubbed copy (ruling 132, 2026-11-29)
+
+**The ruling** (Shane, 2026-11-29, in the coordinator's session). On text being scrubbed before it is stored: "I think
+this is wrong behaviour". On this design: "Yeah I agree with this." A text file the person attaches is stored as a PDF
+is: `data` is the file as attached, and `doc` is its text with the turn scrub applied. BUILT (`sw-attach.ts`
+`holdText`).
+
+**The two rows.**
+- `data` is the file as attached, and the source for `/files`. Every read through the mount is masked with the
+  session's same-length fake, for a value registered before the attach and for one registered after it. The pointer's
+  `bytes` and `sha256` describe `data`, and so does the shelf's dedupe. Two files that differ only in a registered
+  value are therefore two pointers.
+- `doc` is the text after the turn scrub (ruling 39), with each value registered at the attach replaced by its
+  `[REDACTED:<NAME>]`. The model reads this copy.
+- When the turn scrub changes nothing, there is one row, with `doc === data`, as before. A file with no registered
+  value in it costs the store nothing more.
+- The same file attached again after a value in it is registered dedupes by `data`'s hash to the earlier pointer. That
+  pointer's `doc` was scrubbed before the value existed, so it still holds the value. It is not scrubbed again. What
+  keeps the value from the model is `forModel` on the tool's result and the turn scrub of the framed text, which is
+  scrubbed from the new attach.
+- A long paste held as `@file:"pasted text"` is the person's message, not a file: it stays one row, scrubbed as the
+  turn is.
+
+**"As attached," for text the page sent.** The client reads a text file with `TextDecoder("utf-8", { fatal: true })`
+(`decodeTextFile`), so the worker receives text, not bytes. `data` is that text encoded as UTF-8. That is the file's own
+bytes for every file the client accepts, with one exception: a leading byte-order mark, which the decoder drops. A file
+that is not valid UTF-8 is refused at the picker, as before, so no other encoding reaches the store.
+
+**What each reader takes.**
+
+| Reader | Copy | As |
+| --- | --- | --- |
+| the model's `dereference` tool (`derefFile`) | `doc` | as stored; its result crosses `forModel` |
+| the framed turn: a short text sent whole, a long text's outline | `doc` | as stored |
+| `/files` (Python's mount, `files.list`, `ml.fs`) | `data` | masked at read |
+| `ml.table("@file:…")` | `data`, through the mount | masked at read |
+| code's `ml.dereference` (`derefWhole`: a cell, an isolated exec, a survey) | `data` | masked at read, the mount's view |
+| `ml.sh.put` | `data` | as stored, to the person's disk, after the put's approval; the model reads none of it |
+| the run's exports (`run.md`, `run.json`) | neither: they carry the framed turn, which is `doc`'s text | — |
+| a backup's `files` tables (ruling 35, not built) | `data` | as stored, inside the backup's encryption |
+
+No reader takes `data` unmasked except `ml.sh.put`, which moves the file by its handle to the person's disk: the file
+there is the person's own, usable by the program it is for (coordinator's ruling, 2026-11-29). Before this, a put of a
+text file wrote `[REDACTED:<NAME>]` markers to disk. For a PDF, code's `ml.dereference` still reads `doc`, masked,
+since its `data` is bytes and not text.
+
+**`chars` and `lines`** count `doc`. They are what the model is told about the file ("Text, N lines"), and the tool
+pipes `doc` line by line. A registered value holding a line break can make the two copies' line counts differ; the
+count the model is given is the count of what it reads. Code reads `data`, so for code `derefWhole` sets
+`meta.file.lines` to the line count of the masked text it reads. A `lines a-b` pipe from code counts over that same
+text. The resolver's meta carries `data`'s key for this read (`agent-loop.ts`, the `tokenSink` resolver), and like
+`doc`'s key it never reaches the model or a page.
+
+**Store quota.** `doc` is a held row like `data`, charged to the budget when the file is attached, and refused as a
+whole (`keepRefusal`) when the store cannot hold both. The per-message cap, `PDF_ATTACH_MAX` of PDFs and held text
+together, counts the attached bytes once: it is about what the person sent, not about how it is stored.
+
+**The cost (stated).** A value registered before the attach is now in the value store at rest, in `data`. A PDF's
+bytes already put it there, and so does a text file attached before the value was registered. Every reader of `data`
+masks it, and the model's copy never holds it. The pointer's `sha256` is a hash of `data`, the real bytes, and it
+reaches the model and code: with the rest of the file known, it confirms a guessed value offline, so a short or
+guessable secret is not protected by the mask (accepted, Shane, 2026-11-29). A registered value in an attached text
+file can now land in the workspace by an `ml.sh.put`, as a PDF's bytes already can; a later `ml.sh` read of it is
+scrubbed on the way to the model, as every program's output is.
+
+**Ruling 113 (the masked file).** The masker reads the person's real bytes for an attachment as it does for any other
+file. Before this it would have got a text whose values registered at the attach were already `[REDACTED:<NAME>]`
+markers. Those markers are a different length from the value, sit inside the value's grammar, and leave the original
+nowhere to be read. With `data` kept, a masked attached `.env` shows its keys with same-length fakes made from the real
+values, from the one masker over the one copy. The write-back does not arise for an attachment: `attached/` is
+read-only (EROFS), so a copy written from a read lands in `agent/` as a file of fakes, as ruling 113 states for any
+copy.
+
+**Upgrade.** A text file stored before this has one row (`doc === data`) holding the scrubbed text, and its original is
+gone. It stays as it is. The mount serves the scrubbed text, masking any value registered later, and the person sees
+`[REDACTED:<NAME>]` where a value registered at the attach was. Attaching that file's original again makes a second
+pointer, because the old `sha256` is of the scrubbed text. That is accepted.
+
+**Tests.** `tests/text-file-at-rest.test.mjs` (the rows, the dedupe, the refusal, the paste, each reader over the real
+store and turn scrub, the line counts, the upgrade), `tests/turn-scrub-paths.test.mjs` (the two rows from a run's first
+and later message), `tests/ml-sh-redteam.test.mjs` (a put writes the text as attached).
 
 ## Open
 
