@@ -3667,7 +3667,7 @@
       "description": "One resume: where the session went, where it had been, how long it sat, and what did not come with it.",
       "properties": {
         "url": {
-          "description": "The page it resumed ON.",
+          "description": "The page it resumed ON. Absent for a resume with NO tab (TABLESS_RUN.md, \"Resuming with no page\").",
           "type": "string"
         },
         "fromUrl": {
@@ -3698,7 +3698,6 @@
         }
       },
       "required": [
-        "url",
         "at",
         "afterMs",
         "dropped"

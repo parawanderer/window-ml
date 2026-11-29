@@ -383,7 +383,7 @@ export function sessionToJson(s: Session, prov?: ExportProvenance | string): Exp
         // know the session moved page reads the divergence that follows as the model behaving differently.
         resumes: s.resumes?.length
             ? s.resumes.map((r) => compact<ExportResume>({
-                url: r.url, fromUrl: r.fromUrl || undefined,
+                url: r.url || undefined, fromUrl: r.fromUrl || undefined,
                 at: iso(r.ts) || new Date(0).toISOString(), afterMs: r.afterMs, dropped: [...r.dropped],
                 kept: r.kept?.length ? [...r.kept] : undefined,
             }))

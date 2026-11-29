@@ -56,6 +56,12 @@ background-hosted paths with no page round-trip and no approval.
   resolver answers a file with its description and the doc's key only (it cannot wait on the store), and `derefWhole`
   (worker-readonly-ml.ts) reads the rows, a PDF as its `<page>` sections, pipes them, and drops the key from the
   answer. A read for the page's MAIN world is refused (`preReadsFor`), as a stored text is not read whole there.
+  Every caller of `derefWhole` is CODE (the wire, an isolated exec, a survey), so it reads the file as `/files` gives
+  it: the text masked with `maskSecretText` BEFORE the pipe (so a grep for a value finds nothing), and `file.name`
+  as a listing shows it (`maskName`), which the wire's oversized pointer is labelled with too. The attach's turn scrub
+  already wrote a value registered by then as its marker; the mask is for one registered later. Forms that cannot be
+  read fail the read, never hand over the text. The model's tool (`derefFile`) does not come here: it reads unmasked,
+  and its result crosses `forModel` (`tests/deref-file-names.test.mjs` pins both).
   A file reaches the shelf when it is sent with any message to an agent run the worker built (sw-attach.ts
   `attachFiles`): a PDF read once, its bytes and its read document stored as held rows of the run's session, a
   text file as a `text` row, each pointer noted with the message's turn, and the message given each one under

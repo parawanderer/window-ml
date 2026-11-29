@@ -1051,15 +1051,15 @@ test("a run the worker still holds when its tab closes goes on with no tab: no r
     } finally { await ext.context.close(); await site.stop(); await fake.stop(); }
 });
 
-test("Resume on a page puts the run on the picked tab: the closed-tab bar goes, one divider, and the run takes the next message", async () => {
-    // Shane's report (2026-11-14): the press added a "resumed on" divider, left the bar, and a second press added a
-    // second divider. The worker's index re-owned the session but kept the closed tab's page on its row.
+test("a run the worker no longer holds, its tab closed, keeps the composer: the first message resumes it with no tab, and the page chip puts it on a tab", async () => {
+    // TABLESS_RUN.md step 4. Shane's report (2026-11-14) is still the bar for the tab half: ONE divider per resume, and
+    // nothing left offering to move a run that has a page.
     const fake = await startFakeLlm({ model: "fake-model" });
     const site = await startPageServer({});
     const ext = await launchExtension();
     try {
         await configureExtension(ext.sw, { chatUrl: fake.url, apiKey: "", apiFormat: "openai", model: "fake-model", debugMode: "off" });
-        fake.setScript([{ content: "nothing to do" }, { content: "carried on" }, { content: "the second answer" }]);
+        fake.setScript([{ content: "nothing to do" }, { content: "the second answer" }]);
         const site1 = await ext.context.newPage();
         await site1.goto(site.url + "/");
         await waitForMl(site1);
@@ -1073,31 +1073,33 @@ test("Resume on a page puts the run on the picked tab: the closed-tab bar goes, 
         const site2 = await ext.context.newPage();
         await site2.goto(site.url + "/?second");
         await waitForMl(site2);
-        // The bar is for a run the worker no longer HOLDS: the browser stops an idle worker, which drops the finished
-        // run from memory, and the tab closes after that. A run still held goes on with no tab (the test above).
+        // A run the worker no longer HOLDS: the browser stops an idle worker, which drops the finished run from memory,
+        // and the tab closes after that. A run still held goes on with no tab (the test above).
         const cdp = await ext.context.newCDPSession(chat);
         await cdp.send("ServiceWorker.enable");
         await cdp.send("ServiceWorker.stopAllWorkers");
         await site1.close();
         await chat.bringToFront();
 
-        const bar = chat.locator(".chat-resume");
-        await expect(bar).toContainText("The tab this run worked in has closed", { timeout: 10_000 });
-        await bar.click();
-        const dialog = chat.locator(".chat-dialog");
-        await expect(dialog.locator("h2")).toHaveText("Resume this run");
-        await dialog.getByRole("button", { name: "Resume and go" }).click();
-        await expect(dialog).toHaveCount(0, { timeout: 10_000 });
-
-        await expect(chat.locator(".resume-divider")).toHaveCount(1);
-        await expect(bar, "the run is on a page again, so nothing offers to put it on one").toHaveCount(0, { timeout: 10_000 });
-        // AND IT GOES ON: the composer is back, and a message to it is a turn on the new page.
-        await expect(chat.locator(".composer .cinput")).toBeVisible();
-        await expect.poll(() => fake.calls().length, { timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+        const chip = chat.locator(".chat-pagepick-go");
+        await expect(chip).toHaveText("page: none ▾", { timeout: 10_000 });
+        await expect(chat.locator(".chat-resume")).toHaveCount(0);
         await chat.locator(".composer .cinput").fill("and once more");
         await chat.locator(".composer .cinput").press("Enter");
         await expect(chat.locator(".chat-transcript")).toContainText("the second answer", { timeout: 15_000 });
         await expect(chat.locator(".resume-divider")).toHaveCount(1);
+        await expect(chat.locator(".resume-divider")).toContainText("resumed with no tab");
+        expect(JSON.stringify(fake.calls()[1].messages)).toContain("[this session was resumed with no tab");
+
+        // THE CHIP PUTS IT ON A TAB, between turns, and takes no turn: the next message is the turn.
+        await chip.click();
+        const dialog = chat.locator(".chat-dialog");
+        await expect(dialog.locator("h2")).toHaveText("Pick a tab");
+        await dialog.getByRole("button", { name: "Attach" }).click();
+        await expect(dialog).toHaveCount(0, { timeout: 10_000 });
+        await expect(chat.locator(".resume-divider")).toHaveCount(2);
+        await expect(chat.locator(".chat-pagepick-go"), "the run has a page, so nothing offers to pick one").toHaveCount(0, { timeout: 10_000 });
+        expect(fake.calls().length).toBe(2);
         expect(errors).toEqual([]);
     } finally { await ext.context.close(); await site.stop(); await fake.stop(); }
 });

@@ -989,7 +989,7 @@ export function ResumeDivider({ r }: { r: NonNullable<Session["resumes"]>[number
                 )}
             >
                 <svg class="nav-ico" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 12a9 9 0 1 0 3-6.7M3 4v4h4" /></svg>
-                resumed on <b class="nav-url">{prettyUrl(r.url)}</b> · after {fmtDur(r.afterMs)}
+                {r.url ? <>resumed on <b class="nav-url">{prettyUrl(r.url)}</b></> : "resumed with no tab"} · after {fmtDur(r.afterMs)}
             </span>
             <span class="nav-rule" aria-hidden="true" />
         </div>
