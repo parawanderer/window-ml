@@ -127,11 +127,11 @@ test("control: a table read that succeeds answers the pointer's REFERENCE as its
     assert.ok(!text.includes(SECRET) && !text.includes(SHOWN), `the answer carries no name at all: ${text}`);
 });
 
-// --- what the model gets: exactly the name a listing shows ---
+// --- what the model gets: the caller's reference, never the value ---
 
-test("control: the model's way out of the cell's error is `forModel`, and it leaves the name a listing shows, never the value", async () => {
+test("RED TEAM (table names): the model's copy of the cell's error names the caller's reference, never the value", { todo: "open: after the repair the error names the source the caller wrote (@file:<id>) where today it names the stored /files path; forModel masks the value but cannot supply the reference" }, async () => {
     const { message } = await cellError();
     const m = await forModel(message);
     assert.ok(!m.text.includes(SECRET), `the model read the value: ${m.text}`);
-    assert.ok(m.text.includes(SHOWN), `the model reads the name a listing shows (${SHOWN}), not another: ${m.text}`);
+    assert.ok(m.text.includes(REF), `rule 5: the error names the source the caller wrote (${REF}): ${m.text}`);
 });

@@ -1,0 +1,177 @@
+// redteam-deref-name-leak.test.mjs — RED TEAM: an `@file:` read must not hand a caller the file's STORED name
+// (FILE_ATTACHMENTS.md, "Names under `/files`", rules 1, 4, 5 and 9; #2192; the sibling of the `ml.table` rows in
+// redteam-table-name-leak.test.mjs). A listing shows `[REDACTED:<NAME>]` where the name holds a registered value, and
+// rule 4's accepted cost is that a colliding pair is reachable only by stored names a cell is never shown. This file
+// measures the reads that put one back in a caller's hands.
+//
+// Three carriers, each asserted where it is built:
+//   1. the `dereference` TOOL's header — `@file:<id> "<stored name>": attached by the person.` (agent-loop.ts, derefFile).
+//   2. the CELL's `ml.dereference` — the wire's value carries `meta.file.name` (worker-readonly-ml.ts, derefWhole), and
+//      past WIRE_VALUE_CAP the pointer is LABELLED with it (sw-ml-wire.ts, dereferenceOverWire).
+//   3. the CONTENT: `/files` masks registered values byte-wise in a read (ranged-reader.ts, maskSecretBytes), and the same
+//      file through `ml.dereference` comes back raw — so the two reads disagree, and a pipe can grep the value.
+//
+// The PAGE client's path needs no rows here: ML_CALL is never relayed from a page and a hostile sender is refused
+// (tests/redteam-ml-wire.test.mjs), so what is measured is the extension-side carriers above.
+//
+// Each leak row states the defended outcome and is `{ todo }` until the repair lands (rule 5's shape: the read names the
+// source the CALLER wrote, `@file:<id>`); the controls beside it prove the fixture attached the file and that the model's
+// own copy is already masked by forModel (sw-scrub.ts), so what is measured is the CALLER's view, not the model's.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { IDBFactory, IDBKeyRange } = require("fake-indexeddb");
+// Before any import that reads it: the value store and the scrub registry open chrome at import.
+globalThis.indexedDB ??= new IDBFactory();
+globalThis.IDBKeyRange ??= IDBKeyRange;
+globalThis.chrome ??= {
+    storage: { sync: { get: async (d) => d }, local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener() {} } },
+    runtime: { getURL: (p) => `chrome-extension://test/${p}`, sendMessage: async () => {}, onMessage: { addListener() {} } },
+    alarms: { create() {}, onAlarm: { addListener() {} } },
+};
+
+const T = { timeout: 40000 };
+const { TokenStore } = await import("../src/pointers/token-pipe.ts");
+const { fileId } = await import("../src/pointers/file-pointer.ts");
+const { runAgentLoop } = await import("../src/agent/agent-loop.ts");
+const { _setRegistryForTest } = await import("../src/sw/sw-secret-registry.ts");
+const { forModel } = await import("../src/sw/sw-scrub.ts");
+const { RangedReader } = await import("../src/session/ranged-reader.ts");
+const { AgentFiles } = await import("../src/session/agent-files.ts");
+const { wireRun, wireCall } = await import("./ml-wire-harness.mjs");
+const { WIRE_VALUE_CAP } = await import("../src/sw/sw-ml-wire.ts");
+
+const SECRET = "sekret-one";
+const K = "[REDACTED:K_FILE]";
+const STORED = `${SECRET}-notes.txt`;
+const SHOWN = `${K}-notes.txt`;
+const TEXT = `boot ok\n${SECRET} in the body\nretry\n`;
+_setRegistryForTest([{ name: "K_FILE", value: SECRET }]);
+
+// --- 1: the dereference TOOL's header ---
+
+/** The loop's own dereference tool over a store holding one attached text file. */
+async function toolRead({ name = STORED, text = TEXT, pipe } = {}) {
+    const tokenStore = new TokenStore();
+    const f = tokenStore.files.note({ id: fileId("redteam-deref", 1), name, type: "text/plain", bytes: text.length, lines: text.split("\n").length,
+        pages: 0, read: 0, turn: 2, doc: "k-text", data: "k-text", sha256: "bb", chars: text.length, figures: [], scans: [] });
+    const readText = async (key) => { if (key !== "k-text") throw new Error("ValueMissing: evicted"); return text; };
+    const results = [];
+    await runAgentLoop("t", { tools: [{ name: "dereference", description: "", parameters: { type: "object", properties: {} } }], maxSteps: () => 3, toolTokens: true, runHash: "abcdef", tokenStore, readText },
+        {
+            callModel: async () => ({ content: "", tool_calls: [{ id: "c1", name: "dereference", arguments: { token: `@file:${f.id}`, ...(pipe ? { pipe } : {}) } }] }),
+            runTool: async () => ({ result: "" }), autoApprove: () => null,
+            buildMessages: () => [{ role: "user", content: "t" }], pushAssistant: () => {}, pushToolResult: (m, c, result) => results.push({ name: c.name, result }),
+        });
+    return { f, out: results[0]?.result ?? "" };
+}
+
+test("RED TEAM (deref name): the dereference tool's header names the file as the person's listing does, never by its stored name", { ...T, todo: "open: agent-loop.ts derefFile builds the head as `${fileRef(f)} ${quoteName(f.name)}: attached by the person.` — f.name is FilePointer.name, the STORED name; a file named after a registered value is read as `sekret-one-notes.txt` where a listing shows `[REDACTED:K_FILE]-notes.txt`" }, async () => {
+    const { f, out } = await toolRead({ pipe: "grep boot" });
+    assert.ok(out.includes(`@file:${f.id}`), "the header still names the pointer the caller used");
+    assert.ok(!out.includes(SECRET), `the stored name is not in the tool's answer: ${JSON.stringify(out.slice(0, 160))}`);
+    assert.ok(!out.includes(STORED), "nor any spelling of it");
+});
+
+test("control: the tool read the file (header, and the pipe's line), so the row above is not passing on an empty answer", T, async () => {
+    const { out } = await toolRead({ pipe: "grep boot" });
+    assert.match(out, /": attached by the person\. Text, 4 lines\.\n\nboot ok/, JSON.stringify(out));
+});
+
+test("control: the MODEL's copy of that same answer is already masked by forModel — the leak is the caller's view, not the model's", T, async () => {
+    const { out } = await toolRead();
+    const masked = (await forModel(out)).text;
+    assert.ok(!masked.includes(SECRET), JSON.stringify(masked.slice(0, 160)));
+    assert.ok(masked.includes(SHOWN), "the model reads exactly the name a listing shows");
+});
+
+test("control: a plain-named file's header names it as itself — the property is the stored name, not every name", T, async () => {
+    const { out } = await toolRead({ name: "server.log" });
+    assert.match(out, /^@file:\S+ "server\.log": attached by the person\./);
+});
+
+// --- 2: the CELL's ml.dereference, over the wire ---
+
+/** A worker-built run holding one attached text file, whose python cell calls ml.dereference on it. */
+async function cellRead({ name = STORED, text = TEXT, pipe } = {}) {
+    let answer;
+    const { hash } = await wireRun(async (wire, bg) => {
+        answer = await wireCall(bg, wire, "dereference", [`@file:${fileId(wire.run, 1)}`, ...(pipe ? [{ pipe }] : [])]);
+    }, { files: [{ name, type: "text/plain", text }], calls: [{ name: "python_exec", args: { code: "print(1)" } }], store: true });
+    return { answer, hash };
+}
+
+test("control: the cell's ml.dereference really reads the file — its value is the text, so the rows below measure a populated answer", T, async () => {
+    const { answer } = await cellRead();
+    assert.equal(answer.value?.text, TEXT, JSON.stringify(answer).slice(0, 200));
+});
+
+test("RED TEAM (deref name): a cell's ml.dereference of an @file: carries no part of the stored name in its answer", { ...T, todo: "open: worker-readonly-ml.ts derefWhole answers `meta: rest` with `file.name` = FilePointer.name, the STORED name (the same name ranged-reader.ts masks in a listing); sw-ml-wire.ts returns {text, meta} unscrubbed — the wire scrubs only error strings (sw-scrub.ts, scrub)" }, async () => {
+    const { answer } = await cellRead();
+    assert.ok(!JSON.stringify(answer).includes(SECRET), `the stored name is in the answer: ${JSON.stringify(answer.value?.meta)}`);
+    assert.equal(answer.value?.meta?.file?.name === undefined || !answer.value.meta.file.name.includes(SECRET), true, "no spelling of it under meta.file.name");
+});
+
+test("RED TEAM (deref name): the same through a pipe — a smaller value still carries the stored name", { ...T, todo: "open: the pipe runs over the body (derefWhole) and the answer's meta is the same rest, `file.name` included" }, async () => {
+    const { answer } = await cellRead({ pipe: "grep boot" });
+    assert.equal(answer.value?.text, "boot ok", "control: the pipe ran");
+    assert.ok(!JSON.stringify(answer).includes(SECRET), JSON.stringify(answer.value?.meta));
+});
+
+test("RED TEAM (deref name): past the wire's cap the answer is a pointer LABELLED with the stored name", { ...T, todo: "open: sw-ml-wire.ts dereferenceOverWire builds wirePointer({ token: '@file:<id>', label: read.meta.file.name }) — the stored name is the label the cell reads" }, async () => {
+    const big = "a".repeat(WIRE_VALUE_CAP + 1000);
+    const { answer } = await cellRead({ text: big });
+    assert.ok(answer.pointer, `control: the read was past the cap: ${JSON.stringify(answer).slice(0, 160)}`);
+    assert.ok(!answer.pointer.label.includes(SECRET), `the pointer's label is the stored name: ${JSON.stringify(answer.pointer.label)}`);
+    assert.match(answer.pointer.token, /^@file:/, "the token itself is the id, which is never a name");
+});
+
+test("control: a plain-named file's value carries its own name, and the model's copy of a cell answer is masked", T, async () => {
+    const { answer } = await cellRead({ name: "server.log" });
+    assert.equal(answer.value?.meta?.file?.name, "server.log");
+    const masked = (await forModel(JSON.stringify(answer))).text;
+    assert.ok(!masked.includes(SECRET), "the model never reads the value, whatever the caller was handed");
+});
+
+// --- 3: the CONTENT — /files masks the value, the deref read does not ---
+
+/** What `/files` answers for the same attachment: a reader over a real store, its one row the attached file. */
+async function mountRead(text) {
+    const agent = new AgentFiles({ idb: new IDBFactory(), dbName: "t" });
+    const forms = [{ find: SECRET, put: K }];
+    const bytes = new TextEncoder().encode(text);
+    const source = { forms, attached: async () => [{ handle: "h1", name: STORED, key: "k1", bytes: bytes.length, sha256: "sha-h1", attachedMs: 5000 }],
+        blob: async () => new Blob([bytes]), secretForms: async () => source.forms };
+    const reader = new RangedReader({ source, now: () => 123, onLost: () => {}, agent });
+    const ch = reader.openChannel("files");
+    ch.setSession("s1");
+    const { fd, size } = await ch.open(`attached/h1/${SHOWN}`);
+    const dest = new Uint8Array(size);
+    const n = size ? await ch.read(fd, 0, size, dest) : 0;
+    await ch.close(fd);
+    return new TextDecoder().decode(dest.subarray(0, n));
+}
+
+test("RED TEAM (deref name): a file's content read through ml.dereference is the same text /files gives — the value masked both ways", { ...T, todo: "open: ranged-reader.ts read masks every form's bytes to `*` (maskSecretBytes), and derefWhole reads the held row RAW (worker-readonly-ml.ts, readStoredText), so one attached file reads two ways" }, async () => {
+    const mounted = await mountRead(TEXT);
+    assert.ok(mounted.includes("*"), `control: /files masked the value: ${JSON.stringify(mounted)}`);
+    assert.ok(!mounted.includes(SECRET));
+    const { answer } = await cellRead();
+    assert.equal(answer.value?.text, mounted, "the cell's dereference of the file is what /files answers for it");
+});
+
+test("RED TEAM (deref name): a pipe on the value finds nothing — what /files cannot answer, ml.dereference must not either", { ...T, todo: "open: the pipe runs at the store over the RAW body (derefWhole), so `grep <the value>` matches text /files would have masked" }, async () => {
+    const { answer } = await cellRead({ pipe: `grep ${SECRET}` });
+    assert.equal(answer.value?.text, "", `the pipe found the value: ${JSON.stringify(answer.value?.text)}`);
+    assert.ok(!JSON.stringify(answer).includes(SECRET));
+});
+
+test("control: a file whose content holds no registered value reads the same both ways, so the row above pins the VALUE, not the read", T, async () => {
+    const plain = "boot ok\nplain line\nretry\n";
+    const mounted = await mountRead(plain);
+    const { answer } = await cellRead({ text: plain });
+    assert.equal(mounted, plain);
+    assert.equal(answer.value?.text, plain);
+});
