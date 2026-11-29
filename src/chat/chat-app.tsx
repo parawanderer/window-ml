@@ -334,12 +334,16 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
         // (pin-glide.ts says why). The reader scrolling away stops a glide where it is.
         const pin = pinGlide(el);
         glide.current = pin;
-        // A growth inside a gesture's window that does not keep the follow (onScroll, below) leaves the bottom HERE, before
-        // the follow moves: a jump lands exactly on the bottom, where onScroll re-sticks, and carried a tapped step's head
-        // off the top of a phone with its tip.
+        // A GROWTH just after a TAP that does not keep the follow (onScroll, below) leaves the bottom HERE, before the
+        // follow moves: a jump lands exactly on the bottom, where onScroll re-sticks, and carried a tapped step's head off
+        // the top of a phone with its tip. Only a tap: a wheel or flick that reached the bottom must keep following, and a
+        // shrink (a tap closing a step) has nothing to follow.
+        let lastH = inner.offsetHeight;
         const ro = new ResizeObserver(() => {
+            const h = inner.offsetHeight, grew = h > lastH;
+            lastH = h;
             if (!stuck.current) return;
-            if (Date.now() - byUser.current < USER_SCROLL_MS && !userKeeps.current) { stuck.current = false; pin.stop(); return; }
+            if (grew && Date.now() - byTap.current < USER_SCROLL_MS && !userKeeps.current) { stuck.current = false; pin.stop(); return; }
             pin.follow();
         });
         ro.observe(inner);
@@ -360,6 +364,23 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
     // state: ui (whether the reader's last gesture was on the RUNNING step or an approval card, which keeps the follow, below)
     const userKeeps = useRef(false);
     const markUser = (e?: Event) => { byUser.current = Date.now(); jumped.current = false; userKeeps.current = keepsFollow(e?.target instanceof Element ? e.target : null); };
+    // When the reader last TAPPED something in the transcript (a pointer down, Enter or Space, not on the scroller
+    // itself, whose own pointer down is its scrollbar), for the observer above. A wheel, or a finger moving past a tap's
+    // slop, is a scroll and clears it.
+    // state: ui (the last tap's time and where the finger went down)
+    const byTap = useRef(0), tapY = useRef(0);
+    const markTap = (e: PointerEvent | KeyboardEvent) => {
+        markUser(e);
+        if (e.target === scroller.current) return;
+        if ("key" in e) { if (e.key === "Enter" || e.key === " ") byTap.current = Date.now(); return; }
+        byTap.current = Date.now();
+        tapY.current = e.clientY;
+    };
+    const markScroll = (e: WheelEvent | TouchEvent) => {
+        markUser(e);
+        const t = "touches" in e ? e.touches[0] : null;
+        if (!t || Math.abs(t.clientY - tapY.current) > 10) byTap.current = 0;
+    };
     // READ, for the list's dot (read-marks.ts): this session's history is drawn, the end of it is on screen, and the
     // tab is visible. Asked when any of those can change: the session or its newest event, a scroll, the tab showing.
     const lastTs = summary?.lastTs ?? 0, status = summary?.status;
@@ -507,7 +528,7 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
                 </div>}
             {!native && waiting && (gateAway || !calm.value) ? <button class="chat-waiting" onClick={jumpToApproval}>Waiting on your approval<span class="chat-waiting-go">Review ›</span></button> : null}
             <div class="view chat-transcript fade-edges" ref={scroller} onScroll={onScroll}
-                onWheel={markUser} onTouchMove={markUser} onPointerDown={markUser} onKeyDown={markUser}>
+                onWheel={markScroll} onTouchMove={markScroll} onPointerDown={markTap} onKeyDown={markTap}>
                 <div ref={content}>
                     {bare ? <Lede title={title} rt={rt} summary={summary} id={id} store={store} sessionKey={sessionKey} native={native || modelBelow} /> : null}
                     <EarlierEdge store={store} sessionKey={sessionKey} scroller={scroller} rtName={rt?.name} truncated={truncated} />
