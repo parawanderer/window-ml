@@ -15,7 +15,7 @@ const SLOT = path.join(ROOT, "scripts", "test-slot.mjs");
 // The bench's ledger, which a granted job joins: this file's own, set before the import reads it.
 process.env.BENCH_LEDGER_FILE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "test-slot-ledger-")), "ledger.json");
 const { ledger, register, unregister } = await import("../tests/e2e/bench/memory-budget.mjs");
-const { jobsFor, capFor, skipReason, submit, finish, look, cancel, waitFor, acquire, waitingLine, jobEnv, procLive, startTime, sameStart, priceFor, classOf, priceIn, priceAt, priceOfSizing, fitIn, shapeOf, SHAPE_MAX, BASE_DEFAULT, SLOPE_DEFAULT, SLOPE_MIN, SLOPE_MAX, grantLine, admit, minWorkersFor, maxWorkersFor, promisedBy, MAX_RUNS, BATCH_OVERRUN_MS, BATCH_MAX_WORKERS, batchRefusal, usualMsFor, timeCapFor, enforceCap, parseMaxTime, TIME_CAP_MIN_MS, TIME_CAP_FACTOR, KILL_GRACE_MS, MAX_TIME_MAX_MIN } = await import(SLOT);
+const { jobsFor, capFor, skipReason, submit, finish, exitOf, look, cancel, waitFor, acquire, waitingLine, jobEnv, procLive, startTime, startKey, sameStart, staleStart, staleWriter, priceFor, classOf, priceIn, priceAt, priceOfSizing, fitIn, shapeOf, SHAPE_MAX, BASE_DEFAULT, SLOPE_DEFAULT, SLOPE_MIN, SLOPE_MAX, grantLine, admit, minWorkersFor, maxWorkersFor, promisedBy, MAX_RUNS, BATCH_OVERRUN_MS, BATCH_MAX_WORKERS, batchRefusal, usualMsFor, timeCapFor, enforceCap, parseMaxTime, TIME_CAP_MIN_MS, TIME_CAP_FACTOR, KILL_GRACE_MS, MAX_TIME_MAX_MIN } = await import(SLOT);
 
 process.env.TEST_SLOT_POLL_MS = "50";
 process.env.TEST_SLOT_MAX_RUNS = "1";
@@ -940,6 +940,69 @@ test("a queued ticket recorded under another session's locale is not abandoned",
     assert.equal(q.reaped.length, 0);
 });
 
+// A COPY FROM BEFORE 2026-11-22 compares start times as raw text. Under a locale other than the one it wrote under it
+// reads every live job as a reused pid: on 2026-11-29 at 14:07:28Z one such read marked two running suites `lost` and
+// three waiting tickets `abandoned`, and granted a run at .536 while both suites still held the machine. This copy
+// cannot change that read; it records the parsed start time with each one it writes, and names the stale writer once.
+test("staleStart: the shape a current copy writes is not a mark, the other locale's order is, and neither is a fixture", () => {
+    assert.equal(staleStart("Sat Nov 29 14:07:28 2026"), false, "the canonical month-day form");
+    assert.equal(staleStart("Sat Nov  7 00:00:00 2026"), false, "a one-digit day, space-padded by lstart");
+    assert.equal(staleStart("Sat 29 Nov 14:07:28 2026"), true, "the day-month form en_GB's ps prints");
+    assert.equal(staleStart("Sat  7 Nov 00:00:00 2026"), true, "the same, one-digit day");
+    assert.equal(staleStart(null), false, "absent is not a mark");
+    assert.equal(staleStart(""), false);
+    assert.equal(staleStart("then"), false, "a test fixture is not a locale");
+    assert.equal(staleStart("Sun Nov 29 2026"), false, "no time is no lstart at all");
+});
+
+test("staleWriter names the first record carrying a mark, in `started` or in a waiter's `by.started`", () => {
+    assert.equal(staleWriter({ jobs: [holder(process.pid, "Sat Nov 29 14:07:28 2026")] }), null, "a clean queue has no mark");
+    assert.deepEqual(staleWriter({ jobs: [holder(process.pid, "Sat 29 Nov 14:07:28 2026")] }), { ticket: "held", started: "Sat 29 Nov 14:07:28 2026" });
+    const queued = { ticket: "me", mode: "attached", kind: "unit", cmd: ["x"], cwd: "/", key: "k1", clone: "/c", by: { pid: 1, started: "Sat 29 Nov 14:07:28 2026" }, state: "queued", jobs: 2 };
+    assert.deepEqual(staleWriter({ jobs: [holder(process.pid, startTime(process.pid)), queued] }), { ticket: "me", started: "Sat 29 Nov 14:07:28 2026" });
+    assert.equal(staleWriter({}), null);
+});
+
+test("procLive with a startedKey compares the parsed forms: another locale's text keeps its process", () => {
+    const key = startKey("Sat Nov 29 14:07:28 2026");
+    const probe = (seen) => ({ alive: () => true, startTime: () => seen });
+    assert.equal(procLive(1, "Sat 29 Nov 14:07:28 2026", probe("Sat Nov 29 14:07:28 2026"), key), true, "the same instant, told apart as text");
+    assert.equal(procLive(1, null, probe("Sat Nov 29 14:07:28 2026"), key), true, "a record with only its key is still checked, not assumed dead");
+    assert.equal(procLive(1, "Sat Nov 29 14:07:28 2026", probe("Sat Nov 29 14:07:29 2026"), key), false, "a second later is a reused pid");
+    assert.equal(procLive(1, "Sat Nov 29 14:07:28 2026", probe(null), key), true, "an unreadable start time is unknown, not dead");
+});
+
+test("a submit records its own start time parsed, and the grant copies the key onto the running job", () => {
+    const started = "Sat Nov 29 14:07:28 2026", dir = tmpDir();
+    // The probe answers the same instant: submit's own reap consults it before the grant, so a fake pid time alone would
+    // abandon the ticket on the way in.
+    const deps = { memory, startTime: () => started, probe: { alive: () => true, startTime: () => started } };
+    const { ticket } = submit({ cmd: ["x"], mode: "attached", dir, deps, tree: tree() });
+    const q = look(ticket, { dir, deps });
+    assert.equal(q.job.state, "running");
+    assert.deepEqual([q.job.by.started, q.job.by.startedKey], [started, startKey(started)]);
+    assert.deepEqual([q.job.started, q.job.startedKey], [started, startKey(started)], "the running record carries the key, so no reader compares its text");
+});
+
+test("the queue names a stale writer once per folder, and reaps the folder as ever", () => {
+    const dir = tmpDir(), said = [];
+    // The record holds the day-month form; the same instant read back in the canonical one is the same process.
+    writeQueue(dir, [holder(process.pid, "Sat 29 Nov 14:07:28 2026")]);
+    const deps = { memory, warn: (s) => said.push(s), probe: { alive: () => true, startTime: () => "Sat Nov 29 14:07:28 2026" } };
+    const q = look("held", { dir, deps });
+    assert.equal(q.job.state, "running", "the live holder is kept: the field order does not make it a reused pid");
+    assert.equal(q.reaped.length, 0);
+    look("held", { dir, deps });
+    assert.equal(said.length, 1, `one line for one folder: ${JSON.stringify(said)}`);
+    assert.match(said[0], /held's start time "Sat 29 Nov 14:07:28 2026" was written by a copy from before 2026-11-22/);
+    assert.match(said[0], /grep -c sameStart scripts\/test-slot\.mjs is 0/);
+    // A clean folder says nothing.
+    const clean = tmpDir(), quiet = [];
+    writeQueue(clean, [holder(process.pid, "Sat Nov 29 14:07:28 2026")]);
+    look("held", { dir: clean, deps: { ...deps, warn: (s) => quiet.push(s) } });
+    assert.deepEqual(quiet, []);
+});
+
 // --- after a run dies by a signal: one run, not a wave ---
 
 /** A reading with room for three 2-worker runs (4 GB each) above the reserve, and a price that takes 4 GB a run. */
@@ -987,6 +1050,27 @@ test("a run dead inside its first second with no exit code is `lost`, not `done`
     const b = submit({ cmd: ["b"], mode: "attached", dir, deps, tree: tree() }).ticket;
     finish(b, 1, { dir, deps });
     assert.equal(look(b, { dir, deps }).job.state, "done");
+});
+
+test("exitOf: a spawned command's end is its code, or null when a signal ended it — never the wrapper's 128", () => {
+    assert.equal(exitOf(0, null), 0);
+    assert.equal(exitOf(2, null), 2);
+    assert.equal(exitOf(null, "SIGTERM"), null, "a signalled child is not exit 128 to the record");
+    assert.equal(exitOf(null, null), 1, "a child that ends with neither is a failure");
+});
+
+test("a run past its first second that a signal ended writes no footprint, while its own exit still measures", () => {
+    const dir = tmpDir(), deps = waveDeps();
+    const backdate = (t) => edit(dir, t, (j) => { j.grantedAt = new Date(Date.now() - 11_000).toISOString(); });
+    const a = submit({ cmd: ["a"], mode: "attached", dir, deps, tree: tree() }).ticket;
+    backdate(a);
+    finish(a, null, { dir, deps, peak: 4 * GB });
+    assert.deepEqual([look(a, { dir, deps }).job.state, look(a, { dir, deps }).job.exit], ["done", null], "a signal after its first second is still not a result");
+    assert.equal(fs.existsSync(path.join(dir, "footprints.jsonl")), false, "a killed run measured what it held when it died, not what it costs");
+    const b = submit({ cmd: ["b"], mode: "attached", dir, deps, tree: tree() }).ticket;
+    backdate(b);
+    finish(b, 3, { dir, deps, peak: 4 * GB });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "footprints.jsonl"), "utf8").trim()).ticket, b, "its own exit code still measures");
 });
 
 // --- the queue's order ---
@@ -1084,6 +1168,32 @@ test("a running job killed from outside: a waiter's poll reclaims the slot and s
     const jb = await waiting;
     assert.deepEqual([jb.state, jb.exit], ["done", 0]);
     assert.equal(look(a.ticket, { dir }).job.state, "lost");
+});
+
+test("a `run`-path child a signal ended is recorded with no exit code, and cools the next start", { timeout: 10_000 }, async () => {
+    const dir = tmpDir(), env = { ...process.env, TEST_SLOT_DIR: dir };
+    for (const k of ["TEST_SLOT_TICKET", "TEST_SLOT", "CI", "GITHUB_ACTIONS"]) delete env[k]; // each would skip the queue
+    const r = spawnSync(process.execPath, [SLOT, "run", "--", process.execPath, "-e", "setTimeout(() => process.kill(process.pid, 'SIGTERM'), 1500)"], { cwd: ROOT, env, encoding: "utf8" });
+    assert.equal(r.status, 128, "the wrapper still exits 128 for a signalled child");
+    const [job] = JSON.parse(fs.readFileSync(path.join(dir, "queue.json"), "utf8")).jobs;
+    assert.deepEqual([job.mode, job.state, job.exit], ["attached", "done", null], "the RECORD is null; the cool-off keys on it");
+    const gate = path.join(dir, "go");
+    const a = submit({ cmd: waitsFor(gate), cwd: ROOT, dir });
+    const b = submit({ cmd: quick(0), cwd: ROOT, dir });
+    await until(() => look(a.ticket, { dir }).job.pid, 5000, "a to start");
+    assert.equal(look(b.ticket, { dir }).job.state, "queued", "a signal just left: one run at a time");
+    assert.match(look(b.ticket, { dir }).why ?? "", /ended by a signal/);
+    fs.writeFileSync(gate, "");
+    assert.equal((await waitFor(b.ticket, { dir, log: () => {} })).exit, 0);
+});
+
+test("a detached job a signal ended is recorded with no exit code, and its log says so", async () => {
+    const dir = tmpDir();
+    const killed = submit({ cmd: [process.execPath, "-e", "setTimeout(() => process.kill(process.pid, 'SIGTERM'), 1500)"], cwd: ROOT, dir });
+    const job = await waitFor(killed.ticket, { dir, log: () => {} });
+    assert.deepEqual([job.state, job.exit], ["done", null], "a signal is not a result");
+    assert.match(fs.readFileSync(job.log, "utf8"), /test-slot: killed by SIGTERM: not a result/);
+    assert.equal(fs.existsSync(path.join(dir, "footprints.jsonl")), false, "a killed run writes no footprint");
 });
 
 test("test.mjs inside a granted run is not queued behind it", async () => {

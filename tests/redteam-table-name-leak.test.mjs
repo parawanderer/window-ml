@@ -78,7 +78,7 @@ test("RED TEAM (table names): the marker is the listing's, so a name holding the
     assert.ok(!SHOWN.includes(SECRET));
 });
 
-test("RED TEAM (table names): an @file: read that is not a table raises an error naming the STORED name the listing masks", { todo: "open: workerTableRead builds the reader's path from FilePointer.name, the stored name (src/sw/worker-tools.ts:417), and tableAnswerBytes prints that path in NotATable (src/python/table-answer.ts:83), which ml-facade raises verbatim as MlError" }, async () => {
+test("RED TEAM (table names): an @file: read that is not a table raises an error naming the STORED name the listing masks", async () => {
     const { read, message } = await cellError();
     // Positive control: the read really is about the attached file, by the reference the caller wrote.
     assert.equal(read.source.label, REF);
@@ -87,7 +87,7 @@ test("RED TEAM (table names): an @file: read that is not a table raises an error
     assert.ok(message.includes(REF), `rule 5: the error names the source the caller wrote (${REF}); it names ${message}`);
 });
 
-test("RED TEAM (table names): an @file: read past ML_TABLE_FILE_MAX raises EFBIG naming the STORED name", { todo: "open: readWholeFile's EFBIG message prints the path it was handed (src/python/files-host.ts:76), and the path a table read hands it is the stored name (src/sw/worker-tools.ts:417)" }, async () => {
+test("RED TEAM (table names): an @file: read past ML_TABLE_FILE_MAX raises EFBIG naming the STORED name", async () => {
     // The run's reader, as the offscreen document wires it: a channel whose file is one byte past the cap, so the read
     // is refused before any bytes are read.
     setFilesReader(() => ({ setSession() {}, home: "/files/agent", open: async () => ({ fd: 1, size: ML_TABLE_FILE_MAX + 1 }), read: async () => 0, close: async () => {}, dispose() {} }));
@@ -129,7 +129,7 @@ test("control: a table read that succeeds answers the pointer's REFERENCE as its
 
 // --- what the model gets: the caller's reference, never the value ---
 
-test("RED TEAM (table names): the model's copy of the cell's error names the caller's reference, never the value", { todo: "open: after the repair the error names the source the caller wrote (@file:<id>) where today it names the stored /files path; forModel masks the value but cannot supply the reference" }, async () => {
+test("RED TEAM (table names): the model's copy of the cell's error names the caller's reference, never the value", async () => {
     const { message } = await cellError();
     const m = await forModel(message);
     assert.ok(!m.text.includes(SECRET), `the model read the value: ${m.text}`);

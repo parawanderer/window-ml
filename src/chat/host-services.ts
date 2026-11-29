@@ -10,7 +10,7 @@ import { parseSessionKey } from "../session/session-host";
 import type { SidebarServices } from "../sidebar/services";
 import { view } from "../sidebar/store";
 import type { ChatStore } from "./chat-store";
-import { mayCommand } from "./grants";
+import { mayCommand, resumesOnSend } from "./grants";
 import { claimsVision } from "./sees-images";
 import type { ClientPlatform } from "./platform";
 
@@ -79,6 +79,13 @@ export function hostServices(store: ChatStore, platform: ClientPlatform, reading
         sendToSession: async (key, text, images, files, progress, asIs) => {
             const id = idOf(key);
             if (!id) return { ok: false, error: "no such session here" };
+            // A RUN WHOSE TAB IS GONE, on a runtime that holds one with no tab, is resumed so first: the message is its next turn,
+            // with no page (TABLESS_RUN.md, "Resuming with no page"). A refused resume sends nothing, so the composer keeps the text.
+            const rt = store.runtimes.value.find((x) => x.id === id.runtime);
+            if (resumesOnSend(rt, key as SessionKey, summaryOf(key as SessionKey), store.host.self)) {
+                const back = await store.send({ type: "session.resume", session: id, target: { kind: "detached" } });
+                if (!back.ok) return { ok: false, error: back.error.message || back.error.code };
+            }
             const vision = !!images?.length && claimsVision(id.runtime, store.index.value.get(key as SessionKey)?.model);
             const r = await store.send({ type: "session.send", session: id, text, ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}), ...(asIs?.length ? { asIs } : {}), ...(vision ? { vision: true as const } : {}) }, progress ? { progress } : undefined);
             return r.ok ? { ok: true } : { ok: false, error: r.error.message || r.error.code };

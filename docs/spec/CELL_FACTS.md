@@ -38,8 +38,9 @@ lifted calls are computed or thrown and then dropped; no wire-call count exists.
 | `ran` | `"inside"`, `"outside"`, `"not-run"` | inside the dialect; outside it (asked or policy-allowed); refused before any code ran |
 | `class` | `"A"`, `"B"` | Python only: the ladder's class of the worker when the cell started (the plan's ruling 102); absent for `not-run` |
 | `realm` | `"worker"`, `"page"` | JS only: where the evaluator ran, set by the worker before it dispatches |
-| `why` | `{ kind, name? }` | for `outside` and `not-run`: why it was not inside. `kind` is a slug from the table below; `name` is the first refused name as the evaluator reports it (`pandas.read_csv`, `while`, `tables`) |
-| `steps` | `{ used, budget }` | the step meter at the cell's end; for `inside` cells and for a JS cell that tripped |
+| `why` | `{ kind, name? }` | for `outside` and `not-run`: why it was not inside. `kind` is a slug from the table below; `name` is the first refused name as the evaluator reports it (`pandas.read_csv`, `for`, `tables`) |
+| `steps` | `{ used, budget }` | the step meter at the cell's end; for `inside` cells, a JS cell that tripped included; in records before #2136, also an `outside` cell whose `why.kind` is `budget` |
+| `stopped` | `{ kind: "budget", name }` | JS `inside` worker cells only (since #2136): the bound that stopped the cell, named as the same bound was named as a refusal before (`STEP_BUDGET`, `MAX_STRING`, `MAX_COLLECTION`, `MAX_EXPANDED`, `MAX_EXPANDED_CHARS`, `MAX_STORED_CELLS`, `MAX_CALL_DEPTH`), or `LOOP_WITHOUT_EXIT` for a loop refused before it ran because it can never end; absent for a cell that ran to its end. A page-realm cell keeps only what the worker decides, so it carries none |
 | `lifted` | `[{ name, calls, charged }]` | each lifted or host function the cell called, with the steps charged for it, not counting the steps of a callback it runs (`map`, `filter`, `sort`), which are the cell's own; at most 32 rows, largest charge first, then `liftedMore: n` |
 | `wire` | `[{ member, calls }]` | each `ml` wire member the cell called; at most 32 rows. For every Python cell and for a JS `inside` cell; absent for a JS `outside` cell, whose calls arrive as page messages nothing ties to the cell |
 | `marked` | `true` | this cell set the outside mark (Python); absent otherwise |
@@ -48,10 +49,21 @@ lifted calls are computed or thrown and then dropped; no wire-call count exists.
 | --- | --- |
 | `not-in-dialect` | the evaluator refused a construct or a name; `name` says which |
 | `denied` | the evaluator reached a refused operation on a value |
-| `budget` | the step budget or a size cap tripped; `name` is the cap's name |
+| `budget` | the step budget or a size cap tripped; `name` is the cap's name. Written only before #2136 (2026-11-28) and still read in those records: since then a JS trip does not ask, so its cell is `inside`, with its `steps`, the stop as its error result, and the bound's name in `stopped` |
 | `marked` | not tried inside, because the worker carries the outside mark |
 | `argument` | a tool argument was refused before the cell ran (`not-run`) |
 | `routing` | the cell had to run in another world or host than the dialect's (`ml.current`, a pointer, an unapproved page). Both languages; for Python only when the run executes its Python on the page |
+
+**2026-11-28 (#2136): the share of `inside` JS cells is not comparable across #2136,** for two reasons. A JS cell that
+tripped a bound asked the person and was recorded `outside` with `why.kind: budget`; after #2136 the same cell is
+`inside` with `stopped`, under the same bound name. And `while`/`do…while` were not in the dialect: every such cell was
+`outside` with `why: { kind: "denied", name: "while" }`, and can be `inside` now; a loop that can never end, refused
+before it runs, is `inside` with `stopped` `LOOP_WITHOUT_EXIT`, where it was `denied while`. To compare a series of
+worker cells across the change, count the new `inside` cells carrying `stopped` with the old `outside` `budget` rows (by
+name) and `LOOP_WITHOUT_EXIT` with the old `denied while` rows, count the new `inside` cells that use `while` with the
+old `denied while` rows, and take each pair out of `inside` or put both in. The recipe holds for worker cells only: a
+page-realm cell that trips is `inside` with no `stopped`, so the page-realm `inside` share has no correction across
+#2136.
 
 - **Names are identifiers, never values.** `why.name` and `lifted[].name` are dotted names from the source or the
   manifest, at most 120 characters. They cross the stored-text scrub like every exported string.

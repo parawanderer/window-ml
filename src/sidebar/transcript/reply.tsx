@@ -307,7 +307,7 @@ export function MessageTurn({ t, hash, between }: { t: Turn; hash?: string; betw
             <ArrivingMsg ts={t.ts}>
                 <div class={`msg user${shown ? "" : " no-text"}`} data-prompt={`t${t.id}`}>
                     <div class="mrow"><span class="who">user</span>{t.display ? <RawToggle raw={raw} onRaw={setRaw} tips={PROMPT_RAW_TIPS} /> : null}<span class="sp" />{shown ? <UserActions text={shown} /> : null}<Stamp ts={t.ts} /></div>
-                    {shown ? <UserText text={shown} marks={!raw} /> : null}
+                    {shown ? <UserText text={shown} marks={!raw} cuts={t.display && !raw ? t.display.cuts : undefined} /> : null}
                 </div>
                 <SentImages images={t.images} />
                 {t.display && !raw ? <SentContext context={t.display.context} /> : null}
