@@ -182,7 +182,11 @@ async function cell(code) {
     const id = nextId++;
     // The handler runs the script on THIS thread: a cell that freezes it cannot be ended by the row's timer, so
     // the guard names the cell and SIGKILLs 180 s in (2026-11-19, run 44519875129: the one gap with no writer).
+    // ALL five slots are cleared: a cell that arms no writer must not print the previous writer's `stop=1 left2ms=N`
+    // in its kill line, which is the "wrote and believed it landed" reading this exists to rule in or out (janitor-2,
+    // comment 7261548549). Safe for a writer's own cell: it writes only after the beacon, inside the script below.
     Atomics.store(PROGRESS, P.handler, 0); Atomics.store(PROGRESS, P.beacon, 0); Atomics.store(PROGRESS, P.answer, 0);
+    Atomics.store(PROGRESS, P.stop, 0); Atomics.store(PROGRESS, P.left2ms, 0);
     const disarm = armFileGuard({ budgetMs: CELL_GUARD_MS, label: "python-bench-stop: cell " + id, state: progress });
     try {
         Atomics.store(PROGRESS, P.handler, 1); // this call does not return until the script has ended
@@ -326,6 +330,9 @@ test("a stop written while a Python loop runs ends it with KeyboardInterrupt, an
     assert.ok(Date.now() - t0 < 10000, "the loop ended on the stop, not on anything slower");
     assert.ok(vars(r).includes("kept_before"), `the kept namespace is listed: ${vars(r)}`);
     assert.match(text(await cell("print(kept_before + 1)")), /42/, "and the next script reads it");
+    // And that next cell, which arms no writer, did not inherit the spent writer's slots in its kill line.
+    assert.equal(Atomics.load(PROGRESS, P.stop), 0, "a cell that arms no writer carries no stop");
+    assert.equal(Atomics.load(PROGRESS, P.left2ms), 0, "and no writer's exit time");
     assert.equal(Atomics.load(flag, 0), 0, "the buffer is clear once the run ends");
 });
 
