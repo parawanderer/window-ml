@@ -38,6 +38,23 @@ test("every way the rule fails says why, and only CI still running is pending", 
     }
 });
 
+// A PR merged (or closed) under a waiter is TERMINAL. After a merge its head branch is usually deleted, so the run
+// lookup reads an empty sha and GitHub reports mergeable UNKNOWN: on 2026-11-29 the waiters on #2197 and #2199 polled
+// to their cap, one of them a minute after the PR had merged.
+test("a PR already merged or closed under the waiter is terminal, never pending", () => {
+    const merged = judge({ ...green, state: "MERGED", mergeable: "UNKNOWN", runId: null, sha: "" });
+    assert.equal(merged.already, "MERGED");
+    assert.equal(merged.ok, false);
+    assert.equal(!!merged.pending, false, "the wait loop must not spin on it");
+    assert.match(merged.reason, /already MERGED/);
+    const closed = judge({ ...green, state: "CLOSED", mergeable: "UNKNOWN" });
+    assert.equal(closed.already, "CLOSED");
+    assert.equal(!!closed.pending, false);
+    assert.match(closed.reason, /already CLOSED/);
+    assert.equal(judge({ ...green, state: "OPEN" }).ok, true, "an open PR is judged as ever");
+    assert.equal(judge({ ...green }).ok, true, "a fixture with no state at all is judged as ever, as before");
+});
+
 // --- the merge-when-green trap: BLOCKED with every reported check green and a required context missing ---
 
 test("BLOCKED with every reported check green and a required context missing is pending and asks for one rerun", () => {

@@ -301,8 +301,12 @@ export function missingContexts(required, reported) {
     return (required ?? []).filter((c) => !have.has(c));
 }
 
-/** The verdict from the facts gathered about a PR: `{ ok, pending, reason, rerun? }`. Pure, so the rule is testable. */
+/** The verdict from the facts gathered about a PR: `{ ok, pending, reason, rerun?, already? }`. Pure, so the rule is testable. */
 export function judge(f) {
+    // A PR someone MERGED or CLOSED under this waiter is terminal, whatever GitHub still computes about it: after a
+    // merge its head branch is usually deleted, so the run lookup finds nothing and mergeable reads UNKNOWN, which
+    // would otherwise be pending for the whole cap (2026-11-29: #2197 and #2199 merged under their waiters).
+    if (f.state && f.state !== "OPEN") return { ok: false, already: f.state, reason: `already ${f.state}` };
     // First, and never pending: no amount of waiting lets the tool judge a change to itself.
     if (f.touchesTool?.length) return { ok: false, reason: `changes the merge tool itself (${f.touchesTool.join(", ")}): Shane merges it by hand, after reading it` };
     if (!f.runId) return { ok: false, pending: true, reason: `no tests run for ${f.sha.slice(0, 8)} yet (or the PR conflicts with main: a conflicting PR runs no checks)` };
@@ -393,9 +397,13 @@ function restList(path) {
 
 function facts(pr, session, read = [], awaitReview = false) {
     git("fetch", "-q", "origin");
-    const view = JSON.parse(gh("pr", "view", String(pr), "--json", "headRefName,mergeable,mergeStateStatus") || "{}");
+    const view = JSON.parse(gh("pr", "view", String(pr), "--json", "state,headRefName,mergeable,mergeStateStatus,mergeCommit") || "{}");
     const head = view.headRefName;
     if (!head) throw new Error(`PR #${pr} not found`);
+    const state = view.state ?? "OPEN";
+    // Everything below reads the head branch and its run, and a merged PR's branch is usually gone by now: the sha
+    // resolves empty and the run lookup is meaningless. The state alone decides (judge), so answer from it before.
+    if (state !== "OPEN") return { state, head, mergeCommit: view.mergeCommit?.oid ?? null, mergeable: view.mergeable, mergeStateStatus: view.mergeStateStatus };
     const sha = git("rev-parse", `origin/${head}`);
     const runId = gh("api", `repos/${REPO}/actions/runs?head_sha=${sha}`, "-q",
         '.workflow_runs[] | select(.name=="tests" and .event=="pull_request") | .id').split("\n")[0] || null;
@@ -638,6 +646,8 @@ async function main() {
     for (let i = 0; ; i++) {
         f = facts(pr, session, read, awaitReview);
         v = judge(f);
+        // Merged or closed under the waiter: say what it is and stop, rather than poll a verdict GitHub will not change.
+        if (v.already) { console.log(`${pr}: already ${v.already}${f.mergeCommit ? ` ${f.mergeCommit.slice(0, 8)}` : ""}`); return; }
         // The merge-when-green trap: BLOCKED with every reported check green and a required context missing is a
         // job that never reported (a job-level `if` skip, 2026-11-13). Waiting on a status that will never arrive
         // is an indefinite hold, so the waiter reruns the run ONCE to force it. If the shape survives, the branch
