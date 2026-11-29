@@ -102,11 +102,35 @@ test("an approved exec in the page's own world is sent the refusal for an @file:
 
 // --- B: a run that does not hold the rows reads nothing, whatever its shelf says ---
 
+/** The worker globals a host-side read of a held file touches: the config (`sync`) and the local storage the fake key is
+ *  kept in (rulings 100 and 101). Without `local`, a read has no key to derive the session's fakes under and fails
+ *  closed with "the registered secrets could not be read", so the refusal would be read as a leak property. */
+function fakeWorkerChrome() {
+    const local = {};
+    return {
+        storage: {
+            sync: { get: async (d) => d },
+            local: {
+                get: async (keys) => {
+                    if (typeof keys === "string") return { [keys]: local[keys] };
+                    if (Array.isArray(keys)) return Object.fromEntries(keys.filter((k) => k in local).map((k) => [k, local[k]]));
+                    const out = { ...(keys ?? {}) };
+                    for (const k of Object.keys(out)) if (k in local) out[k] = local[k];
+                    return out;
+                },
+                set: async (obj) => { Object.assign(local, obj); },
+            },
+            onChanged: { addListener() {} },
+        },
+        alarms: { create() {}, onAlarm: { addListener() {} } },
+    };
+}
+
 /** A run whose shelf holds one attached file, both stored as the attach path stores them (held rows of the run). */
 async function heldFile(runId, over = {}) {
     globalThis.indexedDB ??= new IDBFactory();
     globalThis.IDBKeyRange ??= IDBKeyRange;
-    globalThis.chrome ??= { storage: { sync: { get: async (d) => d } }, alarms: { create() {}, onAlarm: { addListener() {} } } };
+    globalThis.chrome ??= fakeWorkerChrome();
     const { storeHeld } = await import("../src/sw/sw-values.ts");
     const { TokenStore } = await import("../src/pointers/token-pipe.ts");
     const { runAgentLoop } = await import("../src/agent/agent-loop.ts");
@@ -178,7 +202,7 @@ test("an unpiped read of an attached file is charged the stored blob, a piped on
     const big = { pageCount: pages.length, pages };
     globalThis.indexedDB ??= new IDBFactory();
     globalThis.IDBKeyRange ??= IDBKeyRange;
-    globalThis.chrome ??= { storage: { sync: { get: async (d) => d } }, alarms: { create() {}, onAlarm: { addListener() {} } } };
+    globalThis.chrome ??= fakeWorkerChrome();
     const { storeHeld } = await import("../src/sw/sw-values.ts");
     const { TokenStore } = await import("../src/pointers/token-pipe.ts");
     const { runAgentLoop } = await import("../src/agent/agent-loop.ts");

@@ -164,6 +164,28 @@ export const sameStart = (a, b) => {
     return ka != null && kb != null ? ka === kb : a === b;
 };
 
+/** The one shape a CURRENT copy records: `ps -o lstart=` under the LANG=C {@link startTime} forces — weekday, month,
+ *  day (space-padded, so one or two spaces before it), time, year. Any other shape is a stale writer's mark (below). */
+const CANONICAL_START = /^[A-Za-z]{3} [A-Za-z]{3} {1,2}\d{1,2} \d\d:\d\d:\d\d \d{4}$/;
+
+/** Whether a recorded start time was written by a copy of this script from before 2026-11-22, which read `ps` under
+ *  the session's locale (day-month under en_GB): a `lstart` this script can parse, in any order but the one a current
+ *  copy writes. Null, an absent field and a string of no `lstart` shape are not a mark — a test fixture of "then" is
+ *  a fixture, not a locale. */
+export const staleStart = (s) => typeof s === "string" && startKey(s) != null && !CANONICAL_START.test(s.trim());
+
+/** The first stale writer's mark in a queue state — a `started` or `by.started` in another locale's shape — as
+ *  `{ ticket, started }`, or null. One is enough: the queue is shared, so a mark means SOME read was made by a copy
+ *  that compares start times as raw strings, and its verdicts freed live slots under a live machine (2026-11-29
+ *  14:07:28Z: two running suites `lost`, three waiting tickets `abandoned`, one job granted at .536). */
+export function staleWriter(state) {
+    for (const j of state?.jobs ?? []) {
+        if (staleStart(j.started)) return { ticket: j.ticket, started: j.started };
+        if (staleStart(j.by?.started)) return { ticket: j.ticket, started: j.by.started };
+    }
+    return null;
+}
+
 /**
  * Whether the process a record names is the one still running: alive, and started when it was recorded.
  *
@@ -174,13 +196,17 @@ export const sameStart = (a, b) => {
  * one whose start time differs (a reused pid), loses its ticket; an unreadable one keeps it.
  *
  * A start time that differs only in FIELD ORDER is the same process: records written under the other locale (see
- * {@link startTime}) must keep their tickets, which is why the comparison goes through {@link sameStart}.
+ * {@link startTime}) must keep their tickets, which is why the comparison goes through {@link sameStart}. A record
+ * with `startedKey` (a current copy's copy of {@link startKey}) compares the PARSED forms, so no locale text is
+ * interpreted at all.
  */
-export const procLive = (pid, started, probe = { alive, startTime }) => {
+export const procLive = (pid, started, probe = { alive, startTime }, startedKey = null) => {
     if (!pid || !probe.alive(pid)) return false;
-    if (!started) return true;
+    if (!started && !startedKey) return true;
     const seen = probe.startTime(pid);
-    return seen == null || sameStart(seen, started);
+    if (seen == null) return true;
+    const kSeen = startKey(seen);
+    return startedKey != null && kSeen != null ? kSeen === startedKey : sameStart(seen, started);
 };
 
 /** The price of a run of `w` workers: its base plus the slope for each. */
@@ -373,11 +399,27 @@ function writeState(dir, state) {
     fs.renameSync(tmp, file);
 }
 
-/** Run `fn(state)` with the queue locked, reaping dead holders and starting the head job on the way out. */
+// Queue folders already warned about, so one process names a stale writer once rather than on every read.
+const staleWarned = new Set();
+
+/** Name the stale writer behind a mark {@link staleStart} found, once per queue folder: its owner reaps this queue
+ *  and, under a locale other than the one it wrote under, reads live jobs as gone — freeing slots a live suite holds
+ *  while starving the tickets it abandons. Reaping is NOT skipped; the line only names the copy that must pull. */
+function warnStale(state, dir, warn = console.error) {
+    if (staleWarned.has(dir)) return;
+    const mark = staleWriter(state);
+    if (!mark) return;
+    staleWarned.add(dir);
+    warn(`test-slot: ${mark.ticket}'s start time "${mark.started}" was written by a copy from before 2026-11-22, which compares start times as text: under a locale other than the one it wrote under it reaps live jobs and frees their slots. Pull those clones (grep -c sameStart scripts/test-slot.mjs is 0 on a copy that must).`);
+}
+
+/** Run `fn(state)` with the queue locked, reaping dead holders and starting the head job on the way out. A queue
+ *  holding a stale writer's mark is reaped as ever, after {@link warnStale} names it once. */
 function withQueue(dir, fn, deps = {}) {
     fs.mkdirSync(dir, { recursive: true });
     return withFileLock(path.join(dir, "queue.lock"), () => {
         const state = readState(dir);
+        warnStale(state, dir, deps.warn);
         const out = fn(state);
         const reaped = reap(state, deps.probe, deps, dir);
         const started = startNext(state, dir, deps);
@@ -393,7 +435,7 @@ function signalJob(j, sig) {
     for (const p of pids) { try { process.kill(p, sig); } catch { /* gone */ } }
 }
 /** Whether anything of a stopped job is left: a detached job's process group outlives its `__job` process. */
-const remains = (j, probe) => (j.mode === "detached" && !probe ? (() => { try { process.kill(-j.pid, 0); return true; } catch { return false; } })() : procLive(j.pid, j.started, probe));
+const remains = (j, probe) => (j.mode === "detached" && !probe ? (() => { try { process.kill(-j.pid, 0); return true; } catch { return false; } })() : procLive(j.pid, j.started, probe, j.startedKey));
 const mins = (ms) => `${Math.round(ms / 60_000)} min`;
 
 /**
@@ -423,10 +465,10 @@ export function reap(state, probe, deps = {}, dir = slotDir()) {
     const now = new Date().toISOString(), reaped = [];
     for (const j of state.jobs) {
         if (j.state === "running") enforceCap(j, { graceMs: deps.killGraceMs, kill: deps.kill, cap: j.capMs ? null : (deps.timeCap ?? timeCapFor)(j.kind, dir) });
-        if (j.state === "running" && !(j.termAt ? remains(j, probe) : procLive(j.pid, j.started, probe))) {
+        if (j.state === "running" && !(j.termAt ? remains(j, probe) : procLive(j.pid, j.started, probe, j.startedKey))) {
             Object.assign(j, { state: j.termAt ? "timedout" : "lost", endedAt: now, exit: null });
         }
-        else if (j.state === "queued" && j.mode === "attached" && !procLive(j.by.pid, j.by.started, probe)) Object.assign(j, { state: "abandoned", endedAt: now, exit: null });
+        else if (j.state === "queued" && j.mode === "attached" && !procLive(j.by.pid, j.by.started, probe, j.by.startedKey)) Object.assign(j, { state: "abandoned", endedAt: now, exit: null });
         else continue;
         reaped.push(j);
     }
@@ -465,7 +507,7 @@ export function startNext(state, dir, deps = {}) {
         Object.assign(job, { state: "running", grantedAt: new Date().toISOString(), jobs: a.jobs, capMs: job.maxTimeMs ?? (deps.timeCap ?? timeCapFor)(job.kind, dir),
             sizing: { available: m.available, coming: (m.coming ?? 0) + promised, total: m.total, base: k.base, slope: k.slope, from: k.from ?? null, measured: k.measured ?? 0, runs: running.length + 1, workers: workers + a.jobs,
                 ...(running.length === 0 && a.jobs < floor ? { alone: true, floor, room: Math.max(0, room) } : {}) } });
-        if (job.mode === "attached") Object.assign(job, { pid: job.by.pid, started: job.by.started });
+        if (job.mode === "attached") Object.assign(job, { pid: job.by.pid, started: job.by.started, startedKey: job.by.startedKey });
         else Object.assign(job, (deps.spawnJob ?? spawnJob)(job, dir));
         (deps.joinBench ?? joinBench)(job);
         running.push(job);
@@ -484,7 +526,8 @@ export function startNext(state, dir, deps = {}) {
 function spawnJob(job, dir) {
     const child = spawn(process.execPath, [SELF, "__job", job.ticket], { cwd: job.cwd, env: { ...job.env, TEST_SLOT_DIR: dir, ...(process.env.TEST_SLOT_MAX_RUNS ? { TEST_SLOT_MAX_RUNS: process.env.TEST_SLOT_MAX_RUNS } : {}) }, detached: true, stdio: "ignore" });
     child.unref();
-    return { pid: child.pid, started: startTime(child.pid) };
+    const started = startTime(child.pid);
+    return { pid: child.pid, started, startedKey: startKey(started) };
 }
 
 /**
@@ -515,7 +558,9 @@ export function submit({ cmd, cwd = process.cwd(), kind = "unit", workers = 1, m
     const ticket = `${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}-${randomBytes(3).toString("hex")}`;
     // The class is read from the WHOLE command: the shape is capped, and its tail may hold the test paths.
     const shape = shapeOf(cmd, tree.clone), cls = classOf(shapeOf(cmd, tree.clone, Infinity));
-    const by = { pid: process.pid, started: (deps.startTime ?? startTime)(process.pid) };
+    // `startedKey` is the start time already parsed, so a later reader of this record never compares locale text.
+    const byStarted = (deps.startTime ?? startTime)(process.pid);
+    const by = { pid: process.pid, started: byStarted, startedKey: startKey(byStarted) };
     const { out, reaped } = withQueue(dir, (state) => {
         const same = mode === "detached" && state.jobs.find((j) => j.state === "queued" && j.mode === "detached" && j.key === key);
         if (same) { if (maxTimeMs) same.maxTimeMs = Math.max(same.maxTimeMs ?? 0, maxTimeMs); return { job: same, shared: true }; }
@@ -531,9 +576,14 @@ export function submit({ cmd, cwd = process.cwd(), kind = "unit", workers = 1, m
     return { ticket: out.job.ticket, shared: out.shared, reaped };
 }
 
+/** How a spawned command's own end is recorded: its exit code, or null when a signal ended it. A wrapper that exits
+ *  128 for a signalled child still records null — the cool-off keys on the null, not on what the wrapper passed on. */
+export function exitOf(code, signal) { return code ?? (signal ? null : 1); }
+
 /** Mark a job ended with `exit` and start the next one. One its cap stopped ends `timedout`, with no footprint: its
- *  duration is the cap's, and would raise the next cap. One that ends with no exit code inside its first second (a
- *  signal, not a result) ends `lost`, with no footprint either. */
+ *  duration is the cap's, and would raise the next cap. One that ends with no exit code (a signal, not a result) ends
+ *  `lost` inside its first second and `done` after, with no footprint either way: a run killed part-way measured what
+ *  it held when it died, not what it costs. */
 export function finish(ticket, exit, { dir = slotDir(), deps = {}, peak = null } = {}) {
     let rec = null;
     withQueue(dir, (state) => {
@@ -545,7 +595,7 @@ export function finish(ticket, exit, { dir = slotDir(), deps = {}, peak = null }
         rec = j;
     }, deps);
     if (rec) (deps.leaveBench ?? leaveBench)(rec);
-    if (rec?.state === "done" && rec.peakRss && rec.durationMs >= MEASURE_MIN_MS && rec.jobs) {
+    if (rec?.state === "done" && rec.exit != null && rec.peakRss && rec.durationMs >= MEASURE_MIN_MS && rec.jobs) {
         try { fs.appendFileSync(path.join(dir, "footprints.jsonl"), `${JSON.stringify({ at: rec.endedAt, kind: rec.kind, jobs: rec.jobs, peakRss: rec.peakRss, perWorker: Math.round(rec.peakRss / rec.jobs), ...(rec.shape ? { shape: rec.shape } : {}), ...((rec.class ?? classOf(rec.shape)) ? { class: rec.class ?? classOf(rec.shape) } : {}), runs: rec.peakRuns ?? 1, durationMs: rec.durationMs, ...(rec.kind === "batch" && rec.durationMs > BATCH_OVERRUN_MS ? { overran: true } : {}), ticket })}\n`); } catch { /* unmeasured */ }
     }
     return rec;
@@ -638,12 +688,12 @@ export async function acquire({ cmd, cwd = process.cwd(), kind = "unit", workers
         if (q.job?.state === "running") {
             const peak = samplePeak();
             let done = false;
-            release = () => { if (done) return null; done = true; return finish(ticket, process.exitCode ?? null, { dir, peak: peak() }); };
+            release = (exit) => { if (done) return null; done = true; return finish(ticket, exit === undefined ? process.exitCode ?? null : exit, { dir, peak: peak() }); };
             process.once("exit", () => release());
             // What this run starts (a test that spawns test.mjs, test-isolated-bundle) is inside the slot, not behind it.
             Object.assign(process.env, { TEST_SLOT_TICKET: ticket, TEST_SLOT_JOBS: String(q.job.jobs) });
             log(grantLine(q.job));
-            return { jobs: q.job.jobs, ticket };
+            return { jobs: q.job.jobs, ticket, release };
         }
         if (!q.job || q.job.state !== "queued") throw new Error(`test-slot: ticket ${ticket} was ${q.job?.state ?? "removed"} before it ran`);
         if (signal?.aborted) { cancel(ticket, { dir }); throw signal.reason; }
@@ -659,7 +709,7 @@ export function cancel(ticket, { dir = slotDir(), deps = {} } = {}) {
         const j = state.jobs.find((x) => x.ticket === ticket);
         if (!j || !["queued", "running"].includes(j.state)) return;
         was = j.state;
-        if (j.state === "running" && procLive(j.pid, j.started, deps.probe)) {
+        if (j.state === "running" && procLive(j.pid, j.started, deps.probe, j.startedKey)) {
             try { process.kill(j.mode === "detached" ? -j.pid : j.pid, "SIGTERM"); } catch { /* gone */ }
         }
         if (j.state === "running") (deps.leaveBench ?? leaveBench)(j);
@@ -694,10 +744,10 @@ async function runJob(ticket) {
     fs.writeSync(fd, `test-slot: ${ticket} in ${job.cwd} at ${job.head ?? "?"}${job.dirty ? ` (dirty ${job.dirty})` : ""}: ${cmdText(job.cmd)}\n${grantLine(job)}\n\n`);
     const peak = samplePeak();
     const child = spawn(job.cmd[0], job.cmd.slice(1), { cwd: job.cwd, env: { ...process.env, TEST_SLOT_TICKET: ticket, TEST_SLOT_JOBS: String(job.jobs) }, stdio: ["ignore", fd, fd] });
-    const code = await new Promise((r) => { child.on("error", (e) => { fs.writeSync(fd, `test-slot: could not start: ${e.message}\n`); r(127); }); child.on("exit", (c, s) => r(c ?? (s ? 128 : 1))); });
-    fs.writeSync(fd, `\ntest-slot: exit ${code}\n`);
+    const end = await new Promise((r) => { child.on("error", (e) => { fs.writeSync(fd, `test-slot: could not start: ${e.message}\n`); r({ code: 127 }); }); child.on("exit", (c, s) => r({ code: exitOf(c, s), signal: s })); });
+    fs.writeSync(fd, `\ntest-slot: ${end.code == null ? `killed by ${end.signal}: not a result` : `exit ${end.code}`}\n`);
     fs.closeSync(fd);
-    finish(ticket, code, { dir, peak: peak() });
+    finish(ticket, end.code, { dir, peak: peak() });
 }
 
 function printStatus(dir = slotDir()) {
@@ -730,9 +780,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === SELF) {
             if (refused) { console.error(`test-slot.mjs: refused: ${refused}`); process.exit(2); }
             console.log(`${ticket}${shared ? "  (the same tree and command was already queued: sharing its run)" : ""}\nwait: node scripts/test-slot.mjs wait ${ticket}\nlog:  ${path.join(slotDir(), `${ticket}.log`)}`);
         } else {
-            const { jobs } = await acquire({ cmd, kind, workers, maxTimeMs: maxTime }).catch((e) => { if (e.code !== "TEST_SLOT_REFUSED") throw e; console.error(e.message.replace("test-slot:", "test-slot.mjs:")); process.exit(2); });
+            const { jobs, release } = await acquire({ cmd, kind, workers, maxTimeMs: maxTime }).catch((e) => { if (e.code !== "TEST_SLOT_REFUSED") throw e; console.error(e.message.replace("test-slot:", "test-slot.mjs:")); process.exit(2); });
             const child = spawn(cmd[0], cmd.slice(1), { stdio: "inherit", env: { ...process.env, ...(jobs ? { TEST_SLOT_JOBS: String(jobs) } : {}) } });
-            child.on("exit", (c, s) => { process.exitCode = c ?? (s ? 128 : 1); });
+            // The wrapper still exits 128 for a signalled child; the RECORD is null, so the queue's cool-off sees one.
+            child.on("exit", (c, s) => { const code = exitOf(c, s); if (code == null) release?.(null); process.exitCode = c ?? (s ? 128 : 1); });
         }
     } else if (op === "wait" && rest[0]) {
         const job = await waitFor(rest[0]);

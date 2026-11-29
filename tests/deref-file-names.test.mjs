@@ -19,7 +19,9 @@ const SHOWN_PART = "[REDACTED:K_LATE]";
 const STORED = `${SECRET}-notes.txt`;
 const SHOWN = `${SHOWN_PART}-notes.txt`;
 const TEXT = `boot ok\n${SECRET} in the body\nretry\n`;
-const MASKED = `boot ok\n${"*".repeat(SECRET.length)} in the body\nretry\n`;
+/** The session's fake for `SECRET`: `RDCT` and letters and digits, its length (SECRET_HANDLES.md, rulings 100 and 101). */
+const FAKE = `RDCT[A-Za-z0-9]{${SECRET.length - 4}}`;
+const MASKED = new RegExp(`^boot ok\\n(${FAKE}) in the body\\nretry\\n$`);
 const REGISTRY = { ml_secret_registry: [{ name: "K_LATE", value: SECRET }] };
 
 /**
@@ -41,9 +43,9 @@ async function cellRead({ name = STORED, text = TEXT, pipe, register = true, bef
 
 // --- the wire: a Python cell's ml.dereference ---
 
-test("a cell's ml.dereference of a file masks a value registered after the attach, byte for byte as /files does", T, async () => {
+test("a cell's ml.dereference of a file masks a value registered after the attach as /files does: the session's fake, at the value's length", T, async () => {
     const answer = await cellRead();
-    assert.equal(answer.value?.text, MASKED, JSON.stringify(answer).slice(0, 200));
+    assert.match(answer.value?.text ?? "", MASKED, JSON.stringify(answer).slice(0, 200));
     assert.ok(!JSON.stringify(answer).includes(SECRET), JSON.stringify(answer.value?.meta));
 });
 
@@ -56,7 +58,7 @@ test("the answer's file.name is the name a listing shows, and nothing else in it
 test("the mask runs before the pipe: a grep for the value finds no line, and a line holding it comes back masked", T, async () => {
     assert.equal((await cellRead({ pipe: `grep ${SECRET}` })).value?.text, "");
     const line = await cellRead({ pipe: "grep body" });
-    assert.equal(line.value?.text, `${"*".repeat(SECRET.length)} in the body`);
+    assert.match(line.value?.text ?? "", new RegExp(`^${FAKE} in the body$`));
     assert.equal(line.value?.meta?.file?.name, SHOWN);
 });
 

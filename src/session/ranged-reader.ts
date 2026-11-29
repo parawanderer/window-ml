@@ -1,7 +1,8 @@
 // ranged-reader.ts — the ONE ranged reader under `/files` (FILE_ATTACHMENTS.md, "`/files/` read by range, and
 // `ml.fs`", slice 1): a session's files read by range through channels, nothing loaded whole, for every front end.
 
-import { maskName, maskOverlap, maskSecretBytes, type SecretForm } from "../secret-mask";
+import { maskName, maskOverlap, type SecretForm } from "../secret-mask";
+import { applySplice, fakeOverlap, fakeSecretBytes, findSlots, resolveSlots, type FakedForm } from "../secret-fake";
 import { GITHUB_TOKEN_PUT } from "../secret-scrub";
 import { FILES_CHUNK, type DirPage, type FileStat, type FilesChannel, type FsError, type FsErrorCode, type Txn, type WriteFlags } from "../python/files-reader";
 import { AgentFilesError, type AgentFiles, type AgentOp, type LostWrite } from "./agent-files";
@@ -28,9 +29,10 @@ export interface FilesSource {
     attached(session: string): Promise<readonly AttachedFile[]>;
     /** The stored bytes under `key`, for a session that holds them; throws when they are gone or not the session's. */
     blob(key: string, session: string): Promise<Blob>;
-    /** The secrets' forms now, asked at every read so a value registered mid-session masks the next one; throws when
-     *  they cannot be read, and the read then fails rather than serve unmasked bytes. */
-    secretForms(): Promise<readonly SecretForm[]>;
+    /** The secrets' forms now, with the session's fakes (secret-fake.ts), asked at every read so a value registered
+     *  mid-session masks the next one; throws when they cannot be read, and the read then fails rather than serve
+     *  unmasked bytes. */
+    secretForms(session: string): Promise<readonly FakedForm[]>;
 }
 
 /** Whether a path of a session's files is hidden (POLICIES.md, "Hiding files", ruling 34): asked at every open and
@@ -183,7 +185,13 @@ export interface RangedReaderDeps {
     quotaBytes?: (session: string) => Promise<number>;
     /** A file whose pending part was discarded because its channel went with the file not committed. */
     onLost?: (rec: LostWrite) => void;
+    /** A commit whose content carried a session's fakes or markers: what was restored, per name, and how many stayed
+     *  literal; `refused` when P changed under the splice twice and nothing landed. Counts only, never a byte. */
+    onSplice?: (rec: SpliceRecord) => void;
 }
+
+/** What one write's splice did (SECRET_HANDLES.md, rulings 100 and 101), for the run log. */
+export interface SpliceRecord { session: string; path: string; restored: Record<string, number>; literal: number; refused?: "changed" }
 
 /**
  * What ENOSPC says: the file, the quota, and the two ways out (FILE_ATTACHMENTS.md, "Writes"). The quota is the
@@ -357,7 +365,7 @@ export class RangedReader {
                 const names = await node.children!();
                 let name = seg;
                 if (!names.includes(seg)) {
-                    forms ??= await formsNow();
+                    forms ??= await formsNow(s);
                     const hits = names.filter((n) => maskName(n, forms!) === seg);
                     if (hits.length > 1) throw fsError("EACCES", syscall, p, `EACCES: '${p}' is ambiguous, ${hits.length} files`);
                     if (hits.length === 1) name = hits[0];
@@ -370,10 +378,56 @@ export class RangedReader {
         /** The rule's answer for one path, hidden when the rule throws or rejects. */
         const isHidden = async (s: string, p: string): Promise<boolean> => { try { return await reader.hidden(s, p); } catch { return true; } };
         /** The secrets' forms now, asked at each call that shows or matches a name; malformed is a failed call. */
-        const formsNow = async (): Promise<readonly SecretForm[]> => {
-            const forms = await reader.source.secretForms();
+        const formsNow = async (s: string): Promise<readonly FakedForm[]> => {
+            const forms = await reader.source.secretForms(s);
             if (!Array.isArray(forms) || forms.some((x) => !x || typeof x.find !== "string")) throw new Error("malformed forms");
             return forms;
+        };
+        /** Tell the splice's watcher; a report must not fail a commit that landed. */
+        const report = (r: SpliceRecord): void => { try { reader.deps.onSplice?.(r); } catch { /* the commit stands */ } };
+        /** A stored file's bytes and version, or null where the path holds no file. */
+        const storedFile = async (s: string, path: string): Promise<{ bytes: Uint8Array; version: string } | null> => {
+            const n = await agent!.node(s, path);
+            if (n?.kind !== "file" || !n.blob) return null;
+            return { bytes: new Uint8Array(await (await agent!.blob(n.blob)).arrayBuffer()), version: n.version! };
+        };
+        /**
+         * A transaction's items as the store's ops, each content with a session's fakes or markers spliced against the
+         * stored file it replaces, and pinned to that file's version. A rename of a file onto a stored file whose
+         * bytes it can restore is a put of the spliced content and an unlink of the source (D6).
+         */
+        const spliced = async (s: string, items: readonly (Writer | AgentOp)[], shownPath: (stored: string) => string): Promise<{ ops: AgentOp[]; records: SpliceRecord[] }> => {
+            const ops: AgentOp[] = [];
+            const records: SpliceRecord[] = [];
+            let forms: readonly FakedForm[] | undefined;
+            const splice = async (path: string, data: Blob | Uint8Array): Promise<{ data: Blob; ifVersion: string | null; record: SpliceRecord; restored: boolean } | null> => {
+                forms ??= await formsNow(s);
+                const bytes = data instanceof Uint8Array ? data : new Uint8Array(await data.arrayBuffer());
+                const slots = findSlots(bytes, forms);
+                if (!slots.length) return null;
+                const cur = await storedFile(s, path);
+                const r = resolveSlots(slots, cur?.bytes ?? null, forms);
+                const out = r.parts.length ? applySplice(bytes, cur!.bytes, r.parts) : bytes;
+                const record = { session: s, path: shownPath(`agent/${path}`), restored: Object.fromEntries(r.restored), literal: r.literal };
+                return { data: new Blob([out as Uint8Array<ArrayBuffer>]), ifVersion: cur?.version ?? null, record, restored: r.parts.length > 0 };
+            };
+            for (const i of items) {
+                if ("sealed" in i) {
+                    const path = rel(i.path);
+                    const done = await splice(path, i.data);
+                    if (done) records.push(done.record);
+                    ops.push(done ? { op: "put", path, data: done.data, ifVersion: done.ifVersion } : { op: "put", path, data: i.data });
+                    continue;
+                }
+                // A rename restores only onto a file whose bytes it can put back; any other rename moves the node.
+                const src = i.op === "rename" && i.from !== i.to ? await storedFile(s, i.from) : null;
+                const done = src && i.op === "rename" && (await agent!.node(s, i.to))?.kind === "file" ? await splice(i.to, src.bytes) : null;
+                if (done?.restored && i.op === "rename") {
+                    records.push(done.record);
+                    ops.push({ op: "put", path: i.to, data: done.data, ifVersion: done.ifVersion }, { op: "unlink", path: i.from });
+                } else ops.push(i);
+            }
+            return { ops, records };
         };
         const statOf = async (s: string, p: string, n: VNode): Promise<FileStat> =>
             ({ kind: n.kind, size: n.size, mtimeMs: n.mtimeMs, birthtimeMs: n.birthtimeMs, hidden: await isHidden(s, p), readonly: n.readonly });
@@ -394,7 +448,7 @@ export class RangedReader {
             const { path: p, node } = await lookup(s, given, syscall);
             if (!node) {
                 const last = baseName(given);
-                const puts = [...RESERVED, ...(await formsNow()).map((f) => f.put).filter((x): x is string => !!x)];
+                const puts = [...RESERVED, ...(await formsNow(s)).map((f) => f.put).filter((x): x is string => !!x)];
                 if (puts.some((m) => last.includes(m))) throw fsError("EACCES", syscall, given, `EACCES: '${given}' is reserved: it holds a marker a masked name is shown with`);
             }
             if (await isHidden(s, p)) throw hiddenRefusal(syscall, given);
@@ -472,7 +526,7 @@ export class RangedReader {
                 // Every name is listed as shown, sorted by what is shown: a stored name never decides an order, so a
                 // cell cannot read a secret from where its own files sort beside it. Entries sharing a shown name are
                 // all listed, in the order they were made (then a salted hash, never the name), and paged by ordinal.
-                const forms = await formsNow();
+                const forms = await formsNow(s);
                 const stored = await n.children!();
                 const kids: Array<{ raw: string; shown: string; node: VNode | null; ord: number }> = [];
                 for (const raw of stored) kids.push({ raw, shown: maskName(raw, forms), node: null, ord: 0 });
@@ -525,15 +579,15 @@ export class RangedReader {
                 const n = Math.min(length, f.blob.size - position, dest.length);
                 if (n <= 0) return 0;
                 // The scrub inside the mount's read (FILE_ATTACHMENTS.md, "Python's view: two mounts"): the range is
-                // read widened on each side by the longest form less one byte, clamped to the file, so a match that
-                // overlaps it is seen whole; its bytes become `*`, and only the range is copied out. The forms are held
-                // for this read only.
-                const forms = await reader.source.secretForms();
-                if (!Array.isArray(forms) || forms.some((x) => !x || typeof x.find !== "string")) throw new Error("malformed forms");
-                const lap = maskOverlap(forms);
+                // read widened on each side by twice the longest form less one byte (and a GitHub token's reach),
+                // clamped to the file, so each match is classified as the whole file classifies it; an occurrence
+                // becomes the session's fake, every other match `*`, and only the range is copied out. The forms are
+                // held for this read only.
+                const forms = await formsNow(s);
+                const lap = Math.max(fakeOverlap(forms), maskOverlap(forms));
                 const from = Math.max(0, position - lap);
                 const window = new Uint8Array(await f.blob.slice(from, Math.min(f.blob.size, position + n + lap)).arrayBuffer());
-                maskSecretBytes(window, forms);
+                fakeSecretBytes(window, forms);
                 const bytes = window.subarray(position - from, position - from + n);
                 // A descriptor closed, or a channel ended, while the range was read writes nothing into `dest`: the
                 // window may already be another request's.
@@ -628,15 +682,25 @@ export class RangedReader {
                 }
                 live("commit");
                 if (txs.get(id) !== st) throw fsError("EBADF", "commit", undefined, `bad transaction ${String(txn)}`);
-                const ops: AgentOp[] = st.items.map((i) => ("sealed" in i ? { op: "put", path: rel(i.path), data: i.data } : i));
                 txs.delete(id);
                 txns.delete(id);
                 // The quota again, inside the store's transaction: what another channel committed since this one's
                 // files were opened counts.
                 const quota = writers.length ? Math.min(...writers.map((w) => w.quota)) : undefined;
-                try { await agent!.commit(s, ops, quota !== undefined && Number.isFinite(quota) ? { maxBytes: quota } : {}); }
+                // The splice (rulings 100 and 101): a fake or a marker in what is written takes P's own bytes where P
+                // holds the value, read before the store's transaction and pinned by version inside it; P changed in
+                // between is spliced once more, then the commit is EAGAIN and P is as it was.
+                let records: SpliceRecord[] = [];
+                const commitOnce = async (): Promise<void> => {
+                    const planned = await spliced(s, st.items, shownPath);
+                    records = planned.records;
+                    await agent!.commit(s, planned.ops, quota !== undefined && Number.isFinite(quota) ? { maxBytes: quota } : {});
+                };
+                const changed = (e: unknown) => e instanceof AgentFilesError && e.code === "EAGAIN";
+                try { await commitOnce().catch((e) => { if (changed(e)) return commitOnce(); throw e; }); }
                 catch (e) {
                     for (const w of writers) forget(w);
+                    if (changed(e)) for (const r of records) report({ ...r, restored: {}, literal: 0, refused: "changed" });
                     if (e instanceof AgentFilesError && e.code === "ENOSPC") throw fsError("ENOSPC", "commit", shownPath(`agent/${e.path}`), noSpace({ given: shownPath(`agent/${e.path}`), quota: quota! }));
                     if (e instanceof AgentFilesError) throw fsError(e.code, "commit", shownPath(`agent/${e.path}`));
                     throw e;
@@ -645,6 +709,7 @@ export class RangedReader {
                 // be read, the last one plus what this commit grew by, never nothing (which would read as an empty store).
                 const grew = writers.reduce((n, w) => n + w.data.size - w.was, 0);
                 for (const w of writers) forget(w);
+                for (const r of records) report(r);
                 const now = await agent!.usage(s).catch(() => (reader.stored.get(s) ?? 0) + grew);
                 reader.stored.set(s, now);
             }),

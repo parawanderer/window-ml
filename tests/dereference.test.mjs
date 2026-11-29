@@ -778,8 +778,10 @@ const { IDBFactory, IDBKeyRange } = await import("fake-indexeddb");
 async function heldFiles(runId) {
     globalThis.indexedDB ??= new IDBFactory();
     globalThis.IDBKeyRange ??= IDBKeyRange;
-    // The store reads its budget from the settings; nothing else here touches chrome.
-    globalThis.chrome ??= { storage: { sync: { get: async (d) => d } }, alarms: { create() {}, onAlarm: { addListener() {} } } };
+    // The store reads its budget from the settings, and a file's read derives the session's fakes under the key kept in
+    // local storage (sw-fake-key.ts); nothing else here touches chrome.
+    const local = {};
+    globalThis.chrome ??= { storage: { sync: { get: async (d) => d }, local: { get: async (k) => (k in local ? { [k]: local[k] } : {}), set: async (o) => { Object.assign(local, o); } } }, alarms: { create() {}, onAlarm: { addListener() {} } } };
     const { storeHeld } = await import("../src/sw/sw-values.ts");
     const doc = await storeHeld(new Blob([JSON.stringify(FILE_DOC)]), "paged", "report.pdf", runId);
     const text = await storeHeld(new Blob(["boot ok\nERROR disk full\nretry\n"]), "text", "server.log", runId);
