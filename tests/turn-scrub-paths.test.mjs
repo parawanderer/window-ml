@@ -111,7 +111,7 @@ test("a right-clicked element holding the value is scrubbed in the model's turn 
     assert.ok(!w.everything().includes(VALUE), "the start event's display carries no value either");
 });
 
-test("a text file attached to a run: the model's turn and the stored row hold the marker, never the value", T, async () => {
+test("a text file attached to a run: the model's turn and the scrubbed row hold the marker; the row as attached holds the value, and nothing else does (ruling 132)", T, async () => {
     const w = world();
     const file = { name: "notes.txt", type: "text/plain", text: `db password = ${VALUE}\nhost = db1\n` };
     await w.bg.context.__mlStartUserRunForTest(7, { task: "read the notes", files: [file], surface: "hud" });
@@ -120,9 +120,7 @@ test("a text file attached to a run: the model's turn and the stored row hold th
     assert.ok(user.includes(`db password = ${MARK}`), user);
     assert.ok(split(user).note, "the note follows the file blocks");
     const blobs = await storedBlobs(w.idb);
-    assert.ok(blobs.length >= 1, "the file was held in the value store");
-    assert.ok(blobs.some((b) => b.includes(MARK)), `the stored copy holds the marker: ${JSON.stringify(blobs)}`);
-    assert.ok(!blobs.some((b) => b.includes(VALUE)), "the stored blob never holds the value");
+    assert.deepEqual(blobs.filter((b) => b.startsWith("db password")).sort(), [file.text, file.text.replace(VALUE, MARK)].sort(), "two rows: as attached, and scrubbed");
     assert.ok(!w.chats().some((c) => JSON.stringify(c.body).includes(VALUE)));
     assert.ok(!w.everything().includes(VALUE));
 });
@@ -167,7 +165,7 @@ test("a message to a run that has SETTLED (a resume): the model reads the marker
     assert.ok(!w.everything().includes(VALUE));
 });
 
-test("a file sent with a later message is scrubbed at rest too", T, async () => {
+test("a file sent with a later message is stored as attached and scrubbed too, and the model reads the scrubbed copy", T, async () => {
     const w = world();
     const { hash } = await w.bg.context.__mlStartUserRunForTest(7, { task: "first", surface: "hud" });
     await flush(30);
@@ -178,7 +176,8 @@ test("a file sent with a later message is scrubbed at rest too", T, async () => 
     await flush(20);
     assert.ok(usersOf(w.chats()[1]).at(-1).includes(`PW=${MARK}`));
     const blobs = await storedBlobs(w.idb);
-    assert.ok(blobs.some((b) => b.includes(MARK)) && !blobs.some((b) => b.includes(VALUE)), JSON.stringify(blobs));
+    assert.deepEqual(blobs.filter((b) => b.startsWith("PW=")).sort(), [file.text, file.text.replace(VALUE, MARK)].sort(), JSON.stringify(blobs));
+    assert.ok(!w.chats().some((c) => JSON.stringify(c.body).includes(VALUE)));
     assert.ok(!w.everything().includes(VALUE));
 });
 

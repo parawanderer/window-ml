@@ -686,8 +686,8 @@ model reads it, so what is stored is what the model saw. That point is, today:
 - an agent run's first turn (`buildMessages` in `agent-host.ts`, the task and the page context `firstUserTurn` adds),
   and a later turn (`pushUser`, a `say()` or a steer drained from the inbox);
 - the chat page's direct chat (`sw-chat.ts`), the typed words and the `<file>` blocks `frameFiles` adds;
-- an attachment's text when `sw-attach.ts` writes it to the value store, so the file is scrubbed at rest and every
-  read of its `@file:` pointer is too;
+- an attachment's text when `sw-attach.ts` writes the copy the model reads to the value store (`doc`; the file as
+  attached is kept beside it, "An attachment at rest, and `/files`" below);
 - the prompt string of a page-started call (`ml.agent`, `ml.step`, a page's model request). A page-started model
   request is already scrubbed by value in #1948 (`forBackendFromPage`); ruling 39 adds the shape detector there and
   the same scrub for a page-started run's task.
@@ -697,15 +697,11 @@ since the page reads the reply. An image is not scrubbed (the known limit of "Th
 string now crosses the shape detector and, under ruling 32, the `mask` confirm, so the timing-oracle remedy of "A
 secret the model never uses is stored hash-only" is required on this crossing as on the others.
 
-**An attachment at rest, and `/files`.** What is scrubbed at rest is the text `sw-attach.ts` writes to the value
-store, and what that is differs by kind. A PDF is stored twice: its bytes as attached, which are what `/files` serves
-(the `/files` section of `FILE_ATTACHMENTS.md`) and what its pointer's `bytes` and `sha256` describe, and its
-extracted text, scrubbed, which the dereference tool and code's `ml.dereference` read. A text file is stored ONCE, and
-scrubbed before it is stored: its `/files` copy is that scrubbed text, with each value registered by then as its
-`[REDACTED:<NAME>]`, and its pointer's `bytes`, `sha256` and `chars` are of the scrubbed text, so a hash of the
-`/files` copy, or a file written from it, is of the scrubbed text too, and two texts that differ only in such a value
-are one pointer. A long paste held as `@file:"pasted text"` is a text file in all of this. A read of either through the mount is a different crossing, with that section's same-length filler,
-which is what masks a value registered after the attach.
+**An attachment at rest, and `/files`.** A PDF and a text file are stored alike (ruling 132, 2026-11-29): `data`,
+the file as attached, which `/files`, code's `ml.dereference` (masked at read) and `ml.sh.put` read and the pointer's
+`bytes` and `sha256` describe, and `doc`, its text after this scrub, which the model reads. The rows, every reader and
+the upgrade: `FILE_ATTACHMENTS.md`, "A text file at rest: the bytes as attached, and a scrubbed copy". A long paste
+held as `@file:"pasted text"` is the person's message and stays one row, scrubbed as the turn is.
 
 **Sessions stored before this.** A session stored before this lands holds the person's turns unscrubbed. Such a turn
 is scrubbed when it crosses to the model on a resume (`forModelHistory`), with every exemption absent, and is not

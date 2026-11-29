@@ -781,14 +781,15 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
     // Hand the resolver to the host (see tokenSink). Throws exactly what the tool would return, so a failed
     // read inside exec surfaces the same MemoryFault / pipe error the model sees from the tool itself.
     opts.tokenSink?.((ref: string, pipe?: string | string[], limits?: PipeLimits): DerefRead => {
-        // An attached file: what it is, and the key of its stored text, never the text. The read is the worker's
-        // (derefWhole), which can wait on the store; a caller that cannot is refused there (preReadsFor).
+        // An attached file: what it is, and the key of what code reads, never the text: a text file's bytes as
+        // attached (`data`, which derefWhole masks), a PDF's read document. The read is the worker's (derefWhole),
+        // which can wait on the store; a caller that cannot is refused there (preReadsFor).
         if (String(ref).trim().startsWith(FILE_PREFIX)) {
             const r = tokenStore.files.resolve(String(ref));
             if (!r.file) throw new Error(r.error);
             const f = r.file;
             const file = { name: f.name, type: f.type, bytes: f.bytes, turn: f.turn, ...(isTextFile(f) ? { lines: f.lines } : { pages: f.pages }) };
-            return { value: `${fileRef(f)} ${quoteName(f.name)}: attached by the person. ${fileKindSaid(f)}.`, meta: { id: f.id, tool: "attached", kind: "text", step: 0, value: f.doc, file } };
+            return { value: `${fileRef(f)} ${quoteName(f.name)}: attached by the person. ${fileKindSaid(f)}.`, meta: { id: f.id, tool: "attached", kind: "text", step: 0, value: isTextFile(f) ? f.data : f.doc, file } };
         }
         const { value: v, matched, score } = tokenStore.resolveRef(ref, opts.labelMatch);
         if (!v) throw new Error(memoryFault(ref, tokenStore.nearest(ref), seq));
