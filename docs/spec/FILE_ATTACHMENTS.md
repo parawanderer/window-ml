@@ -1335,10 +1335,11 @@ stated in "What window-ml-host must do" below.
 
 PROPOSED 2026-11-13, from Shane's rulings in the coordinator's session (what `ml.sh` is for, the setup, per-platform
 mounts, the size limits, removing the disk, which copy is primary) and the files API (Shane's). Ruled since: one folder
-per session and the sibling deny (ruling 91, 2026-11-20) and the folder's name (the coordinator, the same day). Nothing
-of it is built: no session mounts a folder, and the host's H16 to H18 are not built. Where it disagrees with "Host
-directories in the sandbox" above, this wins: the argv refusal on `/files/` goes away, and the `ml.sh` snapshot question
-is answered by git.
+per session and the sibling deny (ruling 91, 2026-11-20) and the folder's name (the coordinator, the same day). Of it,
+only the host's H16a is built (window-ml-host#62, 2026-11-29: the folder, its exclude line, and the remake of a missing
+`attached/` or `agent/`). No session mounts a folder yet, since the extension does not call `mount`, and H16b, H17 and
+H18 are not built. Where it disagrees with "Host directories in the sandbox" above, this wins: the argv refusal on
+`/files/` goes away, and the `ml.sh` snapshot question is answered by git.
 
 **Use cases** (Shane's, collected as they come; the design follows them, not the other way round):
 
@@ -1384,9 +1385,9 @@ host is mounted (Shane):
   naming a mounted path) stays raw, since nothing expands `~` in `open()`. Prose that names a path without expecting
   reuse writes `~`. Where the host cannot map an argv item (H9), it fails with `/files is on disk while the host is
   connected: ~/git/proj/window-ml-files/2026-11-20-q3-sales-7c41e2/x`.
-- The folder is ignored by git by default, through `.git/info/exclude` (the clone's own list, never a committed
-  `.gitignore`), so uploads never show in `git status` or a commit unless the person moves them out. The person can
-  name another folder, inside a mount.
+- The folder is ignored by git by default, through git's `info/exclude` (the clone's own list, never a committed
+  `.gitignore`; the line as built is under "One folder per session"), so uploads never show in `git status` or a commit
+  unless the person moves them out. The person can name another folder, inside a mount.
 - How the folder is mounted is per platform, whatever works there (Shane): on macOS and Linux it is an ordinary folder
   under the workspace; Windows is open (the path rule, above).
 
@@ -1437,16 +1438,42 @@ coordinator the same day.
 - **The layout on disk.** `<workspace>/window-ml-files/` holds one folder per session, and only those. A session's
   folder holds ruling 36's layout: `attached/<handle>/<name>`, read-only to the model, and `agent/`, the run's. So
   `~/git/proj/window-ml-files/2026-11-20-q3-sales-7c41e2/attached/3fa91c2/data.csv` is that session's
-  `/files/attached/3fa91c2/data.csv`. A session's folder is made when the session first mounts the workspace with a
-  host that has H16 (`attached/` and `agent/` inside it); a session that never mounts one has no folder.
+  `/files/attached/3fa91c2/data.csv`. A session's folder is made when the session first mounts the workspace with a host
+  that has H16 (`attached/` and `agent/` inside it); a session that never mounts one has no folder. BUILT 2026-11-29
+  (window-ml-host#62, host side only):
+  - `mount` takes `uploads: "window-ml-files/<name>"`, `<name>` one path component, and `create: true` for a new
+    session. Any other `uploads` string, or `create` without `uploads`, is `BadRequest`.
+  - `create` makes `window-ml-files/` when absent, then the session's folder, `attached/` and `agent/`. A session's
+    folder already there is `Exists` and is never adopted. A call that fails part-way removes what it made, each
+    directory only while empty.
+  - Without `create`, a missing `window-ml-files/` or session's folder is `FolderGone`. A missing `attached/` or
+    `agent/` is remade empty ("What it repairs", below).
+  - A symlink, a file or anything but a directory in any of those four places is `MountRefused`, and nothing is made
+    through it. The two codes mean different things to the worker: `BadRequest` is the worker's own malformed call, and
+    `MountRefused` is a shape on the person's disk.
+  - On a `"ro"` mount, `create` is `EROFS`, as is a remount that would remake `attached/` or `agent/`, since each is a
+    write. A session whose `create` answers `EROFS` gets no folder; its `/files` stays the browser copy, which is not a
+    failed mount.
+  - The answer carries `tilde: { path, root }`, the mount's path and root with the home written `~` (`null` when not
+    under the home), for the lines that write a path with `~` (above). No call takes it back.
 - **The model still sees `/files`.** Everything that names "the folder" in this section and in H9, H14 and H16 means the
   session's own folder: H9 maps `/files/x` to `<session folder>/x`, the sync covers that folder only, and the real path
   the model is told in one line is that folder's. Nothing that runs in a session ever sees `window-ml-files/` as its
   `/files`.
-- **`.git/info/exclude`** holds one line, `/window-ml-files/`. The host writes it only when it makes a session's
-  folder and the line is absent, and leaves it in place after. A session that mounts its existing folder again never
-  writes it, even when the person deleted the line, and a workspace that is not a git repository gets no write and no
-  error. No other file is written.
+- **`.git/info/exclude`**: git's `info/exclude` for the mount holds one anchored line for the folder,
+  `/window-ml-files/` when the mount is the work tree's top. The host writes it only when it makes a session's folder
+  and the line is absent, and leaves it in place after. A session that mounts its existing folder again never writes it,
+  even when the person deleted the line, and a workspace that is not a git repository gets no write and no error. No
+  other file is written. BUILT 2026-11-29 (window-ml-host#62; its PROTOCOL.md, "The session's folder", is the full
+  statement):
+  - The file is the `info/exclude` git reads for the mount: the common git directory's, so a linked worktree's line
+    lands in the main clone's list.
+  - The line is the folder's path from the work tree's top, anchored, with every gitignore metacharacter escaped:
+    `/window-ml-files/` for a mount at the top, `/sub/window-ml-files/` for a mount at `sub`.
+  - The write is best effort and never fails the mount. It follows no link: a symlinked `.git`, `info/` or
+    `info/exclude`, or a gitfile that does not resolve, gets no line. It never creates `info/`, so a gitfile cannot aim
+    the host at a directory of its choosing; an absent `info/exclude` in an existing `info/` is created. LIMIT: a
+    repository with no `info/` directory gets no line, so the session's folder shows as untracked in `git status`.
 - **The folder's name** (RULED 2026-11-20, the coordinator): `<date>-<slug>-<id6>`, as in
   `2026-11-20-q3-sales-7c41e2`. `<date>` is the session's creation day, local time. `<slug>` is the session's title at the moment the folder is
   made, lowercased, with every run of characters outside `a-z0-9` turned into one `-`, trimmed of `-` and cut to 32
@@ -1599,13 +1626,13 @@ watch are H16, the step after H15).
 
 RULED 2026-11-13 (Shane: "fine for now", to be changed where building shows one wrong). BUILT in window-ml-host (its
 log, 2026-11-22): H1 to H8 (host#40), H9 (host#43, with the extension's side in #1873), H10 (host#45), H11 (host#51),
-H12 (host#54) and H13 (host#55); of H15, `hello` sends `mounts` and `filesArgv`, not `snapshot`. Not built: H13b,
-H14, H16, H17 and H18, and the extension does not call the mount verbs yet (`docs/dev/shell.md`). The
-coordinator's ruling (Shane, 2026-11-13): with this ruled, one host lane opens, in its own window-ml-host clone, and
-takes the scope check (H1 to H8) first, then the argv mapping (H9), then the snapshot (H10 to H14) and the `hello` flags
-(H15). It states as requirements on the host what the two sections above leave to "the `ml.sh` and window-ml-host
-owner", and settles three places where they and `SHELL.md` disagree (named where each is settled, and listed under
-"Ruled with it" at the end).
+H12 (host#54), H13 (host#55) and H16a (host#62, 2026-11-29); of H15, `hello` sends `mounts` and `filesArgv`, not
+`snapshot`. Not built: H13b, H14, H16b, H17 and H18, and the extension does not call the mount verbs yet
+(`docs/dev/shell.md`). The coordinator's ruling (Shane, 2026-11-13): with this ruled, one host lane opens, in its own
+window-ml-host clone, and takes the scope check (H1 to H8) first, then the argv mapping (H9), then the snapshot (H10 to
+H14) and the `hello` flags (H15). It states as requirements on the host what the two sections above leave to "the
+`ml.sh` and window-ml-host owner", and settles three places where they and `SHELL.md` disagree (named where each is
+settled, and listed under "Ruled with it" at the end).
 
 **One judge.** The host enforces the scope and the hard refusals, which no policy can lift, and resolves the facts. The
 worker judges free or asks with the built-in default policy and the person's policies over those facts, as it already
@@ -1633,6 +1660,8 @@ configured roots (`configure`), one list, not a second one beside it.
     for an open and its before copy, not built: no caller passes a cap yet. So 64 MiB binds today, and the host raises
     it only with a measurement.
   - `mount` takes an optional `uploads` path, relative to the mount, which must exist with `attached/` inside it.
+    AMENDED 2026-11-29 (H16a, host#62): on a host with `hello.sessionFolders`, `uploads` has the one shape
+    `window-ml-files/<name>`, and `create: true` makes it ("One folder per session", "The layout on disk").
   - Path rule, on every platform: a mount-relative path refuses `\`, a leading drive letter (`C:`) and a leading `//`.
     Named cost: a unix file whose name contains a backslash cannot be reached through a mount.
 - H2. `mount` refuses, by the resolved path and with the sentences above: a path at, under or above a reserved prefix
@@ -1805,23 +1834,24 @@ nothing into the repository.
   (`core.fsmonitor=false`, `core.pager=cat`, `GIT_OPTIONAL_LOCKS=0`), so no filter, textconv, fsmonitor or hook runs.
   Untracked files are included; ignored files are not, except the uploads folder. AMENDED 2026-11-29 (the files-host
   lane, against host main): the force-in exists (`snapshot.rs`), but `spawn` passes no uploads folder to the snapshot
-  today, so an ignored uploads folder enters no tree until the first /files host slice (H16a) passes it. The snapshot
-  runs whatever `repoConfigRunsCode` says: the belt, `--no-filters`, `--no-ext-diff` and `--no-textconv` leave no path
-  by which the repository's config runs a program, and the e3 row with a clean filter, an fsmonitor and a hook
-  configured is the pass condition for that case too. AMENDED 2026-11-13 (host lane): the belt alone was not enough,
-  since the person's global config (`git lfs install` sets `filter.lfs.clean`) also runs a program; H7's
-  `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` close that. AMENDED 2026-11-17 (host lane, found building H10): nor for
-  a spawn that writes the scratch index (`write-tree`, `read-tree`, `update-index`). The write runs the repository's
-  `post-index-change` hook, and its check of a racily clean entry reads the file through the clean filter, at the
-  entry's path from the process's directory, since `write-tree` never enters `GIT_WORK_TREE`. So each scratch spawn also
-  sets `core.hooksPath=/dev/null` and runs in, and names as `GIT_WORK_TREE`, an empty directory of the scratch store
-  (window-ml-host `src/snapshot.rs`). The changed set is the host's own stat comparison against the scratch index, not a
-  git status. AMENDED 2026-11-19 (the coordinator's call): an untracked file whose path looks like a secret (the host's
-  `facts::looks_secret`: a dotenv name other than the three templates, `*.pem`, `id_*`, a credentials directory such as
-  `.ssh` or `.aws` among its components) is never entered, inside the uploads folder or out, so it is in neither tree
-  and the diff draws no body for it. It is not silently absent: the name rule also matches ordinary files (`id_*`
-  matches `id_utils.py`), so its path joins H12's not-captured list with the reason "withheld: the name looks like a
-  secret". That list is H12's. A tracked one is H13's.
+  today, so an ignored uploads folder enters no tree until the first /files host slice (H16a) passes it. AMENDED
+  2026-11-29 (host#62): H16a passes it, the folder `files` names. The snapshot runs whatever `repoConfigRunsCode` says:
+  the belt, `--no-filters`, `--no-ext-diff` and `--no-textconv` leave no path by which the repository's config runs a
+  program, and the e3 row with a clean filter, an fsmonitor and a hook configured is the pass condition for that case
+  too. AMENDED 2026-11-13 (host lane): the belt alone was not enough, since the person's global config (`git lfs
+  install` sets `filter.lfs.clean`) also runs a program; H7's `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` close that.
+  AMENDED 2026-11-17 (host lane, found building H10): nor for a spawn that writes the scratch index (`write-tree`,
+  `read-tree`, `update-index`). The write runs the repository's `post-index-change` hook, and its check of a racily
+  clean entry reads the file through the clean filter, at the entry's path from the process's directory, since
+  `write-tree` never enters `GIT_WORK_TREE`. So each scratch spawn also sets `core.hooksPath=/dev/null` and runs in, and
+  names as `GIT_WORK_TREE`, an empty directory of the scratch store (window-ml-host `src/snapshot.rs`). The changed set
+  is the host's own stat comparison against the scratch index, not a git status. AMENDED 2026-11-19 (the coordinator's
+  call): an untracked file whose path looks like a secret (the host's `facts::looks_secret`: a dotenv name other than
+  the three templates, `*.pem`, `id_*`, a credentials directory such as `.ssh` or `.aws` among its components) is never
+  entered, inside the uploads folder or out, so it is in neither tree and the diff draws no body for it. It is not
+  silently absent: the name rule also matches ordinary files (`id_*` matches `id_utils.py`), so its path joins H12's
+  not-captured list with the reason "withheld: the name looks like a secret". That list is H12's. A tracked one is
+  H13's.
 - H12. Bounds: no file over the diff cap (1 MiB, "The diff's cap") goes into the tree; it is compared by size and sha256
   instead. The walk stops at `WALK_CAP` (20 000) entries; past that the call's diff is null with the reason.
 - H13. The diff is `git diff-tree --no-ext-diff --no-textconv` of the two trees. Its body goes out as held output (a
@@ -1868,14 +1898,17 @@ the raw path in that sentence, so the retry it teaches works on both.
   this list agree. AMENDED 2026-11-29 (the coordinator's ruling of 2026-11-24): the watch is H16b and deferred whole;
   H16a is the folder and its exclude line. AMENDED 2026-11-20 (ruling 91): the uploads folder is the session's own
   folder, `window-ml-files/<session folder>/`, which the worker names in `mount`'s `uploads` (H1), and the exclude line
-  is `/window-ml-files/`, written once ("One folder per session").
+  is `/window-ml-files/`, written once ("One folder per session"). BUILT 2026-11-29: H16a, window-ml-host#62, with
+  `hello.sessionFolders: true` (native only; false over the hub). As built, the exclude line is written to the common
+  git directory and is the folder's path from the work tree's top, and the remount remakes a missing `attached/` or
+  `agent/`; both are stated in "One folder per session".
 - H17. PROPOSED 2026-11-20 (ruling 91; the mechanisms are the spec writer's guesses for the host lane to correct). Other
   sessions' folders are refused, by default, for every reader. The host takes the parent of `mount`'s `uploads` as the
   sessions folder and holds its device and inode beside the session's own folder's, as H6 holds `attached/`. AMENDED
   2026-11-29 (the files-host lane, against host main): that parent is the sessions folder only once `uploads` must have
-  the shape `window-ml-files/<one component>`, which H16a requires; today `uploads` may be empty or any single
-  component. Every refusal is the code `OtherSession` with the one sentence of "One folder per session", which names no
-  other session's folder.
+  the shape `window-ml-files/<one component>`, which H16a requires. AMENDED 2026-11-29: H16a requires it (host#62), and
+  holds the sessions folder's device and inode from `mount`; the refusals below are H17's, not built. Every refusal is
+  the code `OtherSession` with the one sentence of "One folder per session", which names no other session's folder.
   - A cell's request: the walk (H4) refuses a path that passes through the sessions folder into any child but the
     session's own, matched by device and inode, so a `..`, another spelling or another case reaches the same check; a
     symlink is refused by H4 already. A `list` of the sessions folder answers the session's own folder only.
