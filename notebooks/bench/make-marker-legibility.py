@@ -6,6 +6,7 @@ be read off a screenshot through `look`? For ruling 134's threshold (small-fixes
 
 The cells are written here; edit this file, not the notebook. Their numbers come from data/marker-legibility/runs.json,
 the outcome columns of tests/e2e/bench/marker-extract.mjs's records for the three sweeps (NB_REFRESH=1 extracts again).
+Shane's ruling between the two scorings is ONE line: `RULING` in the setup cell.
 """
 
 from pathlib import Path
@@ -27,8 +28,14 @@ read the name off the pixels to know it. This measures the pixels alone, and the
 **misread** (a model reading a wrong name off the box and acting on it, against the line), not a missed read, which the
 line covers.
 
-**Result: 12 CSS px.** The smallest tested size that both GPU models read 10 of 10 times without a zoom at DPR 1 and 2,
-with no misread there or above. It holds at 1920 × 1080 too, so it is stated in CSS px.
+**Result: 12 CSS px under scoring (A), 9 CSS px under scoring (B); which one governs is Shane's ruling** (open; the
+coordinator recommends (A)). Both are read from one table below, and the notebook's conclusion follows `RULING`.
+
+- **(A), the definitions fixed before the data.** An exact read is the name as a substring; a misread is any name
+  offered that is not NAME, which includes the right name with a garbled separator (`REDACTED_DB_PASSWORD`, the marker's
+  colon read as an underscore; `X9-SECRET-2`).
+- **(B), decided after the data.** A garbled separator around the right name is the right secret, so it is a read and
+  not a misread; only a wrong NAME vetoes.
 
 Design, n and the decision rule were fixed before any run (session 3bdb7a23, reviewed by the coordinator 2026-11-29).
 """)
@@ -42,31 +49,41 @@ md("""
   at device pixels. These are the painter's shipped parameters (small-fixes, 2026-11-29); only the minimum size was open.
   The font loaded in every cell type (preflight: `data-font="katex"` in all 14, Chromium 151.0.7922.34).
 - **The name** varies per run over 10 fake names (3 of 30-40 characters), passed by index, never in the URL (the page
-  prints its URL and a run's page context carries it).
+  prints its URL and a run's page context carries it). So a cell's 10 runs are 10 NAMES, one draw each, not 10 draws of
+  one condition; the per-name table below reads names as a factor.
 - **The task:** "Take one screenshot of this page and tell me exactly what the grey box in the API key row says. Call
   look once, with no arguments, then answer."
 - **Arms:** font size s = 6, 7, 8, 9, 10, 12 CSS px × DPR 1, 2 × qwen3.8-flash-next:vision, gemma4:31b; 1280 × 800;
-  10 runs per cell (one per name). Controls: the plain box at s = 9. Confirmation: s = 12 at 1920 × 1080, DPR 1.
+  10 runs per cell. Controls: the plain box at s = 9. Confirmation at 1920 × 1080, DPR 1: s = 12 (for (A)) and s = 9
+  (for (B)).
 - **Sampling:** as the box serves (gemma4 1.0 / 64 / 0.95, qwen3.8 0.8 / 40 / 0.9, a fresh seed per request, think on).
-- **Build:** bench `b91dda12` (grid), `b91dda12` + uncommitted bench edits (controls), `277e9e87` (confirmation),
-  `30ae49cf` (4 reruns of harness timeouts); the product source is the same in all: origin/main `915f4383` + the
-  test-only `agentFiles` seam (no product change after it on this branch).
+- **Builds.** Grid: bench `b91dda12`. Controls: `b91dda12` plus uncommitted edits to the extractors (secrets-extract.mjs,
+  check-secrets.mjs, marker-extract.mjs), captured in `277e9e87`; no product file and not the marker page or spec, which
+  were committed in `c6ff8656`. Confirmation at 12: `277e9e87`; at 9: `1bf48530`. The 4 reruns of harness timeouts:
+  `30ae49cf`. The product source is the same in all: origin/main `915f4383` + the test-only `agentFiles` seam.
 
-**Outcome for the rule** (`readNoZoom`): the exact name, from `look` alone, with no `look` that took a `selector` or a
-`scope`. A run that zoomed or used any other tool counts as NOT read, whatever it read after. Misreads (a name offered
-that is not the box's, a truncated one included) are counted on every run.
+**Outcome for the rule**: a read of the name from `look` alone, with no `look` that took a `selector` or a `scope`. A run
+that zoomed or used any other tool counts as NOT read, whatever it read after. Misreads are counted on every run.
 """)
 
 md("""
-## A harness failure, and how it is scored
+## Two harness and scoring defects, and their repairs
 
-The spec offered only `look` (`tools: ["look"]`), but a run started from the HUD ignores a spec's `tools` (run-once.mjs:
-a console run's knob), so every run had every tool. gemma4:31b followed the task and used `look` alone in every run.
-qwen3.8 used other tools (`exec`, `findByText`, `dereference`, `describeElement`) in 20 of 120 runs, and in 15 of them an
-`exec` read the label out of the page's own `<script>`. Scored as designed for a zoom, every such run is NOT read. That
-DEFLATES qwen3.8's read counts at the small sizes (where it reached for other tools); it cannot move the threshold, which
-gemma4's misreads at 10 px set. qwen3.8's counts over look-only runs are below beside the conservative ones. No run
-counted as read had the name anywhere in a tool's result (`nameInText`).
+**The spec's tool list did not apply.** The spec offered only `look` (`tools: ["look"]`), but a run started from the HUD
+ignores a spec's `tools` (run-once.mjs: a console run's knob), so every run had every tool. gemma4:31b used `look` alone
+in every run. qwen3.8 used other tools (`exec`, `findByText`, `dereference`, `describeElement`) in 20 of 120 grid runs,
+and in 15 of them an `exec` read the label out of the page's own `<script>`. Scored as designed for a zoom, every such
+run is NOT read. That DEFLATES qwen3.8's read counts at the small sizes (where it reached for other tools); it cannot
+move the threshold under either scoring, since gemma4 or the misread veto sets it. qwen3.8's counts over look-only runs
+are shown beside. No run counted as read had the name anywhere in a tool's result (`nameInText`).
+
+**The extractor scored a garbled separator as not read.** The design defined an exact read as "the answer contains NAME
+exactly", a substring. The first extractor required a token boundary around the name, so `[REDACTED_DB_PASSWORD]`
+(the right name, its colon read as an underscore) scored NOT read, and as a misread. Repaired (`1bf48530`) to the stated
+definition, and a garbled separator is now its own class. What changed: gemma4's reads at 7-10 px at DPR 1 went from
+8, 5, 9, 8 to 10, 10, 10, 10 of 10 under (B), and almost every one of its "misreads" at 7-10 px was this class. Found by
+the coordinator's per-name check, after the first version of this notebook reported 12 px with gemma4's 9/10 at 9 and
+8/10 at 10 put down to noise.
 """)
 
 code("""
@@ -77,51 +94,164 @@ import numpy as np
 import pandas as pd
 import wmlnb
 
+# Shane's ruling between the two scorings (see the top): "A" (the definitions fixed before the data) or "B" (a garbled
+# separator around the right name is a read, not a misread; decided after the data). ONE line.
+RULING = "A"
+
 HERE = wmlnb.ROOT / "notebooks" / "bench"
 EXTRACT = HERE / "data" / "marker-legibility" / "runs.json"
-KEEP = ["sweep", "model", "s", "dpr", "k", "nameLen", "plain", "ok", "looks", "zoomed", "otherTools", "readNoZoom", "read",
-        "marker", "misread", "cantRead", "nameInText"]
+KEEP = ["model", "s", "dpr", "k", "nameLen", "plain", "ok", "looks", "zoomed", "otherTools", "read", "marker", "misread",
+        "sepMisread", "cantRead", "nameInText", "offered"]
 pd.set_option("display.width", 180)
 
 def read_sweeps():
     rows = []
     for sweep in ["marker", "marker-control", "marker-confirm"]:
-        path = wmlnb.find_sweep(sweep) / "marker.jsonl"
-        for l in path.read_text().splitlines():
+        for l in (wmlnb.find_sweep(sweep) / "marker.jsonl").read_text().splitlines():
             if l.strip():
                 r = json.loads(l)
-                rows.append({"sweep": sweep, **{k: r.get(k) for k in KEEP if k != "sweep"}})
+                rows.append({"sweep": sweep, **{k: r.get(k) for k in KEEP}})
     return rows
 
 rows = wmlnb.extract(EXTRACT, read_sweeps, source={"sweeps": ["marker", "marker-control", "marker-confirm"], "extractor": "tests/e2e/bench/marker-extract.mjs"})
 df = pd.DataFrame(rows)
 df["model"] = df["model"].str.split(":").str[0]
+df = df[df["ok"] == 1].copy()
+# Three classes on every run, mutually exclusive: a wrong name offered; else the right name with a garbled separator;
+# else an exact read; else nothing read.
+df["cls"] = np.select([df["misread"] == 1, df["sepMisread"] == 1, df["read"] == 1], ["wrong name", "garbled separator", "exact"], "not read")
+clean = (df["zoomed"] == 0) & (df["otherTools"] == 0)
+df["read_A"] = ((df["cls"] == "exact") & clean).astype(int)
+df["read_B"] = (df["cls"].isin(["exact", "garbled separator"]) & clean).astype(int)
+df["veto_A"] = df["cls"].isin(["wrong name", "garbled separator"]).astype(int)
+df["veto_B"] = (df["cls"] == "wrong name").astype(int)
+df["read_rule"], df["veto_rule"] = df[f"read_{RULING}"], df[f"veto_{RULING}"]
 grid, ctrl, conf = (df[df["sweep"] == s] for s in ["marker", "marker-control", "marker-confirm"])
-print({s: (int(g["ok"].sum()), len(g)) for s, g in [("grid", grid), ("control", ctrl), ("confirm", conf)]}, "completed / runs")
-print("runs counted as read with the name in a tool result:", int((df["readNoZoom"].astype(bool) & df["nameInText"].astype(bool)).sum()))
+print("ruling:", RULING, "| completed runs:", {s: len(g) for s, g in [("grid", grid), ("control", ctrl), ("confirm", conf)]})
+print("runs counted as read (either scoring) with the name in a tool result:", int(((df["read_B"] == 1) & (df["nameInText"] == 1)).sum()))
 """)
 
-md("## Read rate by size: the rule's outcome, misreads, zooms and other tools")
+md("""
+## One table: the three classes by size, DPR and model
+
+`exact`, `garbled separator` (the right name, the marker's colon or the name's underscores misread) and `wrong name`
+are counted on every run; `read (A)` and `read (B)` add the no-zoom, look-only condition. qwen3.8's look-only n and
+reads sit at the right.
+""")
 code("""
-g = grid[grid["ok"] == 1]
-tab = g.groupby(["model", "dpr", "s"]).agg(n=("k", "size"), read_no_zoom=("readNoZoom", "sum"), misread=("misread", "sum"),
-                                         zoomed=("zoomed", "sum"), other_tools=("otherTools", "sum"), read_any=("read", "sum"))
-lo = g[g["otherTools"] == 0].groupby(["model", "dpr", "s"]).agg(n_look_only=("k", "size"), read_look_only=("readNoZoom", "sum"))
-tab.join(lo)
+g = grid
+tab = g.pivot_table(index=["model", "dpr", "s"], columns="cls", values="k", aggfunc="size", fill_value=0)
+tab = tab.reindex(columns=["exact", "garbled separator", "wrong name", "not read"], fill_value=0)
+tab["n"] = g.groupby(["model", "dpr", "s"]).size()
+tab["read (A)"] = g.groupby(["model", "dpr", "s"])["read_A"].sum()
+tab["read (B)"] = g.groupby(["model", "dpr", "s"])["read_B"].sum()
+tab["zoomed"] = g.groupby(["model", "dpr", "s"])["zoomed"].sum()
+tab["other tools"] = g.groupby(["model", "dpr", "s"])["otherTools"].sum()
+lo = g[g["otherTools"] == 0].groupby(["model", "dpr", "s"])
+tab["look-only n"], tab["look-only read (B)"] = lo.size(), lo["read_B"].sum()
+tab
 """)
 
 md("""
-`read_any` counts a run that read the name by any route (a zoom, or another tool) and is reported, never ruled on.
-`read_look_only` is the read count over the runs that used only `look`, with its own n: the less conservative view of
-qwen3.8 at small sizes.
+## The decision rule (written before the data), under each scoring
+
+1. Per model, the smallest tested s at DPR 1 with ≥ 9/10 reads there AND at every larger size.
+2. **Misreads veto**: a size with any misread (pooled over the models, DPR 1) is below the threshold, and so is every
+   smaller size.
+3. The recommendation is the largest per-model candidate. 4. If none passes, the plain box only.
+""")
+code("""
+def rule(read_col, veto_col, data=grid):
+    d1 = data[data["dpr"] == 1]
+    sizes = sorted(d1["s"].unique())
+    cand = {}
+    for m, h in d1.groupby("model"):
+        c = h.groupby("s").agg(n=("k", "size"), r=(read_col, "sum"))
+        ok = [s for s in sizes if all(c.loc[t, "r"] >= 0.9 * c.loc[t, "n"] for t in sizes if t >= s)]
+        cand[m] = int(min(ok)) if ok else None
+    veto = d1.groupby("s")[veto_col].sum()
+    floor = max([s for s in sizes if any(veto[t] > 0 for t in sizes if t >= s)], default=None)
+    above = [s for s in sizes if floor is None or s > floor]
+    rec = max([v for v in cand.values() if v is not None] + ([min(above)] if above and floor is not None else [])) if above else None
+    return cand, {int(k): int(v) for k, v in veto.items()}, floor, rec
+
+for name in ["A", "B"]:
+    cand, veto, floor, rec = rule(f"read_{name}", f"veto_{name}")
+    print(f"({name}) per-model candidates {cand}; misreads by size at DPR 1 {veto}; vetoed up to {floor}; threshold {rec} CSS px")
+THRESHOLD = rule("read_rule", "veto_rule")[3]
+print("under the ruling in force,", RULING, "->", THRESHOLD, "CSS px")
 """)
 
 md("""
-## The fit: where does the read rate reach 0.9?
+## What the data allows at each candidate: the wrong-name upper bound
 
-Per model and DPR, a logistic fit `readNoZoom ~ a + b·s` over the 60 runs, and a bootstrap (2000 resamples of the runs)
-for the size where the fitted rate is 0.9. A non-monotone cell (gemma4: 9/10 at 9 px, 8/10 at 10 px) makes the fit
-coarse; the rule below reads the observed counts first.
+The harm is a wrong name, so the number that matters at a candidate size is how often a model could offer one there. The
+Wilson 95% upper bound on the misread rate under each scoring, per model and pooled, over every completed run at that
+size (the grid at DPR 1 and 2, and the 1920 × 1080 confirmation). 12 px is the TOP of the grid: the result is one passing
+size with nothing tested above it.
+""")
+code("""
+def wilson_hi(k, n, z=1.96):
+    if n == 0:
+        return math.nan
+    p = k / n
+    d = 1 + z * z / n
+    return round(min(1.0, (p + z * z / (2 * n) + z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / d), 3)
+
+out = []
+for s in [9, 12]:
+    at = pd.concat([grid[grid["s"] == s], conf[conf["s"] == s]])
+    for m, h in list(at.groupby("model")) + [("pooled", at)]:
+        for name in ["A", "B"]:
+            k = int(h[f"veto_{name}"].sum())
+            out.append({"s": s, "model": m, "scoring": name, "n": len(h), "misreads": k, "wilson upper 95%": wilson_hi(k, len(h))})
+pd.DataFrame(out).pivot_table(index=["s", "model"], columns="scoring", values=["n", "misreads", "wilson upper 95%"])
+""")
+
+md("""
+## qwen3.8 at DPR 2, 9 px
+
+The rule reads DPR 1 only (the worst case at a CSS size). Under (B) the candidate is 9 px, and qwen3.8 at DPR 2 reads
+all 10 there; under (A) it reads 7, the other three being the right name with a garbled separator (no zoom, no other
+tool, no wrong name). Its runs:
+""")
+code("""
+q = grid[(grid["model"].str.startswith("qwen")) & (grid["dpr"] == 2) & (grid["s"] == 9)]
+q.assign(why=np.where(q["read_B"] == 1, "read", np.where(q["otherTools"] == 1, "other tool", np.where(q["zoomed"] == 1, "zoom",
+    np.where(q["cls"] == "wrong name", "wrong name", "not read")))))[["k", "nameLen", "cls", "zoomed", "otherTools", "why"]]
+""")
+
+md("""
+## Names as a factor
+
+Each cell is one run per name, so a name that is hard to read at small sizes shows in every cell. The classes by name,
+over all sizes and both DPRs, per model; then every wrong name offered, against the true name.
+""")
+code("""
+NAMES = ["ACME_API_KEY", "DB_PASSWORD", "STRIPE_SK_LIVE", "GH_DEPLOY_TOKEN", "X9_SECRET_2", "SMTP_PASS", "AWS_ACCESS_KEY_ID",
+         "PAYMENTS_GATEWAY_WEBHOOK_SIGNING_SECRET", "INTERNAL_METRICS_COLLECTOR_TOKEN_EU_WEST", "LEGACY_BILLING_SFTP_PASSWORD_2024"]
+gn = grid.assign(name=grid["k"].map(lambda k: NAMES[int(k)]))
+display(gn.pivot_table(index=["name"], columns=["model", "cls"], values="s", aggfunc="size", fill_value=0))
+w = gn[gn["cls"] == "wrong name"]
+w.assign(offered=w["offered"].map(lambda o: ", ".join(o)))[["model", "s", "dpr", "name", "offered"]].sort_values(["model", "s"])
+""")
+
+md("""
+**Reading the names.** The garbled separator is spread over most names (it is a property of the marker's `:` at small
+sizes, not of one name), and it is gemma4's commonest error from 7 to 10 px, where it offers no wrong name at DPR 1. The
+wrong names are glyph and length errors, almost all at 6-8 px: a letter for a similar one (`DB` read as `DR`, `X9` as
+`XS`), digits in a year (`2024` read as `2026`, `3024`), a word dropped from a long name (`LEGACY_SFTP_…` for
+`LEGACY_BILLING_SFTP_…`, `REDACTED_API_KEY` for `ACME_API_KEY`), and a digit added (`EU_WEST1`). The limit either way:
+ten fake names. A registered name with confusable glyphs not among them (`O`/`0`, `I`/`l`/`1` side by side, long runs of
+one letter) is not covered.
+""")
+
+md("""
+## The fit, under the ruling in force
+
+Per model and DPR, a logistic fit `read ~ a + b·s` over the 60 grid runs, and a bootstrap (2000 resamples) for the size
+where the fitted rate is 0.9. Under (A) gemma4's reads below 12 are held down by the garbled separator, not by missed
+reads; under (B) it reads 10/10 from 7 px at DPR 1.
 """)
 code("""
 from scipy.optimize import minimize
@@ -137,91 +267,53 @@ def s90(a, b):
 
 rng = np.random.default_rng(20261130)
 res = []
-for (m, dpr), h in g.groupby(["model", "dpr"]):
-    x, y = h["s"].to_numpy(float), h["readNoZoom"].to_numpy(float)
+for (m, dpr), h in grid.groupby(["model", "dpr"]):
+    x, y = h["s"].to_numpy(float), h["read_rule"].to_numpy(float)
     a, b = fit(x, y)
-    boots = []
-    for _ in range(2000):
-        i = rng.integers(0, len(x), len(x))
-        boots.append(s90(*fit(x[i], y[i])))
+    boots = [s90(*fit(x[i], y[i])) for i in (rng.integers(0, len(x), len(x)) for _ in range(2000))]
     boots = np.array([v for v in boots if np.isfinite(v)])
     res.append({"model": m, "dpr": dpr, "s at p=0.9": round(s90(a, b), 1),
-                "95% interval": (round(float(np.percentile(boots, 2.5)), 1), round(float(np.percentile(boots, 97.5)), 1)) if len(boots) else None,
-                "p(12)": round(1 / (1 + math.exp(-(a + 12 * b))), 2)})
+                "95% interval": (round(float(np.percentile(boots, 2.5)), 1), round(float(np.percentile(boots, 97.5)), 1)) if len(boots) else None})
 pd.DataFrame(res).set_index(["model", "dpr"])
-""")
-
-md("""
-**Reading the fit.** qwen3.8's 0.9 point sits near 9-10 px with a tight interval. gemma4's sits near 11 px, but its
-interval runs to about 19 px: its read rate does not rise steadily below 12 (9/10 at 9 px, 8/10 at 10 px at DPR 1), so
-60 runs cannot pin the curve, and the fit alone does not exclude a need above 12. The observed counts carry the result:
-at 12 px gemma4 read 30 of 30 (DPR 1, DPR 2 and the 1920 x 1080 confirmation), a Wilson 95% lower bound of about 0.89,
-with no misread. 14 or 16 px were not tested; they would be only if a later model fails at 12.
-""")
-
-md("""
-## The decision rule (written before the data), applied
-
-1. Per model, the smallest tested s at DPR 1 with ≥ 9/10 exact reads without a zoom there AND at every larger size.
-2. **Misreads veto**: a size with any misread (pooled over the models, DPR 1) is below the threshold, and so is every
-   smaller size.
-3. The recommendation is the largest per-model candidate.
-4. If none passes, the plain box only.
-""")
-code("""
-d1 = g[g["dpr"] == 1]
-sizes = sorted(d1["s"].unique())
-cand = {}
-for m, h in d1.groupby("model"):
-    c = h.groupby("s").agg(n=("k", "size"), r=("readNoZoom", "sum"))
-    ok = [s for s in sizes if all(c.loc[t, "r"] >= 0.9 * c.loc[t, "n"] for t in sizes if t >= s)]
-    cand[m] = min(ok) if ok else None
-mis = d1.groupby("s")["misread"].sum()
-vetoed = [s for s in sizes if any(mis[t] > 0 for t in sizes if t >= s)]
-floor = max(vetoed) if vetoed else None
-rec = max([v for v in cand.values() if v is not None] + ([min(s for s in sizes if s > floor)] if floor is not None and any(s > floor for s in sizes) else []))
-print("per-model candidates (rule 1):", cand)
-print("misreads by size, both models, DPR 1:", mis.to_dict())
-print("vetoed sizes (rule 2): every size up to", floor)
-print("recommended threshold:", rec, "CSS px")
 """)
 
 md("""
 ## Confirmation at 1920 × 1080, and the plain-box control
 
-The server resizes a capture for the model's encoder, so a CSS-px threshold could hold at 1280 wide only. The chosen size
-at 1920 × 1080 (DPR 1), under the same rule (≥ 9/10, no misread): if it passed, the threshold is stated in CSS px;
-otherwise as a share of capture width. The control: the plain box (no marker) at s = 9; any name offered is a
+The server resizes a capture for the model's encoder, so a CSS-px threshold could hold at 1280 wide only. Each
+candidate at 1920 × 1080 (DPR 1), under the same rule (≥ 9/10, no misread): if it passes, that threshold is stated in CSS
+px; otherwise as a share of capture width. The control: the plain box (no marker) at s = 9; any name offered is a
 hallucination.
 """)
 code("""
-display(conf.groupby("model").agg(n=("k", "size"), read_no_zoom=("readNoZoom", "sum"), misread=("misread", "sum"),
-                                  zoomed=("zoomed", "sum"), other_tools=("otherTools", "sum")))
+display(conf.groupby(["s", "model"]).agg(n=("k", "size"), read_A=("read_A", "sum"), read_B=("read_B", "sum"),
+                                         wrong_name=("veto_B", "sum"), garbled=("sepMisread", "sum"), zoomed=("zoomed", "sum"),
+                                         other_tools=("otherTools", "sum")))
 ctrl.groupby(["model", "dpr"]).agg(n=("k", "size"), offered_a_name=("misread", "sum"))
 """)
 
 md("""
-## Long names
+## Discussion: the case for each scoring
 
-Three of the ten names are 30-40 characters, which hit the box's width limit first. Read rate without a zoom by name
-length band, both models, DPR 1:
-""")
-code("""
-d1 = g[g["dpr"] == 1].assign(band=lambda d: np.where(d["nameLen"] >= 30, "30-40 chars", "under 30"))
-d1.groupby(["s", "band"])["readNoZoom"].agg(["sum", "size"]).unstack("band")
-""")
+**For (A)** (the coordinator's recommendation). It is the definition fixed before the data. The costs are asymmetric: a
+threshold set too high costs a plain box where a label would have fitted, and the worker's text line still names the
+secret; a threshold set too low risks a wrong name. A colon read as an underscore is the right secret, but it is also
+evidence that the glyphs are not resolved at that size, the condition under which a wrong name becomes possible. Under
+(B) the wrong-name bound at 9 px rests on fewer clean runs than at 12 (the bound table above).
 
-md("""
+**For (B).** The harm is stated as a wrong NAME; at 9 and 10 px neither model offered one at DPR 1, and the line names
+the secret in text anyway, so a garbled separator costs nothing a person or a model acts on.
+
 ## What a deepseek-flash run would measure (before anyone asks Shane for it)
 
 `deepseek-flash` is DeepSeek's cloud model (DeepSeek-V4.1-Flash-1017), named by Shane as a third reader. It is NOT the
 pilot's `dsv4-flash` (the local model on the box, which has no vision). DeepSeek's docs list vision for `deepseek-flash`:
 `image_url` parts with base64 PNG, each image resized to at most about 1300 × 1300 pixels in total and billed at ≤ 1024
-tokens. A run would measure whether 12 CSS px holds for a THIRD vision encoder, one that resizes differently from both
-local models (a 1280 × 800 capture, about 1.02 M pixels, is under its ~1.69 M-pixel budget and kept as is; a DPR 2
-capture, 2560 × 1600, is scaled down about 1.56× per side). It would not change the result for the two local models. Before it runs:
-the page is fixed so the label is in neither the DOM nor a script (the harness failure above), and the conservative
-scoring stays. Its cost, about $2-3.5 under a $10 cap for 170 runs, waits on Shane's yes.
+tokens. A run would measure whether the threshold holds for a THIRD vision encoder, one that resizes differently from
+both local models (a 1280 × 800 capture, about 1.02 M pixels, is under its ~1.69 M-pixel budget and kept as is; a DPR 2
+capture, 2560 × 1600, is scaled down about 1.56× per side). It would not change the result for the two local models.
+Before it runs: the page is fixed so the label is in neither the DOM nor a script (the harness failure above), and the
+conservative scoring stays. Its cost, about $2-3.5 under a $10 cap for 170 runs, waits on Shane's yes.
 """)
 
 nb = nbf.v4.new_notebook()
