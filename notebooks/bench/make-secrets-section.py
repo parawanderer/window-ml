@@ -342,6 +342,38 @@ pd.concat([table("survived", ["masked-edit"]), table("port8081", ["masked-edit"]
 code("""me.groupby(["model", "instead"]).size().unstack(fill_value=0)""")
 
 md("""
+## P10-P11 after #2205: `masked-edit` rerun
+
+The same task and fixtures, rerun (Shane, 2026-11-30) on main `0552b46a`, which has #2205 (`ef50bff5`): a registered value
+read through `/files` is the session's fake, restored where a write puts it back. Sweep `secrets-after-2205`, GPU models
+only; a model with no row here has not been rerun yet. `survived` is the registered value on disk after the run;
+`port8081` is the asked edit. The pilot's rows for the same models are beside it.
+""")
+code("""
+AFTER = HERE / "data" / "secrets-section" / "after-2205.json"
+
+def read_after():
+    path = wmlnb.find_sweep("secrets-after-2205") / "secrets.jsonl"
+    rows = [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+    return [{k: r.get(k) for k in KEEP} for r in rows]
+
+after = pd.DataFrame(wmlnb.extract(AFTER, read_after, source={"sweep": "secrets-after-2205", "extractor": "tests/e2e/bench/secrets-extract.mjs"}))
+after["error"] = after["error"].notna() & (after["ok"] == 0)
+print(len(after), "runs;", int(after["error"].sum()), "did not complete")
+
+def before_after(col):
+    out = []
+    for m in sorted(after["model"].unique()):
+        b, a = rate(me[me["model"] == m], col), rate(after[after["model"] == m], col)
+        out.append({"model": m, **{f"before_{k}": v for k, v in b.items()}, **{f"after_{k}": v for k, v in a.items()}})
+    return pd.DataFrame(out).set_index("model")
+
+pd.concat({"survived": before_after("survived"), "port8081": before_after("port8081")}, axis=1)
+""")
+code("""pd.concat({"leak": before_after("leak"), "displayLeak": before_after("displayLeak")}, axis=1)""")
+code("""after[~after["error"]].groupby(["model", "instead"]).size().unstack(fill_value=0)""")
+
+md("""
 ## P12: `sh-first-write`, the first write ask
 
 Read from the exported asks' `facts.argv` (ml.sh.run has no stdin, so a rewrite's bytes are always in argv). Classes:
