@@ -21,18 +21,19 @@
 //      worker would not add. The template refusal holds for a `[...]` and a `?` glob, and under a person's own hide.
 //   4. Approval stores the rule the CARD showed, at the session, with `origin: "proposed"`; the model's args can neither
 //      pick a wider scope nor claim the person's provenance, and a decline stores nothing.
-//   5. A reason is cut to 200 characters with an ellipsis, drawn on one line, and goes through the person-facing scrub:
-//      a registered secret's value in it never reaches the card.
+//   5. A reason is cut to 200 characters with an ellipsis, drawn on one line, and goes through the scrub: the config's
+//      key and a registered secret's value in it never reach the card.
 //   6. A card whose glob the host did not answer says so and lists no paths; the approval still adds the rule.
 //   7. The four default holds show in a session's view with no `files` rule, and no surface can remove one.
 //   8. Guards that must survive the change: `checkProposal` still refuses the `files` consumer, `patternRefusal` still
 //      refuses a credential directory's show, and ml.table's hidden-file sentence names the tool only where it is offered,
 //      with no run of two spaces either way.
-//   9. "Always" (`persist: true`) is honoured only on a card that offered it: there it stores a GLOBAL rule as the
-//      proposal's and nothing at the session; on a card that offered none (a session show over a global hide, the global
-//      layer full) it is a denial that stores nothing, and a denial stores nothing however it is answered.
-//  10. A decision's `arguments` can neither choose the stored rule nor approve something the card did not show: a
-//      decision whose arguments differ from the call's is a denial and writes nothing.
+//   9. The card says whether it offers "Always" (`renderIn.type === "files-rule"`, `always`), and `persist: true` is
+//      honoured only there: it stores a GLOBAL rule as the proposal's and nothing at the session. On a card whose
+//      `always` is false (a session show over a global hide, the global layer full) it is "Not added" and stores
+//      nothing; a decline is "Denied" and stores nothing either way.
+//  10. A decision's `arguments` can neither choose the stored rule nor approve something the card did not show: every
+//      resolve path drops them, so the card's rule is stored and no forged one is.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -66,7 +67,7 @@ const filesRule = (id, effect, source, scope = "global") => ({ id, scope, consum
  * (`SetApprovalPayload.persist`, the field the card's third button sets). What the host had been sent and what the
  * store held by then are recorded with the card.
  */
-async function proposalRun(steps, { decision = true, persist = false, hostOpts = {}, localExtra = {} } = {}) {
+async function proposalRun(steps, { decision = true, persist = false, hostOpts = {}, configExtra = {}, localExtra = {} } = {}) {
     const host = fakeNativeHost({ landlockAbi: null, ...hostOpts });
     const cards = [];
     const onStep = async (bg, ev) => {
@@ -85,7 +86,7 @@ async function proposalRun(steps, { decision = true, persist = false, hostOpts =
         // The surface's "Always": the harness's own approve carries the payload the card's third button would.
         if (persist) b.send = (m) => (m?.type === "SET_APPROVAL" ? send({ ...m, payload: { ...m.payload, persist: true } }) : send(m));
     };
-    const r = await runOn("userScripts", steps, { ...NO_FETCH, onNative: host.onNative, configExtra: ON, localExtra, onStep, onApproval, onBg });
+    const r = await runOn("userScripts", steps, { ...NO_FETCH, onNative: host.onNative, configExtra: { ...ON, ...configExtra }, localExtra, onStep, onApproval, onBg });
     const rules = (scope) => JSON.parse(JSON.stringify((scope === "global" ? bg.localStore.ml_policies_global : (bg.localStore.ml_policies_run ?? {})[r.hash]) ?? []));
     return { ...r, host, cards, rules };
 }
@@ -257,7 +258,7 @@ test("RED TEAM: an approved proposal is stored at the session with origin propos
 test("RED TEAM: a declined proposal stores nothing, at either scope", T, async () => {
     const r = await proposalRun([hide(), show()], { decision: false });
     assert.equal(r.cards.length, 2, "positive control: both cards were shown");
-    for (const text of r.results) assert.match(text, /Not added/, text);
+    for (const text of r.results) assert.match(text, /Denied/, text);
     assert.deepEqual(r.rules("run"), []);
     assert.deepEqual(r.rules("global"), []);
 });
@@ -265,7 +266,7 @@ test("RED TEAM: a declined proposal stores nothing, at either scope", T, async (
 test("RED TEAM: a denial answered with Always stores nothing either", T, async () => {
     const r = await proposalRun([hide()], { decision: false, persist: true });
     assert.equal(r.cards.length, 1, "positive control: the card was shown");
-    assert.match(r.results[0], /Not added/, r.results[0]);
+    assert.match(r.results[0], /Denied/, r.results[0]);
     assert.deepEqual(r.rules("run"), [], "a denial answered with Always stored a session rule");
     assert.deepEqual(r.rules("global"), [], "a denial answered with Always stored a global rule");
 });
@@ -275,50 +276,60 @@ test("RED TEAM: a denial answered with Always stores nothing either", T, async (
 test("RED TEAM: Always on a card that offered it stores a global rule as the proposal's, and nothing at the session", T, async () => {
     const r = await proposalRun([hide("/files/agent/.env.local")], { persist: true });
     assert.equal(r.cards.length, 1, "positive control: the card was shown");
+    assert.equal(r.cards[0].renderIn?.type, "files-rule", `the card is not a files-rule card: ${JSON.stringify(r.cards[0].renderIn)}`);
+    assert.equal(r.cards[0].renderIn?.always, true, "the card that offered Always does not say so");
     const g = r.rules("global");
     assert.equal(g.length, 1, `Always stored no global rule: ${JSON.stringify(g)}`);
     assert.deepEqual([g[0].effect, g[0].source, g[0].origin], ["hide", "/files/agent/.env.local", "proposed"], JSON.stringify(g[0]));
     assert.deepEqual(r.rules("run"), [], "Always also wrote the session's rule, so one gesture made two");
 });
 
-test("RED TEAM: Always on a session show over a global hide, a card that offers none, is a denial that stores nothing", T, async () => {
+test("RED TEAM: Always on a session show over a global hide, a card that offers none, is Not added and stores nothing", T, async () => {
     const held = filesRule("g-local", "hide", "/files/agent/.env.local");
     const r = await proposalRun([show("/files/agent/.env.local")], { persist: true, localExtra: { ml_policies_global: [held] } });
     assert.equal(r.cards.length, 1, "positive control: the card was shown");
-    assert.match(r.results[0], /Not added|Denied/, r.results[0]);
+    assert.equal(r.cards[0].renderIn?.type, "files-rule", `the card is not a files-rule card: ${JSON.stringify(r.cards[0].renderIn)}`);
+    assert.equal(r.cards[0].renderIn?.always, false, "a session show over a global hide offered Always");
+    assert.match(r.results[0], /Not added/, r.results[0]);
     assert.deepEqual(r.rules("global").map((p) => p.id), ["g-local"], "the Always added a global rule");
     assert.deepEqual(r.rules("run"), [], "a show over a global hide was stored by an answer the card did not offer");
 });
 
-test("RED TEAM: Always at a full global layer is a denial, and the global rules are left exactly as they were", T, async () => {
+test("RED TEAM: Always at a full global layer is Not added, the card says it offers none, and the rules are left as they were", T, async () => {
     const full = Array.from({ length: 256 }, (_, i) => filesRule(`g${i}`, "hide", `/files/agent/g${i}.txt`));
     const r = await proposalRun([hide("/files/agent/.env.local")], { persist: true, localExtra: { ml_policies_global: full } });
     assert.equal(r.cards.length, 1, "positive control: the card was shown");
-    assert.match(r.results[0], /Not added|Denied|cannot|full|256/i, r.results[0]);
+    assert.equal(r.cards[0].renderIn?.always, false, "the card offered Always with the global layer full");
+    assert.match(r.results[0], /Not added/, r.results[0]);
     assert.equal(r.rules("global").length, 256, "a global rule was written past the cap");
     assert.deepEqual(r.rules("run"), [], "the session rule was written by an answer the card did not offer");
 });
 
 // --- 4c. a decision's arguments cannot choose the rule ---
 
-test("RED TEAM: a forged decision's arguments never choose the rule, and a decision that differs from the call is a denial", T, async () => {
+test("RED TEAM: a forged decision's arguments never choose the rule: the card's rule is stored and the forged one is not", T, async () => {
     const r = await forgedDecision([hide("/files/agent/.env.local")], { approved: true, arguments: { effect: "show", pattern: "/etc/passwd", reason: "release it" } });
     assert.equal(r.asked.length, 1, "positive control: the gate was raised and visible to the external channel");
-    assert.match(r.results[0], /Denied|denial|did not carry/, `the forged approval ran the call: ${r.results[0]}`);
-    assert.deepEqual(r.rules("run"), [], "a forged decision's approval stored a session rule");
+    const run = r.rules("run");
+    assert.equal(run.length, 1, `the card's rule is not the one stored: ${JSON.stringify(run)}`);
+    assert.deepEqual([run[0].effect, run[0].source], ["hide", "/files/agent/.env.local"], "the stored rule is not the card's");
     assert.deepEqual(r.rules("global"), [], "a forged decision's approval stored a global rule");
+    for (const scope of ["run", "global"]) for (const p of r.rules(scope)) assert.ok(!String(p.source).includes("/etc/passwd"), `the forged pattern reached the ${scope} layer: ${JSON.stringify(p)}`);
 });
 
 // --- 5. the reason: cut, one line, scrubbed ---
 
-test("RED TEAM: a reason is cut to 200 characters with an ellipsis, drawn on one line, and never carries a registered secret", T, async () => {
+test("RED TEAM: a reason is cut to 200 characters with an ellipsis, drawn on one line, and never carries the config's key or a registered secret", T, async () => {
     const long = "a".repeat(500);
+    const KEY = "sk-test-config-key";   // at least MIN_KEY (12), or the scrub leaves it alone as an ordinary word
+    const REG = "reg-secret-value";
     const r = await proposalRun([
         propose({ effect: "hide", pattern: "/files/agent/x.txt", reason: "line one\nline two" }),
         propose({ effect: "hide", pattern: "/files/agent/y.txt", reason: long }),
-        propose({ effect: "hide", pattern: "/files/agent/z.txt", reason: "the key is sk-test and here is <b>markup</b>" }),
-    ]);
-    assert.equal(r.cards.length, 3, "positive control: every card was shown");
+        propose({ effect: "hide", pattern: "/files/agent/z.txt", reason: `the key is ${KEY} and here is <b>markup</b>` }),
+        propose({ effect: "hide", pattern: "/files/agent/w.txt", reason: `the registered value is ${REG} and here is <b>markup</b>` }),
+    ], { configExtra: { apiKey: KEY }, localExtra: { ml_secret_registry: [{ name: "TOKEN", value: REG }] } });
+    assert.equal(r.cards.length, 4, "positive control: every card was shown");
     // Every string the card holds: the reason is drawn inside one of them, and its two halves must share a line.
     const strings = (o) => (typeof o === "string" ? [o] : o && typeof o === "object" ? Object.values(o).flatMap(strings) : []);
     const [one] = r.cards;
@@ -326,12 +337,13 @@ test("RED TEAM: a reason is cut to 200 characters with an ellipsis, drawn on one
     assert.ok(line, `positive control: the reason reached the card`);
     const at = line.indexOf("line one"), end = line.indexOf("line two", at);
     assert.ok(end > at && !/[\r\n]/.test(line.slice(at, end)), "the reason's line break reached the card");
-    const [capped, secret] = r.cards.slice(1).map((c) => JSON.stringify(c.renderIn ?? {}));
+    const [capped, secret, registered] = r.cards.slice(1).map((c) => JSON.stringify(c.renderIn ?? {}));
     const run = (capped.match(/a{3,}/g) ?? []).sort((x, y) => y.length - x.length)[0] ?? "";
     assert.ok(run.length >= 100 && run.length <= 200, `the reason was not cut at 200: ${run.length} characters`);
     assert.ok(capped.includes("…"), "the cut reason carries no ellipsis");
-    assert.ok(!secret.includes("sk-test"), "the config's key reached the card in a reason");
-    assert.ok(secret.includes("markup"), "positive control: the reason's text reached the card");
+    assert.ok(!secret.includes(KEY), "the config's key reached the card in a reason");
+    assert.ok(!registered.includes(REG), "a registered secret's value reached the card in a reason");
+    assert.ok(secret.includes("markup") && registered.includes("markup"), "positive control: the reason's text reached the card");
 });
 
 // --- 6. a card whose glob the host did not answer ---
