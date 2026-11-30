@@ -75,7 +75,7 @@ import { runControlPayloadError } from "./sw/run-payload-check";
 import { asIsTokens, forBackendFromPage, forPage, forTurn, scanTurn, withAsIs } from "./sw/sw-scrub";   // error text bound for a page, without the config's secrets; a page's model request, without a registered secret
 import { TurnUnreadable } from "./secret-registry";
 import { secretRegistryOp } from "./sw/sw-secret-registry";
-import { filesHideList, signalFilesHideChanges } from "./sw/sw-files-hide";
+import { addFilesRule, filesHideList, removeFilesRule, signalFilesHideChanges } from "./sw/sw-files-hide";
 import { pythonPrewarm, pythonExec, pythonInterrupt, relayPyStdout, deletePythonRun, dropPythonLibraries, pythonReaped, filesAttached, filesSecretForms, filesSpliced, filesQuota, filesLost, pythonStarted, pythonDone } from "./sw/sw-python";
 import { focusLineFor } from "./sw/sw-focus";
 import { chatHashFor, openChatPage } from "./sw/sw-open-chat";
@@ -814,6 +814,19 @@ function route(message: any, sender: chrome.runtime.MessageSender, sendResponse:
                 // Removing a hide widens: only a session's view removes one, and it shows what that exposes first.
                 if (id && isFilesRule(id)) { sendResponse({ error: "a hiding rule is removed from its session's view, which shows what it exposes first" }); return; }
                 if (!id || !removePolicy(id)) { sendResponse({ error: "no such policy" }); return; }
+            } else if (p.op === "addFiles") {
+                // The policy page's own form for a hiding rule for every session: the one write path `policy.files` uses.
+                const source = str(p.source, POLICY_SOURCE_MAX);
+                if (!source || (p.effect !== "hide" && p.effect !== "show")) { sendResponse({ error: "a hiding rule needs hide or show and a path or a glob" }); return; }
+                const r = addFilesRule("", { effect: p.effect, source, scope: "global" });
+                if ("refused" in r) { sendResponse({ error: `Refused: ${r.refused}.` }); return; }
+            } else if (p.op === "removeFiles") {
+                // A global hiding rule's remove: a widening one needs `confirm: true`, and refuses with the ids of what would
+                // then decide, as a session's view does (the global rows are every session's).
+                const id = str(p.id, 100);
+                if (!id || !isFilesRule(id)) { sendResponse({ error: "no such hiding rule" }); return; }
+                const r = removeFilesRule("", id, p.confirm === true);
+                if (!r.removed) { sendResponse(r.why === "confirm" ? { error: "confirm", data: { exposes: r.exposes ?? [] } } : { error: "no such hiding rule" }); return; }
             } else if (p.op === "session") {
                 // One session's effective view (docs/spec/POLICIES.md, "The effective view"): a read, so no change to answer with.
                 const hash = str(p.hash, 100);

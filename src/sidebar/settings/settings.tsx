@@ -1134,27 +1134,31 @@ function SelfApprovalList() {
 // --- the policy page: every policy, one line each, editable and deletable (docs/dev/policies.md) ---
 
 /** A stored policy as the worker's `POLICIES` answer carries it (`StoredPolicy`, src/sw/sw-policies.ts; worker code, so not imported here). */
-interface PolicyRecord { id: string; scope: "global" | "run"; consumer: "fetch" | "sh" | "act" | "setting"; effect: "allow" | "deny" | "ask"; source: string; label: string; origin: "person" | "card" | "proposed"; created: number }
+interface PolicyRecord { id: string; scope: "global" | "run"; consumer: "fetch" | "sh" | "act" | "setting" | "files"; effect: "allow" | "deny" | "ask" | "hide" | "show"; source: string; label: string; origin: "person" | "card" | "proposed"; created: number }
 /** What the worker's `POLICIES` answers (`policyView`, src/sw/sw-policies.ts). */
 interface PolicyView { global: PolicyRecord[]; runs: { hash: string; policies: PolicyRecord[] }[]; builtin: { label: string; source: string }; broken: Record<string, string> }
 /** The effect a selector's value names; anything else is `allow`, the policy page's default. */
-const policyEffectOf = (v: string): PolicyRecord["effect"] => (v === "deny" || v === "ask" ? v : "allow");
+const policyEffectOf = (v: string): "allow" | "deny" | "ask" => (v === "deny" || v === "ask" ? v : "allow");
 /** The fields an Edit may change. */
 type PolicyPatch = { effect?: "allow" | "deny" | "ask"; label?: string; source?: string };
+/** A `files` rule's effect, as the page writes it. */
+type HideRuleEffect = "hide" | "show";
 /** The storage keys the policy store lives under, re-read on change. Defined as GLOBAL_POLICIES_KEY, RUN_POLICIES_KEY and ARCHIVED_POLICIES_KEY in src/sw/sw-policies.ts (worker code, not imported into this bundle). */
 const POLICY_STORAGE_KEYS = ["ml_policies_global", "ml_policies_run", "ml_policies_archived"];
 
 /**
  * Ask the worker for the policies (`POLICIES`), applying an add, edit or remove first when one is given.
  * @param payload `{}` to read, or `{ op, ... }` to change and read
- * @returns the view after, or `{ error }` when the worker refused, or null when it could not be asked
+ * @returns the view after, or `{ error }` when the worker refused (with `exposes`, the ids a widening hiding rule's removal
+ *  would let decide, when it asks to be confirmed), or null when it could not be asked
  */
-function askPolicies(payload: Record<string, unknown>): Promise<{ view?: PolicyView; error?: string } | null> {
+function askPolicies(payload: Record<string, unknown>): Promise<{ view?: PolicyView; error?: string; exposes?: string[] } | null> {
     return new Promise((resolve) => {
         try {
-            chrome.runtime.sendMessage({ type: "POLICIES", payload }, (res: { data?: PolicyView; error?: string } | undefined) => {
+            chrome.runtime.sendMessage({ type: "POLICIES", payload }, (res: { data?: PolicyView & { exposes?: string[] }; error?: string } | undefined) => {
                 void chrome.runtime.lastError;
-                if (res?.data) resolve({ view: { global: res.data.global ?? [], runs: res.data.runs ?? [], builtin: res.data.builtin, broken: res.data.broken ?? {} } });
+                if (res?.error) resolve({ error: res.error, ...(Array.isArray(res.data?.exposes) ? { exposes: res.data.exposes } : {}) });
+                else if (res?.data) resolve({ view: { global: res.data.global ?? [], runs: res.data.runs ?? [], builtin: res.data.builtin, broken: res.data.broken ?? {} } });
                 else resolve(res?.error ? { error: res.error } : null);
             });
         } catch { resolve(null); }
@@ -1187,10 +1191,11 @@ function usePolicies(): [PolicyView | null, (v: PolicyView) => void] {
  */
 export function PolicyRow({ policy, broken, onEdit, onRemove }: { policy: PolicyRecord; broken?: string; onEdit: (patch: PolicyPatch) => void; onRemove: () => void }) {
     const [editing, setEditing] = useState(false);
-    const [effect, setEffect] = useState(policy.effect);
+    // A `files` row is drawn by FilesRuleRow, so the effect here is always one of the three.
+    const [effect, setEffect] = useState(policyEffectOf(policy.effect));
     const [label, setLabel] = useState(policy.label);
     const [source, setSource] = useState(policy.source);
-    const open = (): void => { setEffect(policy.effect); setLabel(policy.label); setSource(policy.source); setEditing(true); };
+    const open = (): void => { setEffect(policyEffectOf(policy.effect)); setLabel(policy.label); setSource(policy.source); setEditing(true); };
     // A broken-policy card's "Edit policy" lands here with the editor already open.
     useEffect(() => { if (policyToEdit.value === policy.id) { policyToEdit.value = undefined; open(); } }, [policyToEdit.value, policy.id]);
     const save = (): void => {
@@ -1232,6 +1237,37 @@ export function PolicyRow({ policy, broken, onEdit, onRemove }: { policy: Policy
     );
 }
 
+/**
+ * One hiding rule for every session on the policy page: its effect and pattern, who added it, and a remove. It is not
+ * edited: a changed pattern is a removal and an add. Removing a `hide` widens, so the first press may come back asking to
+ * confirm, naming the rules that would then decide.
+ * @group settings
+ * @gallery hide {"policy": {"id": "f1a2b3c", "scope": "global", "consumer": "files", "effect": "hide", "source": "/Users/me/proj/secrets/key-*", "label": "hide /Users/me/proj/secrets/key-*", "origin": "person", "created": 1760000000000}}
+ * @gallery confirm {"policy": {"id": "f1a2b3c", "scope": "global", "consumer": "files", "effect": "hide", "source": "/Users/me/proj/.env.local", "label": "hide /Users/me/proj/.env.local", "origin": "proposed", "created": 1760000000000}, "exposes": ["show /Users/me/proj/.env.*"]}
+ */
+export function FilesRuleRow({ policy, exposes, onRemove, onCancel }: { policy: PolicyRecord; exposes?: string[]; onRemove: (confirm: boolean) => void; onCancel?: () => void }) {
+    return (
+        <div class="pol-row" data-policy-id={policy.id}>
+            <div class="pol-head">
+                <span class={`pol-effect pol-${policy.effect === "hide" ? "deny" : "allow"}`}>{policy.effect === "hide" ? "hides" : "shows"}</span>
+                <span class="pol-label">{policy.source}</span>
+                <span class="pol-tag">files</span>
+                {policy.origin === "proposed" ? <span class="pol-tag">proposed by the model</span> : null}
+                <button class="perm-x" aria-label={`Remove hiding rule ${policy.label}`} {...cursorTipOn(`Remove hiding rule ${policy.label}`)} onClick={() => onRemove(false)}>✕</button>
+            </div>
+            {exposes
+                ? <div class="pol-confirm">
+                    <div class="set-warn">{exposes.length ? `Removing it lets these decide instead: ${exposes.join("; ")}.` : "Removing it lets the files it hides be read."} Remove it?</div>
+                    <div class="pol-actions">
+                        <button class="test-btn" onClick={() => onRemove(true)}>Remove</button>
+                        <button class="test-btn" onClick={onCancel}>Cancel</button>
+                    </div>
+                  </div>
+                : null}
+        </div>
+    );
+}
+
 /** The source a new global policy starts from: the shape every policy has, naming one host. */
 const POLICY_STARTER = '(c) => c.kind === "fetch" && c.host === "example.com"';
 
@@ -1247,17 +1283,34 @@ function Policies() {
     const [consumer, setConsumer] = useState<"fetch" | "sh" | "setting">("fetch");
     const [label, setLabel] = useState("");
     const [source, setSource] = useState(POLICY_STARTER);
+    const [hideEffect, setHideEffect] = useState<HideRuleEffect>("hide");
+    const [pattern, setPattern] = useState("");
+    // The hiding rule whose removal is waiting to be confirmed, and what it would let decide.
+    const [confirming, setConfirming] = useState<{ id: string; exposes: string[] } | null>(null);
     if (!view) return null;
     const send = (payload: Record<string, unknown>): Promise<boolean> => askPolicies(payload).then((r) => {
         if (r?.view) { setView(r.view); setErr(""); return true; }
         setErr(r?.error ?? "The extension could not be reached.");
         return false;
     });
-    const rows = (list: PolicyRecord[]) => list.map((p) => (
+    const removeFiles = (id: string, confirm: boolean): void => {
+        void askPolicies({ op: "removeFiles", id, confirm }).then((r) => {
+            if (r?.view) { setView(r.view); setErr(""); setConfirming(null); return; }
+            if (r?.error === "confirm") { setConfirming({ id, exposes: (r.exposes ?? []).map((x) => view.global.find((p) => p.id === x)?.label ?? x) }); setErr(""); return; }
+            setErr(r?.error ?? "The extension could not be reached.");
+        });
+    };
+    const rows = (list: PolicyRecord[]) => list.map((p) => p.consumer === "files" ? (
+        <FilesRuleRow key={p.id} policy={p} exposes={confirming?.id === p.id ? confirming.exposes : undefined}
+            onRemove={(confirm) => removeFiles(p.id, confirm)} onCancel={() => setConfirming(null)} />
+    ) : (
         <PolicyRow key={p.id} policy={p} broken={view.broken[p.id]}
             onEdit={(patch) => { void send({ op: "edit", id: p.id, ...patch }); }}
             onRemove={() => { void send({ op: "remove", id: p.id }); }} />
     ));
+    const addFiles = (): void => {
+        void send({ op: "addFiles", effect: hideEffect, source: pattern.trim() }).then((ok) => { if (ok) setPattern(""); });
+    };
     const add = (): void => {
         void send({ op: "add", consumer, effect, label: label.trim(), source }).then((ok) => { if (ok) { setLabel(""); setSource(POLICY_STARTER); } });
     };
@@ -1281,6 +1334,15 @@ function Policies() {
                 <input class="perm-input" type="text" placeholder="Label" aria-label="New policy label" value={label} onInput={(e: any) => setLabel(e.target.value)} />
                 <textarea class="pol-source-input" aria-label="New policy source" rows={3} spellcheck={false} value={source} onInput={(e: any) => setSource(e.target.value)} />
                 <button class="test-btn" onClick={add}>Add</button>
+            </div>
+            <div class="set-hint">Hiding rules for every session: a hidden file's name stays listed, and no reader gets its content.</div>
+            <div class="pol-add pol-add-files">
+                <select aria-label="New hiding rule effect" value={hideEffect} onChange={(e: any) => setHideEffect(e.target.value === "show" ? "show" : "hide")}>
+                    <option value="hide">hide</option>
+                    <option value="show">show</option>
+                </select>
+                <input class="perm-input" type="text" placeholder="/Users/me/proj/secrets/key-* or /files/agent/.env.local" aria-label="New hiding rule pattern" value={pattern} onInput={(e: any) => setPattern(e.target.value)} />
+                <button class="test-btn" onClick={addFiles}>Add for every session</button>
             </div>
             <div class="set-hint">Built-in: always in force, and not editable.</div>
             <div class="pol-row pol-builtin">

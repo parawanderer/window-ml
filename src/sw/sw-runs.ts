@@ -109,6 +109,13 @@ export function startingOwnedBy(runId: unknown, tabId: number | undefined): bool
 // `leftTabs`: the tabs the person moved it off, so a message from one is told where the session went.
 export const bgRuns = new Map<string, { p: StartRunPayload; tabId: number; messages: NeutralMessage[]; sub?: import("../contract").SubcallUsage; moved?: string; leftTabs?: number[] }>();
 /**
+ * Whether a run offers a tool by name, as its payload lists it: the settled run's, or during its first turn the live one's.
+ * @param runId the run
+ * @param name the tool
+ */
+export const runOffersTool = (runId: string, name: string): boolean =>
+    !!(bgRuns.get(runId)?.p ?? turnByRun.get(runId)?.().payload)?.tools.some((t) => t.name === name);
+/**
  * What a rebuilt `bgRuns` entry keeps of the one it replaces: the tabs the person moved the run off (move-run.ts), which
  * a turn's snapshot, a durable checkpoint and a resume onto the run's own tab would otherwise drop.
  * @param runId the run
@@ -159,8 +166,8 @@ export function makeWorkerRun(runId: string): void {
 export function dropHandedMemoryForTest(): void { handedToWorker.clear(); }
 
 /** The tools only a run the worker built offers: they ask the person to store or change something the model drafted
- *  (a policy, a program manifest, a Python package, a setting change), so a page's run never becomes a way to ask for one. */
-export const WORKER_ONLY_TOOLS: ReadonlySet<unknown> = new Set(["propose_policy", "propose_manifest", "python_install", "change_setting"]);
+ *  (a policy, a program manifest, a hiding rule, a Python package, a setting change), so a page's run never becomes a way to ask for one. */
+export const WORKER_ONLY_TOOLS: ReadonlySet<unknown> = new Set(["propose_policy", "propose_manifest", "propose_files_rule", "python_install", "change_setting"]);
 
 /** A run's tools without the {@link WORKER_ONLY_TOOLS}: what a page-built run keeps when it is handed to the worker, in
  *  every copy of it that is stored (here, and `storedP` in sw-run-host.ts). */

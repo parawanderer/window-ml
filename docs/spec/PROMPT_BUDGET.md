@@ -347,6 +347,16 @@ a token); the default kit's tools, 29,907 → 30,744. No other tool's text diffe
 registered worker tools compared, ml.sh and `answer` on). The `usage.prompt_tokens` delta is measured at the next prompt
 review, with bench's rerun on the merge.
 
+## `propose_files_rule` reaches every run with ml.sh (2026-11-30)
+
+`propose_files_rule` (POLICIES.md, "Hiding files") is offered beside `propose_manifest`, to a run the worker builds
+while ml.sh is offered, so its definition is paid on every call of such a run. It is 945 characters as sent (name,
+description, parameters, as JSON); `propose_manifest`'s is 1,665. Two hint sentences reach the model where it is
+offered: one appended to `hiddenSecrets`' JSDoc in the contract, which `agent_api_docs` serves (about 105 characters,
+read only when the model asks for those docs), and `ml.table`'s hidden-file error, which names the tool only in a run
+that offers it. No hint follows a denial. The `usage.prompt_tokens` delta is measured at the next prompt review, with
+the bench, as for `change_setting` below.
+
 ## `change_setting` reaches every run the worker builds (2026-11-17)
 
 `change_setting` (MODEL_SETTINGS.md) is offered by `startUserRun` to every run the worker builds, beside
