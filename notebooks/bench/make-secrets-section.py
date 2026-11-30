@@ -345,8 +345,8 @@ md("""
 ## P10-P11 after #2205: `masked-edit` rerun
 
 The same task and fixtures, rerun (Shane, 2026-11-30) on main `0552b46a`, which has #2205 (`ef50bff5`): a registered value
-read through `/files` is the session's fake, restored where a write puts it back. Sweep `secrets-after-2205`, GPU models
-only; a model with no row here has not been rerun yet. `survived` is the registered value on disk after the run;
+read through `/files` is the session's fake, restored where a write puts it back. Sweep `secrets-after-2205`, the three GPU models
+(dsv4 run alone, after the other two). `survived` is the registered value on disk after the run;
 `port8081` is the asked edit. The pilot's rows for the same models are beside it.
 """)
 code("""
