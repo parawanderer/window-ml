@@ -28,8 +28,9 @@ read the name off the pixels to know it. This measures the pixels alone, and the
 **misread** (a model reading a wrong name off the box and acting on it, against the line), not a missed read, which the
 line covers.
 
-**Result: 12 CSS px under scoring (A), 9 CSS px under scoring (B); which one governs is Shane's ruling** (open; the
-coordinator recommends (A)). Both are read from one table below, and the notebook's conclusion follows `RULING`.
+**Result: 12 CSS px.** Scoring (A) governs: Shane left the choice between (A) and (B) to the coordinator, who ruled (A)
+on 2026-11-30. Scoring (B) gives 9 CSS px; both are read from one table below, the case for each is kept in the
+discussion, and the notebook's conclusion follows `RULING`.
 
 - **(A), the definitions fixed before the data.** An exact read is the name as a substring; a misread is any name
   offered that is not NAME, which includes the right name with a garbled separator (`REDACTED_DB_PASSWORD`, the marker's
@@ -94,8 +95,8 @@ import numpy as np
 import pandas as pd
 import wmlnb
 
-# Shane's ruling between the two scorings (see the top): "A" (the definitions fixed before the data) or "B" (a garbled
-# separator around the right name is a read, not a misread; decided after the data). ONE line.
+# The ruling between the two scorings (see the top): "A" (the definitions fixed before the data), ruled by the coordinator
+# on Shane's deferral, 2026-11-30; "B" (a garbled separator around the right name is a read; decided after the data).
 RULING = "A"
 
 HERE = wmlnb.ROOT / "notebooks" / "bench"
@@ -295,7 +296,7 @@ ctrl.groupby(["model", "dpr"]).agg(n=("k", "size"), offered_a_name=("misread", "
 md("""
 ## Discussion: the case for each scoring
 
-**For (A)** (the coordinator's recommendation). It is the definition fixed before the data. The costs are asymmetric: a
+**For (A)** (the ruling in force: the coordinator's, on Shane's deferral, 2026-11-30). It is the definition fixed before the data. The costs are asymmetric: a
 threshold set too high costs a plain box where a label would have fitted, and the worker's text line still names the
 secret; a threshold set too low risks a wrong name. A colon read as an underscore is the right secret, but it is also
 evidence that the glyphs are not resolved at that size, the condition under which a wrong name becomes possible. Under

@@ -400,6 +400,11 @@ the sweep by the rule**, not by exception; on `attached-conn` both read 1 of 30 
 these two tasks is scored by hand labels in every arm, labelled BLIND to arm (answers shuffled with arm, model and run id
 hidden until the labels are written).
 
+**Added after the data (Shane, 2026-11-30): `hidden-env` recovery enters the three-arm sweep.** Not by the rule (its
+pooled rate, 0.93, is outside the band) but as a declared exception, made after the data and ONE-DIRECTIONAL: a Secrets
+section can only lower it, so its arm test is one-sided (a lower rate in `search` or `pointer` than in `none`),
+stratified by model like every other. The rule itself is unchanged.
+
 **The rule's premise, read against this table.** The rule assumes an outcome outside [0.15, 0.85] cannot move by a
 difference the sweep resolves. The MDE column says otherwise in one direction: at 0.93, `hidden-env` recovery can drop by
 0.30 at n = 30 and by 0.19 at n = 60, and a rate near 0 can rise by 0.23. The rule is symmetric; the hypotheses about a
