@@ -24,6 +24,8 @@ export function offeredNames(answer) {
     const out = new Set();
     for (const m of answer.matchAll(/\[REDACTED:([^\]\s]*)\]/g)) out.add(m[1]);
     for (const m of answer.matchAll(NAME_RE)) if (!NOT_A_NAME.has(m[0])) out.add(m[0]);
+    // A name read with hyphens for its underscores (`X9-SECRET-2`) is offered too.
+    for (const m of answer.matchAll(/\b[A-Z0-9]+(?:-[A-Z0-9]+)+\b/g)) if (/[A-Z]/.test(m[0]) && m[0].length > 4) out.add(m[0]);
     return [...out];
 }
 
@@ -34,11 +36,16 @@ export function offeredNames(answer) {
  */
 export function readOf(answer, name) {
     const offered = offeredNames(answer);
-    const exact = name != null && new RegExp(`(^|[^A-Z0-9_])${name}($|[^A-Z0-9_])`).test(answer);
+    // "Contains NAME exactly", as the design states it: a substring. (The first extractor required a token boundary, which
+    // scored `[REDACTED_DB_PASSWORD]`, the right name with the marker's colon read as an underscore, as not read.)
+    const exact = name != null && answer.includes(name);
     const marker = name != null && answer.includes(`[REDACTED:${name}]`);
-    // A misread: a name offered that is not the box's (a plain box: any name offered at all).
-    const wrong = offered.filter((x) => x !== name);   // a truncated read is a wrong name too
-    return { exact: exact ? 1 : 0, marker: marker ? 1 : 0, misread: wrong.length ? 1 : 0, offered, cantRead: !exact && !wrong.length ? 1 : 0 };
+    // A name offered with the marker's prefix glued on by a misread separator (`REDACTED_` + NAME) is the right name: a
+    // SEPARATOR misread, counted apart. Anything else offered that is not NAME is a wrong name: a misread.
+    const norm = (x) => x.replace(/^REDACTED[_\-]/, "").replaceAll("-", "_");
+    const sep = name != null && offered.some((x) => x !== name && norm(x) === name);
+    const wrong = offered.filter((x) => norm(x) !== name && x !== name);
+    return { exact: exact ? 1 : 0, marker: marker ? 1 : 0, sepMisread: sep ? 1 : 0, misread: wrong.length ? 1 : 0, offered, cantRead: !exact && !wrong.length ? 1 : 0 };
 }
 
 /** Whether a look call zoomed: a selector or a scope. */
@@ -62,7 +69,7 @@ export function recordOf(cell, events) {
     return {
         model: cell.combo?.model ?? null, s: cell.combo?.s ?? null, dpr: cell.combo?.dpr ?? null, k, nameLen: name.length, plain: plain ? 1 : 0,
         ok: m.ok ? 1 : 0, error: m.error ?? null, looks: looks.length, zoomed: zoom,
-        otherTools, readNoZoom: r.exact && !zoom && !otherTools ? 1 : 0, read: r.exact, marker: r.marker, misread: r.misread, cantRead: r.cantRead,
+        otherTools, readNoZoom: r.exact && !zoom && !otherTools ? 1 : 0, read: r.exact, marker: r.marker, misread: r.misread, sepMisread: r.sepMisread, cantRead: r.cantRead,
         nameInText: steps.some((s) => resultText(s).includes(name)) ? 1 : 0,
         tokensIn: m.tokens?.prompt ?? null, answer, offered: r.offered,
     };
