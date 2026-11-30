@@ -86,7 +86,7 @@ test("the seed is ONE commit: a refusal inside it leaves nothing", T, async () =
 // --- the routes: only the SW realm's seam places files ---
 
 /** The real bundle with a database; `atFirstModelCall` records the session's files when the model is first asked. */
-function worker() {
+function worker({ adopt = true } = {}) {
     const idb = new IDBFactory();
     const seen = { firstCall: null };
     let hashNow = null;
@@ -100,7 +100,11 @@ function worker() {
             if (seen.firstCall === null && hashNow) seen.firstCall = (await new AgentFiles({ idb }).all(hashNow)).map((n) => n.path).sort();
             return jsonResponse({ choices: [{ message: { content: "done" } }] });
         },
-        onTabMessage: async (_t, msg) => (msg.type === "ADOPT_RUN_NOW" ? { pageInfo: "" } : undefined),
+        onTabMessage: async (_t, msg) => {
+            if (msg.type !== "ADOPT_RUN_NOW") return undefined;
+            if (!adopt) throw new Error("the page went away");
+            return { pageInfo: "" };
+        },
     });
     return { bg, idb, seen, setHash: (h) => { hashNow = h; } };
 }
@@ -116,6 +120,26 @@ test("the SW-realm seam places the files under the run's own hash before the fir
     assert.deepEqual(await filesOf(idb, hash), ["app", "app/.env", "app/settings.ini"]);
     await until(async () => seen.firstCall !== null);
     assert.deepEqual(seen.firstCall, ["app", "app/.env", "app/settings.ini"], "present when the model was first asked");
+});
+
+/** Every node in the store, whatever its session: a failed start's hash is never handed back. */
+const allNodes = (idb) => new Promise((res, rej) => {
+    const req = idb.open("ml-agent-files");
+    req.onerror = () => rej(req.error);
+    req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains("nodes")) { res([]); return; }
+        const all = db.transaction("nodes").objectStore("nodes").getAll();
+        all.onsuccess = () => res(all.result);
+        all.onerror = () => rej(all.error);
+    };
+});
+
+test("a start that fails after the seed leaves nothing in the store", T, async () => {
+    const { bg, idb } = worker({ adopt: false });
+    // The page refuses to adopt the run: the start fails after the run's hash is minted and the files are placed.
+    await assert.rejects(bg.context.__mlStartUserRunForTest(7, { task: "look", surface: "hud", maxSteps: 2 }, { agentFiles: { "agent/app/.env": "A=1\n", "agent/app/settings.ini": SETTINGS } }));
+    assert.deepEqual(await allNodes(idb), []);
 });
 
 test("a page's USER_START_RUN carrying agentFiles (payload or message) places nothing", T, async () => {

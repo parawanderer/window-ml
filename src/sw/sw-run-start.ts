@@ -31,7 +31,7 @@ import { storeHeld } from "./sw-values";
 import { originOf } from "../site-access";
 import { siteDecision } from "./sw-site-access";
 import { ingestSessionEvent, keepSession } from "./sw-sessions";
-import { seedAgentFilesForTest } from "./sw-agent-files";
+import { forgetAgentFiles, seedAgentFilesForTest } from "./sw-agent-files";
 import { workerMl } from "./worker-ml";
 import { noteWorkerVision } from "./run-vision";
 import { capPageContext } from "./page-answer-caps";
@@ -91,7 +91,11 @@ export async function startUserRun(tabId: number, req: UserRunRequest, opts: { k
         return await startMinted(tabId, tab, url, ml, runId, req, checked.files, opts);
     } catch (e) {
         // Nothing hosts the run: what it stored (an attached PDF's rows) and its shelf go with it.
-        if (!runControllers.has(runId) && !bgRuns.has(runId)) releaseSessionTokens(runId);
+        if (!runControllers.has(runId) && !bgRuns.has(runId)) {
+            releaseSessionTokens(runId);
+            // The test seam's files would stay under a hash with no session.
+            if (opts.agentFiles) await forgetAgentFiles(runId);
+        }
         throw e;
     }
 }
