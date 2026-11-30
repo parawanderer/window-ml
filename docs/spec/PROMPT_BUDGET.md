@@ -350,7 +350,7 @@ review, with bench's rerun on the merge.
 ## `propose_files_rule` reaches every run with ml.sh (2026-11-30)
 
 `propose_files_rule` (POLICIES.md, "Hiding files") is offered beside `propose_manifest`, to a run the worker builds
-while ml.sh is offered, so its definition is paid on every call of such a run. It is 945 characters as sent (name,
+while ml.sh is offered, so its definition is paid on every call of such a run. It is 972 characters as sent (name,
 description, parameters, as JSON); `propose_manifest`'s is 1,665. Two hint sentences reach the model where it is
 offered: one appended to `hiddenSecrets`' JSDoc in the contract, which `agent_api_docs` serves (about 105 characters,
 read only when the model asks for those docs), and `ml.table`'s hidden-file error, which names the tool only in a run

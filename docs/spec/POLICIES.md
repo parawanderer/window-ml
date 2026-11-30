@@ -841,11 +841,13 @@ second PR (window-ml-host #58 and this repository's half) binds a program the sh
 in every session's view whether or not a `files` rule is stored (they hold files with no rule written, unlike every
 other consumer's default row), and DevTools Settings' own form for these rows. NOT built: the offer when a root is
 added. In the browser copy, which has no symlinks, `default:link-target` and `default:linked-template` hold nothing.
-The host's refusal of a linked template's `show` is NOT built either: window-ml-host's main releases the template on a
-`show` (its PROTOCOL.md, `hideList`), and the repair is files-host's, pending. Until it lands, `propose_files_rule`
-refuses, before any card, every `show` whose pattern's last segment can match a dotenv template (`.env.example`,
-`.env.sample`, `.env.template`, a glob such as `.env.*` or `.env.exampl?` included), whether or not a link points at it;
-a person's own `show` written on the policy page is not checked this way. Three choices made in building it, on the red
+A linked group released whole or not at all is NOT built either: window-ml-host's main releases a template on a `show`
+(its PROTOCOL.md, `hideList`) even when a held name links to it; the ruled design is window-ml-host #63 (open), below,
+with files-host's worker-line PR. Until then `propose_files_rule` refuses, before any card, every `show` whose pattern's
+last segment can match a dotenv template (`.env.example`, `.env.sample`, `.env.template`, a glob such as `.env.*` or
+`.env.exampl?` included), whether or not a link points at it; a person's own `show` written on the policy page is not
+checked this way. Files-host's worker-line PR lifts that refusal once a host that reports `unappliedShows` is the
+minimum the extension accepts. Three choices made in building it, on the red
 team's findings at #2088: the policy page's generic edit and remove refuse a `files` row (an `allow` saved over a `hide`
 held nothing, and one click removed a `hide` with no confirmation), so the page draws its own row and form for them,
 and removing a `hide` there, as from a session's view, first names what would decide instead; a `hide` that matches a
@@ -870,12 +872,14 @@ lifetime rules (it survives a resume and is removed at archive) are the ones abo
 - **A pattern** is an absolute path inside a root, or a glob within the roots using `*`, `?` and `[…]` inside one path
   segment; `**` is refused, since on Linux every match is a mask the host builds by walking the tree. At most 512
   characters, and at most 256 entries a scope.
-- **A `show` that cannot be applied whole is refused with its reason, never half-applied.** In the
-  `ln -s .env.example .env` shape, `show .env.example` would leave `.env` listed as held while on Linux a read through
-  `.env` lands on the now-unmasked template (on macOS `.env` stays refused by its name, but the same bytes read under
-  the template's). So the entry is to be refused by the host, naming `.env` as the link that resolves to it; `show .env`
-  with it is the entry that applies whole. NOT built at the host (above): the model's proposal refuses every `show` that
-  can reach a template meanwhile.
+- **A `show` that cannot be applied whole is not applied, never half-applied** (window-ml-host #63, open; NOT built
+  until it and files-host's worker-line PR merge). In the `ln -s .env.example .env` shape, `show .env.example` alone
+  would leave `.env` listed as held while on Linux a read through `.env` lands on the now-unmasked template (on macOS
+  `.env` stays refused by its name, but the same bytes read under the template's). So the host refuses nothing: the
+  root-top names that reach one file are a group, released whole or not at all. A `show` that decided a member of a
+  group not released is not applied, the call still runs, and the host reports it as `unappliedShows: [{ id, link,
+  heldBy? }]`; the worker's line to the person names the rule and the link. `show .env` with it is the entry that
+  releases the group. Until then the model's proposal refuses every `show` that can reach a template (above).
 - **`mask <pattern>`, a third effect, is ruled and not built** (ruling 113, 2026-11-24; SECRET_HANDLES.md, "A masked
   file"). It lists the file, shows its keys with each value replaced, takes writes through the extension's own code
   and puts the real values back, and is read-only to a program not allowed for it. `default:dotenv` becomes a `mask`.
@@ -903,7 +907,10 @@ mask as the `/files` reader, until the sync slice gives the host the session's f
 and "always" (global). A session `show` that overrides a global `hide` names that entry, verbatim, before the paths, and
 offers no "always": a global `show` under a global `hide` is the person's own edit on the policy page. With 256 rules for
 every session already stored, the card offers no "always" and says why; a session already holding 256 is refused before
-any card. "Always" is the approval's `persist`; an answer that carries it on a card that offered none adds nothing. A glob releases
+any card. "Always" is the approval's `persist`; an answer that carries it on a card that offered none adds nothing.
+Only a person's answer adds a rule: an answer a policy gave adds nothing, and the tool then answers as for no approval.
+A scope that fills while the card is open refuses at the answer, and the model reads `Refused: your rules for every
+session already number 256.` (global) or `Refused: this session already holds 256 hiding rules.` (session). A glob releases
 what matches LATER too, and the card says so beside the paths it lists. Nothing changes until the person approves. A
 person may also write an entry directly, in DevTools Settings, from the file browser's right-click (ruling 24), or with
 "always" on a card that offers it; that is expected to be rare. A page, `change_setting` and `ml.settings` can neither

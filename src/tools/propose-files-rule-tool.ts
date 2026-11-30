@@ -30,14 +30,14 @@ export function proposeFilesRuleTool(define: typeof defineTool, deps?: ProposeFi
         name: "propose_files_rule",
         summary: "Asks the person to hide files under a workspace root from every reader, or to show files the sandbox holds.",
         description: "Ask the person to hide matching files under a workspace root (no reader gets their content; their names stay listed) " +
-            "or to show held ones (a .env file, a credential file, or a hide rule) so ml.sh, ml.fs and Python can read and write them. " +
+            "or to show held ones (a .env file, a credential file, a file a hide rule holds) so ml.sh, ml.fs and Python can read and write them. " +
             "The person sees the rule and, for show, the files it matches now, and picks this session or always. " +
             "Propose show only for a file the task needs. Files inside .ssh, .aws, .gnupg and the other credential directories cannot be shown.",
         parameters: {
             type: "object",
             properties: {
                 effect: { type: "string", enum: ["hide", "show"] },
-                pattern: { type: "string", description: "An absolute path inside a root, or a glob with * ? [...] within one path segment (no **), e.g. /Users/me/proj/.env.local." },
+                pattern: { type: "string", description: "An absolute path inside a root or under /files/, or a glob with * ? [...] within one path segment (no **), e.g. /Users/me/proj/.env.local." },
                 reason: { type: "string", description: `One short sentence the person reads, at most ${PROPOSAL_REASON_MAX} characters: why the task needs it.` },
             },
             required: ["effect", "pattern", "reason"],
