@@ -162,6 +162,18 @@ export function makeWorkerRun(runId: string): void {
     if (!handedToWorker.has(runId)) { handedToWorker.add(runId); saveHandedToWorker(); }
 }
 
+/**
+ * Whether a run is one the worker started for the person, with an id the worker minted (sw-run-start.ts `shortHash`):
+ * built by the worker and never handed to it from a page. A run a page started, or handed over from one, keeps the id
+ * the page chose. Read after the restore (`hydrationDone`), so an evicted worker does not read a hand-over as absent.
+ * @param runId the run
+ * @returns `"person"` for such a run, `"page"` for every other id, a run this worker does not know included
+ */
+export async function runStartedBy(runId: string): Promise<"person" | "page"> {
+    await hydrationDone;
+    return isWorkerRun(runId) && !handedToWorker.has(runId) ? "person" : "page";
+}
+
 /** TEST-ONLY (`__mlEvictForTest`): forget the hand-overs held in memory, as an eviction does; storage keeps them. */
 export function dropHandedMemoryForTest(): void { handedToWorker.clear(); }
 

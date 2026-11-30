@@ -1093,6 +1093,13 @@
             "maxItems": 2
           }
         },
+        "strippedInside": {
+          "description": "How many registered values the worker's scrub took out of what crossed into the step's script (an `ml.sh` stream's head, an `ml.sh.read`), per name. Names and counts only: no position, since the script decided what of it reached `result`, so it can name a secret `result` does not show. Absent when none was, and in exports of steps stored before it was recorded (2026-11-29).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
         "streamOutput": {
           "description": "Output the tool streamed as it worked, when it streamed.",
           "type": "string"

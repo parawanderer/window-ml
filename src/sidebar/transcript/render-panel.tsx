@@ -16,7 +16,7 @@ import { elementReference } from "../../dom/dom";
 import { pyFormat, lineChanged } from "../../python/py-format";
 import { lineMapBetween } from "../../line-map";
 import { services, type StoredTableRead } from "../services";
-import { splitCuts, type MarkPart } from "./turn-scan";
+import { splitCuts, strippedInsideOf, type MarkPart } from "./turn-scan";
 import { RedactedMark } from "./user-text";
 import { summarizeColumns, summarizeRows, type ColumnSummary } from "../../table/table-summary";
 import { rev, view, sessionMap, outMaxH, showOutTimes, focusMode, lsSet, BENCH_CODE_KEY, surface, codeLineNumbers, openBench, benchTimes } from "../store";
@@ -876,6 +876,19 @@ export function PlainOutput({ text, cuts }: { text: string; cuts?: unknown }) {
         return <pre class="code"><code class="hljs">{lines.flatMap((l, i) => [i ? "\n" : "", <LinkedLine key={i} line={l} />])}</code></pre>;
     return <pre class="code numbered"><code class="hljs">{lines.map((l, i) =>
         <span class="cline" key={i}><span class="lno">{i + 1}</span><span class="lcode"><LinkedLine line={l} />{l ? "" : " "}</span></span>)}</code></pre>;
+}
+
+/** THE LINE UNDER A STEP'S OUT whose script was handed text the scrub had cut (`strippedInside`): how many, and each
+ *  name as a redaction pill. Outside the output's text and drawn from names and counts alone, so nothing the step
+ *  printed can move or forge it. It can name a secret the output does not show: the script read it and printed none.
+ *  @group sidebar/transcript
+ *  @gallery two names {"counts":{"PLUG_PASSWORD":1,"DB_URL":1}}
+ *  @gallery one {"counts":{"PLUG_PASSWORD":1}} */
+export function StrippedInside({ counts }: { counts?: unknown }) {
+    const { names, total } = strippedInsideOf(counts);
+    if (!names.length) return null;
+    return <div class="stripped-inside">{`${total} ${total === 1 ? "secret" : "secrets"} stripped inside this step: `}
+        {names.flatMap((n, i) => [i ? ", " : "", <RedactedMark key={n} name={n} />])}</div>;
 }
 
 /** Output split at its recorded cuts, drawn line by line: each text stretch with its links, each cut a pill. A cut holds

@@ -64,9 +64,10 @@ the page). `tests/secret-scrub-crossings.test.mjs` holds a row per crossing.
 (`[REDACTED:window-ml-api-key]`, from 12 characters) at every entry point, never inside `hostRun`/`hostTurn`, whose
 synchronous registration the steer flush relies on: a page's and an extension page's `START_RUN`/`RESUME_RUN`
 (`scrubTurnInput`), the person's run and later messages (`sw-run-start.ts`), steers (the session command, an extension
-frame's `INJECT_MESSAGE`, a page's `pageInject`), the chat page's chat (`sw-chat.ts`) and an attachment's text at rest
-(`sw-attach.ts`). A person's turn shows names, and the model reads a note after it that the bubble does not show
-(`hostRun`'s `inputNote`); a page's turn is bare, and a page's `scrubInput: false` does not turn it off. A store that
+frame's `INJECT_MESSAGE`, a page's `pageInject`), the chat page's chat (`sw-chat.ts`) and an attachment's copy the
+model reads (`sw-attach.ts`; a text file is also kept as attached, FILE_ATTACHMENTS.md, "A text file at rest"). A
+person's turn shows names, and the model reads a note after it that the bubble does not show (`hostRun`'s
+`inputNote`); a page's turn is bare, and a page's `scrubInput: false` does not turn it off. A store that
 cannot be read refuses the turn (`TurnUnreadable`, ruling 44). A run stored before this has no `inputScrubbed`, and a
 resume scrubs its history's user turns on the way to the model. `tests/turn-scrub.test.mjs` and
 `tests/turn-scrub-paths.test.mjs`.

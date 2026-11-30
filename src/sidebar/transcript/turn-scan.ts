@@ -4,7 +4,7 @@
 // registered values in it (an offset pair, the entry's name and an opaque token), never a value. The composer shows one chip
 // per distinct value, and a send carries the tokens of the values the person chose to send as is. Pure: no DOM, no chrome.
 
-import { REGISTRY_NAME } from "../../secret-registry";
+import { REGISTRY_MAX_ENTRIES, REGISTRY_NAME } from "../../secret-registry";
 
 /** One registered value found in a text. Defined as `ScanSpan` in src/sw/sw-scrub.ts (worker code, not imported into a UI bundle). */
 export interface ScanSpan { start: number; end: number; name: string; token: string }
@@ -199,6 +199,24 @@ export function splitCuts(text: string, cuts: unknown): MarkPart[] {
     }
     if (at < text.length || !out.length) out.push({ text: text.slice(at) });
     return out;
+}
+
+/** The largest per-name count a step's "stripped inside" line draws: far past what one step's script can read, so the
+ *  total stays a plain number. */
+const STRIPPED_COUNT_MAX = 1_000_000;
+
+/**
+ * A step's "stripped inside" counts as a view draws them (SECRET_HANDLES.md, "Where no position can be carried"): each
+ * name the cut rule admits with a whole count from 1 to STRIPPED_COUNT_MAX, sorted, at most as many names as can be
+ * registered, and the total. Anything else in the field is dropped.
+ * @param counts the step's `strippedInside`, as stored (untrusted shape)
+ * @returns the names and how many cuts they add up to; no names when nothing valid is left
+ */
+export function strippedInsideOf(counts: unknown): { names: string[]; total: number } {
+    if (!counts || typeof counts !== "object" || Array.isArray(counts)) return { names: [], total: 0 };
+    const ok = (Object.entries(counts as Record<string, unknown>).filter(([n, c]) => CUT_NAME(n) && typeof c === "number" && Number.isInteger(c) && c > 0 && c <= STRIPPED_COUNT_MAX) as [string, number][])
+        .sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(0, REGISTRY_MAX_ENTRIES);
+    return { names: ok.map(([n]) => n), total: ok.reduce((a, [, c]) => a + c, 0) };
 }
 
 /**

@@ -31,6 +31,7 @@ import { storeHeld } from "./sw-values";
 import { originOf } from "../site-access";
 import { siteDecision } from "./sw-site-access";
 import { ingestSessionEvent, keepSession } from "./sw-sessions";
+import { forgetAgentFiles, seedAgentFilesForTest } from "./sw-agent-files";
 import { workerMl } from "./worker-ml";
 import { noteWorkerVision } from "./run-vision";
 import { capPageContext } from "./page-answer-caps";
@@ -67,10 +68,12 @@ const DEFAULT_MAX_STEPS = 10;
  *   `approvalRouting`: TEST-ONLY, set by `__mlStartUserRunForTest` alone (the SW realm, which no page reaches), so a
  *   harness can rule on the gates through `__mlApprovals` as it does for a console run; every real route leaves it "ui".
  *   `answer`: TEST-ONLY, the same way: give the run the `answer` tool, which no surface's kit has
+ *   `agentFiles`: TEST-ONLY, the same way: files put in the session's `/files/agent/` before the first model call
+ *   (`seedAgentFilesForTest`), text by `agent/<path>`
  * @returns the run's session hash
  * @throws when the tab is not an ordinary web page, there is nothing to do, or the page cannot host the run
  */
-export async function startUserRun(tabId: number, req: UserRunRequest, opts: { keep?: boolean; approvalRouting?: "both"; answer?: true; sender?: Omit<PromptOrigin, "surface"> } = {}): Promise<{ hash: string }> {
+export async function startUserRun(tabId: number, req: UserRunRequest, opts: { keep?: boolean; approvalRouting?: "both"; answer?: true; agentFiles?: Record<string, string>; sender?: Omit<PromptOrigin, "surface"> } = {}): Promise<{ hash: string }> {
     // The URL and title are the BROWSER's, never something the page said about itself. A run with NO tab (no-tab.ts) has neither.
     const tab = isNoTab(tabId) ? undefined : await chrome.tabs.get(tabId);
     const url = tab?.url || "";
@@ -85,10 +88,15 @@ export async function startUserRun(tabId: number, req: UserRunRequest, opts: { k
     // Minted before the task is framed: an attached PDF is held for this session, and its outline names its pointer.
     const runId = shortHash();
     try {
+        if (opts.agentFiles) await seedAgentFilesForTest(runId, opts.agentFiles);
         return await startMinted(tabId, tab, url, ml, runId, req, checked.files, opts);
     } catch (e) {
         // Nothing hosts the run: what it stored (an attached PDF's rows) and its shelf go with it.
-        if (!runControllers.has(runId) && !bgRuns.has(runId)) releaseSessionTokens(runId);
+        if (!runControllers.has(runId) && !bgRuns.has(runId)) {
+            releaseSessionTokens(runId);
+            // The test seam's files would stay under a hash with no session.
+            if (opts.agentFiles) await forgetAgentFiles(runId);
+        }
         throw e;
     }
 }

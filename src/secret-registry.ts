@@ -179,6 +179,58 @@ export function scrubRegistry(text: string, subs: readonly RegistrySub[]): { tex
 }
 
 /**
+ * Cuts a scrub INSIDE a tool recorded, moved into the text a second scrub (the loop's) returned, and merged with that
+ * scrub's own. The second scrub steps over every marker already written (`findHits`) and adds none that is not its own
+ * cut, so the markers of `before`, in order, are the markers of `after` less its own cuts. An inner cut is carried as
+ * its marker's place in that order; one that does not sit at its own `[REDACTED:<name>]` in `before` is dropped, and
+ * when the two orders do not line up (a config secret's placeholder took a marker), every inner cut is.
+ * @param inner the tool's cuts, offsets in `before`
+ * @param before the text the second scrub read
+ * @param after the text it returned
+ * @param own its cuts, offsets in `after`
+ * @returns every cut, offsets in `after`, in order
+ */
+export function carryCuts(inner: readonly RedactionCut[] | undefined, before: string, after: string, own: readonly RedactionCut[]): RedactionCut[] {
+    if (!inner?.length) return [...own];
+    const markers = (s: string): number[] => [...s.matchAll(new RegExp(MARKER.source, "g"))].map((m) => m.index!);
+    const was = markers(before);
+    const mine = new Set(own.map((c) => c[0]));
+    const now = markers(after).filter((p) => !mine.has(p));
+    if (now.length !== was.length) return [...own];
+    const at = new Map(was.map((p, k) => [p, k]));
+    const moved: RedactionCut[] = [];
+    for (const [start, name] of inner) {
+        const k = at.get(start);
+        const put = `[REDACTED:${name}]`;
+        if (k === undefined || !before.startsWith(put, start) || !after.startsWith(put, now[k])) continue;
+        moved.push([now[k], name]);
+    }
+    return [...own, ...moved].sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * Cuts recorded in a string, as they land in that string's `JSON.stringify`: a marker holds no character JSON escapes,
+ * so each moves by what escaping did to the text before it.
+ * @param text the string
+ * @param cuts its cuts
+ * @param keep how much of `text` is stringified (a clip keeps its start); a cut whose marker runs past it is dropped
+ * @returns the cuts, offsets in `JSON.stringify(text.slice(0, keep))`
+ */
+export function cutsInJson(text: string, cuts: readonly RedactionCut[], keep = text.length): RedactionCut[] {
+    return cuts.filter(([s, n]) => s + `[REDACTED:${n}]`.length <= keep).map(([s, n]) => [JSON.stringify(text.slice(0, s)).length - 1, n]);
+}
+
+/**
+ * Cuts moved by `by` characters: where a scrubbed text lands inside a longer one.
+ * @param cuts the cuts
+ * @param by the offset of the scrubbed text in the longer one
+ * @returns the moved cuts
+ */
+export function shiftCuts(cuts: readonly RedactionCut[] | undefined, by: number): RedactionCut[] {
+    return (cuts ?? []).map(([s, n]) => [s + by, n]);
+}
+
+/**
  * The line a scrub adds to a result: how many secrets were redacted and whose, never a value.
  * @param counts from a scrub
  * @returns `1 secret redacted (NAME)` or `3 secrets redacted (A, B)`, empty when nothing matched

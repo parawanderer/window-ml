@@ -2425,6 +2425,8 @@ a.out-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
   font-family: var(--mono, ui-monospace, monospace); font-size: 0.85em; line-height: inherit; cursor: default; }
 .utext-mark-open { cursor: pointer; margin: 0; vertical-align: baseline; }
 .utext-mark-open:hover, .utext-mark-open:focus-visible { background: color-mix(in srgb, var(--accent) 26%, var(--panel)); }
+/* The line under a step's Out naming the secrets the scrub took out of what its script read (`StrippedInside`). */
+.stripped-inside { margin: 4px 0 0; color: var(--fg-dim); font-size: 0.85em; }
 /* The quiet line under a message whose registered values were sent as they were (`SentAsIs`). */
 .sent-asis { margin: 2px 0 0; color: var(--fg-faint); font-size: 0.8em; cursor: default; }
 /* A LONG message, folded (user-text.tsx): its first lines, fading into the bubble, and a round chevron at the text's

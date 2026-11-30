@@ -919,9 +919,9 @@ then crosses `forModel` as every tool result does. The residual is the mask's (#
 an attached file from code (a Python cell, an isolated exec, a survey) is masked by the same rule, with the fakes of the
 run's session, before any pipe runs (`derefWhole`, `src/sw/worker-readonly-ml.ts`). When the registered values cannot be
 read, a code caller gets a `Failed` answer and never the unmasked text, and the tool's head line, which names the file,
-never reaches code. What it masks is the file's extracted text, which for a PDF no stored bytes correspond to, so a
-value the extraction split or rewrote is not matched either: a line break or a hyphen inside it, columns interleaved, a
-ligature, a value the PDF reader drops.
+never reaches code. What it masks is a text file as attached ("A text file at rest", ruling 132) and a PDF's extracted
+text, which no stored bytes correspond to, so in a PDF a value the extraction split or rewrote is not matched either: a
+line break or a hyphen inside it, columns interleaved, a ligature, a value the PDF reader drops.
 
 RULED 2026-11-22 (Shane, ruling 101), BUILT for the read and for Python's writes: the `*` became a per-secret fake
 value of the same length, and a fake or a marker written back to the file that holds the value is restored from that
@@ -1335,10 +1335,12 @@ stated in "What window-ml-host must do" below.
 
 PROPOSED 2026-11-13, from Shane's rulings in the coordinator's session (what `ml.sh` is for, the setup, per-platform
 mounts, the size limits, removing the disk, which copy is primary) and the files API (Shane's). Ruled since: one folder
-per session and the sibling deny (ruling 91, 2026-11-20) and the folder's name (the coordinator, the same day). Nothing
-of it is built: no session mounts a folder, and the host's H16 to H18 are not built. Where it disagrees with "Host
-directories in the sandbox" above, this wins: the argv refusal on `/files/` goes away, and the `ml.sh` snapshot question
-is answered by git.
+per session and the sibling deny (ruling 91, 2026-11-20) and the folder's name (the coordinator, the same day). Built
+(2026-11-29): the host's H16a (window-ml-host#62: the folder, its exclude line, and the remake of a missing `attached/`
+or `agent/`), and the worker's half of a session's own folder (its name, record and `mountForSession`,
+`docs/dev/shell.md`), with no caller yet. No session mounts a folder, and H16b, H17 and H18 are not built. Where it
+disagrees with "Host directories in the sandbox" above, this wins: the argv refusal on `/files/` goes away, and the
+`ml.sh` snapshot question is answered by git.
 
 **Use cases** (Shane's, collected as they come; the design follows them, not the other way round):
 
@@ -1384,9 +1386,9 @@ host is mounted (Shane):
   naming a mounted path) stays raw, since nothing expands `~` in `open()`. Prose that names a path without expecting
   reuse writes `~`. Where the host cannot map an argv item (H9), it fails with `/files is on disk while the host is
   connected: ~/git/proj/window-ml-files/2026-11-20-q3-sales-7c41e2/x`.
-- The folder is ignored by git by default, through `.git/info/exclude` (the clone's own list, never a committed
-  `.gitignore`), so uploads never show in `git status` or a commit unless the person moves them out. The person can
-  name another folder, inside a mount.
+- The folder is ignored by git by default, through git's `info/exclude` (the clone's own list, never a committed
+  `.gitignore`; the line as built is under "One folder per session"), so uploads never show in `git status` or a commit
+  unless the person moves them out. The person can name another folder, inside a mount.
 - How the folder is mounted is per platform, whatever works there (Shane): on macOS and Linux it is an ordinary folder
   under the workspace; Windows is open (the path rule, above).
 
@@ -1437,33 +1439,75 @@ coordinator the same day.
 - **The layout on disk.** `<workspace>/window-ml-files/` holds one folder per session, and only those. A session's
   folder holds ruling 36's layout: `attached/<handle>/<name>`, read-only to the model, and `agent/`, the run's. So
   `~/git/proj/window-ml-files/2026-11-20-q3-sales-7c41e2/attached/3fa91c2/data.csv` is that session's
-  `/files/attached/3fa91c2/data.csv`. A session's folder is made when the session first mounts the workspace with a
-  host that has H16 (`attached/` and `agent/` inside it); a session that never mounts one has no folder.
+  `/files/attached/3fa91c2/data.csv`. A session's folder is made when the session first mounts the workspace with a host
+  that has H16 (`attached/` and `agent/` inside it); a session that never mounts one has no folder. BUILT 2026-11-29
+  (window-ml-host#62, host side only):
+  - `mount` takes `uploads: "window-ml-files/<name>"`, `<name>` one path component, and `create: true` for a new
+    session. Any other `uploads` string, or `create` without `uploads`, is `BadRequest`.
+  - `create` makes `window-ml-files/` when absent, then the session's folder, `attached/` and `agent/`. A session's
+    folder already there is `Exists` and is never adopted. A call that fails part-way removes what it made, each
+    directory only while empty.
+  - Without `create`, a missing `window-ml-files/` or session's folder is `FolderGone`. A missing `attached/` or
+    `agent/` is remade empty ("What it repairs", below).
+  - A symlink, a file or anything but a directory in any of those four places is `MountRefused`, and nothing is made
+    through it. The two codes mean different things to the worker: `BadRequest` is the worker's own malformed call, and
+    `MountRefused` is a shape on the person's disk.
+  - On a `"ro"` mount, `create` is `EROFS`, as is a remount that would remake `attached/` or `agent/`, since each is a
+    write. A session whose `create` answers `EROFS` gets no folder; its `/files` stays the browser copy, which is not a
+    failed mount.
+  - The answer carries `tilde: { path, root }`, the mount's path and root with the home written `~` (`null` when not
+    under the home), for the lines that write a path with `~` (above). No call takes it back.
 - **The model still sees `/files`.** Everything that names "the folder" in this section and in H9, H14 and H16 means the
   session's own folder: H9 maps `/files/x` to `<session folder>/x`, the sync covers that folder only, and the real path
   the model is told in one line is that folder's. Nothing that runs in a session ever sees `window-ml-files/` as its
   `/files`.
-- **`.git/info/exclude`** holds one line, `/window-ml-files/`. The host writes it only when it makes a session's
-  folder and the line is absent, and leaves it in place after. A session that mounts its existing folder again never
-  writes it, even when the person deleted the line, and a workspace that is not a git repository gets no write and no
-  error. No other file is written.
+- **`.git/info/exclude`**: git's `info/exclude` for the mount holds one anchored line for the folder,
+  `/window-ml-files/` when the mount is the work tree's top. The host writes it only when it makes a session's folder
+  and the line is absent, and leaves it in place after. A session that mounts its existing folder again never writes it,
+  even when the person deleted the line, and a workspace that is not a git repository gets no write and no error. No
+  other file is written. BUILT 2026-11-29 (window-ml-host#62; its PROTOCOL.md, "The session's folder", is the full
+  statement):
+  - The file is the `info/exclude` git reads for the mount: the common git directory's, so a linked worktree's line
+    lands in the main clone's list.
+  - The line is the folder's path from the work tree's top, anchored, with every gitignore metacharacter escaped:
+    `/window-ml-files/` for a mount at the top, `/sub/window-ml-files/` for a mount at `sub`.
+  - The write is best effort and never fails the mount. It follows no link: a symlinked `.git`, `info/` or
+    `info/exclude`, or a gitfile that does not resolve, gets no line. It never creates `info/`, so a gitfile cannot aim
+    the host at a directory of its choosing; an absent `info/exclude` in an existing `info/` is created. LIMIT: a
+    repository with no `info/` directory gets no line, so the session's folder shows as untracked in `git status`.
 - **The folder's name** (RULED 2026-11-20, the coordinator): `<date>-<slug>-<id6>`, as in
   `2026-11-20-q3-sales-7c41e2`. `<date>` is the session's creation day, local time. `<slug>` is the session's title at the moment the folder is
   made, lowercased, with every run of characters outside `a-z0-9` turned into one `-`, trimmed of `-` and cut to 32
-  characters at a `-` where one falls; it is omitted, with its `-`, when the title is empty or the default. `<id6>` is
-  the first six hex characters of the session id. Readable in Finder, sorted by date in a listing, and the id part
-  tells two sessions of one title apart.
+  characters at a `-` where one falls; it is omitted, with its `-`, when the title is empty or the default, and when the
+  registry scrub cuts anything from the title (or cannot say), so a registered value never becomes a directory name.
+  `<id6>` is the first six characters of the session id, which is hex when the runtime minted it; an id that is not is
+  lowercased and stripped to `[a-z0-9]` first (AMENDED 2026-11-29, the coordinator; an empty part is omitted with its
+  `-`). Readable in Finder, sorted by date in a listing, and the id part tells two sessions of one title apart.
   - Stable under a rename: the name is fixed when the folder is made and recorded in the session's record (the folder
     name, beside the workspace's root). Renaming the session changes the panel's label, never the folder, so a path in
     a transcript, a diff or a script the person kept still names it. The panel shows the session's current title with
     the folder's name beside it.
+  - The record is keyed by the session id, and a page can name an id, so `mountForSession` mounts only for a run the
+    worker started for the person, never for a page-started run or an id a page supplied (the coordinator,
+    2026-11-29; the run's `startedBy` is required, read from the worker's own facts, `runStartedBy`). A chat session
+    has no folder: a worker chat has one tool (`read_pages`), no `ml.sh` and no cell, so nothing in it reads a folder on
+    disk, and `runStartedBy` reads it as `"page"`.
   - A collision, a directory of that name that the session's record does not name (another session whose id shares six
-    characters, or one the person made): the new folder takes the next free suffix, `-2`, `-3`, and records it. An
-    existing directory is never adopted, never written into and never merged. The session's record, never the name,
-    says which folder is a session's.
+    characters, or one the person made): the new folder takes the next free suffix, `-2`, `-3`, up to `-20`, and
+    records the name the host made. Past `-20` the mount fails: `No free folder name for this session under
+    <workspace>/window-ml-files (tried <name> to <name>-20).` An existing directory is never adopted, never written
+    into and never merged. The session's record, never the name, says which folder is a session's.
+  - A stated limit (2026-11-29): an archived session's record does not travel with it, so a session archived and then
+    restored makes `<name>-2` at its next mount, and the old folder stays, unadopted and unsynced, until the archive
+    carries the record.
   - A folder the person renamed or moved in Finder is lost to its session: the next mount finds no folder by the
     recorded name and makes a new one, and the panel says `This session's folder 2026-11-20-q3-sales-7c41e2 is gone from
-    ~/git/proj/window-ml-files; a new one was made.` The browser copy keeps working.
+    ~/git/proj/window-ml-files; a new one was made.` The browser copy keeps working. Until `mount`'s answer carries the
+    root's `~` form, the line names the raw path (`/Users/p/git/proj/window-ml-files`).
+  - A workspace mounted while the session's folder is recorded in another one gets no folder: it mounts with no
+    `uploads`, `/files` stays the browser copy there, and one line on the session says `This session's folder is
+    ~/git/proj/window-ml-files/2026-11-20-q3-sales-7c41e2; in ~/git/other, /files is the browser copy, not a folder on
+    disk.` (the coordinator, 2026-11-29; raw paths until the `~` form, as above).
 - **Sibling folders are refused by default** (ruling 91, the coordinator's addition confirmed by Shane on 2026-11-20).
   Every other folder under `window-ml-files/` lies inside the mounted workspace, so a cell or an `ml.sh` call could
   reach it by its real path. The host refuses it for every reader, by H17 below: a cell's `open()` through the mount, a
@@ -1599,13 +1643,13 @@ watch are H16, the step after H15).
 
 RULED 2026-11-13 (Shane: "fine for now", to be changed where building shows one wrong). BUILT in window-ml-host (its
 log, 2026-11-22): H1 to H8 (host#40), H9 (host#43, with the extension's side in #1873), H10 (host#45), H11 (host#51),
-H12 (host#54) and H13 (host#55); of H15, `hello` sends `mounts` and `filesArgv`, not `snapshot`. Not built: H13b,
-H14, H16, H17 and H18, and the extension does not call the mount verbs yet (`docs/dev/shell.md`). The
-coordinator's ruling (Shane, 2026-11-13): with this ruled, one host lane opens, in its own window-ml-host clone, and
-takes the scope check (H1 to H8) first, then the argv mapping (H9), then the snapshot (H10 to H14) and the `hello` flags
-(H15). It states as requirements on the host what the two sections above leave to "the `ml.sh` and window-ml-host
-owner", and settles three places where they and `SHELL.md` disagree (named where each is settled, and listed under
-"Ruled with it" at the end).
+H12 (host#54), H13 (host#55) and H16a (host#62, 2026-11-29); of H15, `hello` sends `mounts` and `filesArgv`, not
+`snapshot`. Not built: H13b, H14, H16b, H17 and H18, and the extension does not call the mount verbs yet
+(`docs/dev/shell.md`). The coordinator's ruling (Shane, 2026-11-13): with this ruled, one host lane opens, in its own
+window-ml-host clone, and takes the scope check (H1 to H8) first, then the argv mapping (H9), then the snapshot (H10 to
+H14) and the `hello` flags (H15). It states as requirements on the host what the two sections above leave to "the
+`ml.sh` and window-ml-host owner", and settles three places where they and `SHELL.md` disagree (named where each is
+settled, and listed under "Ruled with it" at the end).
 
 **One judge.** The host enforces the scope and the hard refusals, which no policy can lift, and resolves the facts. The
 worker judges free or asks with the built-in default policy and the person's policies over those facts, as it already
@@ -1633,6 +1677,8 @@ configured roots (`configure`), one list, not a second one beside it.
     for an open and its before copy, not built: no caller passes a cap yet. So 64 MiB binds today, and the host raises
     it only with a measurement.
   - `mount` takes an optional `uploads` path, relative to the mount, which must exist with `attached/` inside it.
+    AMENDED 2026-11-29 (H16a, host#62): on a host with `hello.sessionFolders`, `uploads` has the one shape
+    `window-ml-files/<name>`, and `create: true` makes it ("One folder per session", "The layout on disk").
   - Path rule, on every platform: a mount-relative path refuses `\`, a leading drive letter (`C:`) and a leading `//`.
     Named cost: a unix file whose name contains a backslash cannot be reached through a mount.
 - H2. `mount` refuses, by the resolved path and with the sentences above: a path at, under or above a reserved prefix
@@ -1805,23 +1851,24 @@ nothing into the repository.
   (`core.fsmonitor=false`, `core.pager=cat`, `GIT_OPTIONAL_LOCKS=0`), so no filter, textconv, fsmonitor or hook runs.
   Untracked files are included; ignored files are not, except the uploads folder. AMENDED 2026-11-29 (the files-host
   lane, against host main): the force-in exists (`snapshot.rs`), but `spawn` passes no uploads folder to the snapshot
-  today, so an ignored uploads folder enters no tree until the first /files host slice (H16a) passes it. The snapshot
-  runs whatever `repoConfigRunsCode` says: the belt, `--no-filters`, `--no-ext-diff` and `--no-textconv` leave no path
-  by which the repository's config runs a program, and the e3 row with a clean filter, an fsmonitor and a hook
-  configured is the pass condition for that case too. AMENDED 2026-11-13 (host lane): the belt alone was not enough,
-  since the person's global config (`git lfs install` sets `filter.lfs.clean`) also runs a program; H7's
-  `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` close that. AMENDED 2026-11-17 (host lane, found building H10): nor for
-  a spawn that writes the scratch index (`write-tree`, `read-tree`, `update-index`). The write runs the repository's
-  `post-index-change` hook, and its check of a racily clean entry reads the file through the clean filter, at the
-  entry's path from the process's directory, since `write-tree` never enters `GIT_WORK_TREE`. So each scratch spawn also
-  sets `core.hooksPath=/dev/null` and runs in, and names as `GIT_WORK_TREE`, an empty directory of the scratch store
-  (window-ml-host `src/snapshot.rs`). The changed set is the host's own stat comparison against the scratch index, not a
-  git status. AMENDED 2026-11-19 (the coordinator's call): an untracked file whose path looks like a secret (the host's
-  `facts::looks_secret`: a dotenv name other than the three templates, `*.pem`, `id_*`, a credentials directory such as
-  `.ssh` or `.aws` among its components) is never entered, inside the uploads folder or out, so it is in neither tree
-  and the diff draws no body for it. It is not silently absent: the name rule also matches ordinary files (`id_*`
-  matches `id_utils.py`), so its path joins H12's not-captured list with the reason "withheld: the name looks like a
-  secret". That list is H12's. A tracked one is H13's.
+  today, so an ignored uploads folder enters no tree until the first /files host slice (H16a) passes it. AMENDED
+  2026-11-29 (host#62): H16a passes it, the folder `files` names. The snapshot runs whatever `repoConfigRunsCode` says:
+  the belt, `--no-filters`, `--no-ext-diff` and `--no-textconv` leave no path by which the repository's config runs a
+  program, and the e3 row with a clean filter, an fsmonitor and a hook configured is the pass condition for that case
+  too. AMENDED 2026-11-13 (host lane): the belt alone was not enough, since the person's global config (`git lfs
+  install` sets `filter.lfs.clean`) also runs a program; H7's `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM` close that.
+  AMENDED 2026-11-17 (host lane, found building H10): nor for a spawn that writes the scratch index (`write-tree`,
+  `read-tree`, `update-index`). The write runs the repository's `post-index-change` hook, and its check of a racily
+  clean entry reads the file through the clean filter, at the entry's path from the process's directory, since
+  `write-tree` never enters `GIT_WORK_TREE`. So each scratch spawn also sets `core.hooksPath=/dev/null` and runs in, and
+  names as `GIT_WORK_TREE`, an empty directory of the scratch store (window-ml-host `src/snapshot.rs`). The changed set
+  is the host's own stat comparison against the scratch index, not a git status. AMENDED 2026-11-19 (the coordinator's
+  call): an untracked file whose path looks like a secret (the host's `facts::looks_secret`: a dotenv name other than
+  the three templates, `*.pem`, `id_*`, a credentials directory such as `.ssh` or `.aws` among its components) is never
+  entered, inside the uploads folder or out, so it is in neither tree and the diff draws no body for it. It is not
+  silently absent: the name rule also matches ordinary files (`id_*` matches `id_utils.py`), so its path joins H12's
+  not-captured list with the reason "withheld: the name looks like a secret". That list is H12's. A tracked one is
+  H13's.
 - H12. Bounds: no file over the diff cap (1 MiB, "The diff's cap") goes into the tree; it is compared by size and sha256
   instead. The walk stops at `WALK_CAP` (20 000) entries; past that the call's diff is null with the reason.
 - H13. The diff is `git diff-tree --no-ext-diff --no-textconv` of the two trees. Its body goes out as held output (a
@@ -1868,14 +1915,17 @@ the raw path in that sentence, so the retry it teaches works on both.
   this list agree. AMENDED 2026-11-29 (the coordinator's ruling of 2026-11-24): the watch is H16b and deferred whole;
   H16a is the folder and its exclude line. AMENDED 2026-11-20 (ruling 91): the uploads folder is the session's own
   folder, `window-ml-files/<session folder>/`, which the worker names in `mount`'s `uploads` (H1), and the exclude line
-  is `/window-ml-files/`, written once ("One folder per session").
+  is `/window-ml-files/`, written once ("One folder per session"). BUILT 2026-11-29: H16a, window-ml-host#62, with
+  `hello.sessionFolders: true` (native only; false over the hub). As built, the exclude line is written to the common
+  git directory and is the folder's path from the work tree's top, and the remount remakes a missing `attached/` or
+  `agent/`; both are stated in "One folder per session".
 - H17. PROPOSED 2026-11-20 (ruling 91; the mechanisms are the spec writer's guesses for the host lane to correct). Other
   sessions' folders are refused, by default, for every reader. The host takes the parent of `mount`'s `uploads` as the
   sessions folder and holds its device and inode beside the session's own folder's, as H6 holds `attached/`. AMENDED
   2026-11-29 (the files-host lane, against host main): that parent is the sessions folder only once `uploads` must have
-  the shape `window-ml-files/<one component>`, which H16a requires; today `uploads` may be empty or any single
-  component. Every refusal is the code `OtherSession` with the one sentence of "One folder per session", which names no
-  other session's folder.
+  the shape `window-ml-files/<one component>`, which H16a requires. AMENDED 2026-11-29: H16a requires it (host#62), and
+  holds the sessions folder's device and inode from `mount`; the refusals below are H17's, not built. Every refusal is
+  the code `OtherSession` with the one sentence of "One folder per session", which names no other session's folder.
   - A cell's request: the walk (H4) refuses a path that passes through the sessions folder into any child but the
     session's own, matched by device and inode, so a `..`, another spelling or another case reaches the same check; a
     symlink is refused by H4 already. A `list` of the sessions folder answers the session's own folder only.
@@ -2645,6 +2695,93 @@ attribute is absent: the file is still attached, its block still names its point
 the attribute's decoded value is the path. A hidden attachment carries its path, since its name is listed; the read is
 refused by the hide rule. A message stored before this is replayed as stored. It costs 32 characters and the name per
 attached file.
+
+### A text file at rest: the bytes as attached, and a scrubbed copy (ruling 132, 2026-11-29)
+
+**The ruling** (Shane, 2026-11-29, in the coordinator's session). On text being scrubbed before it is stored: "I think
+this is wrong behaviour". On this design: "Yeah I agree with this." A text file the person attaches is stored as a PDF
+is: `data` is the file as attached, and `doc` is its text with the turn scrub applied. BUILT (`sw-attach.ts`
+`holdText`).
+
+**The two rows.**
+- `data` is the file as attached, and the source for `/files`. Every read through the mount is masked with the
+  session's same-length fake, for a value registered before the attach and for one registered after it. The pointer's
+  `bytes` and `sha256` describe `data`, and so does the shelf's dedupe. Two files that differ only in a registered
+  value are therefore two pointers.
+- `doc` is the text after the turn scrub (ruling 39), with each value registered at the attach replaced by its
+  `[REDACTED:<NAME>]`. The model reads this copy.
+- When the turn scrub changes nothing, there is one row, with `doc === data`, as before. A file with no registered
+  value in it costs the store nothing more.
+- The same file attached again after a value in it is registered dedupes by `data`'s hash to the earlier pointer. That
+  pointer's `doc` was scrubbed before the value existed, so it still holds the value. It is not scrubbed again. What
+  keeps the value from the model is `forModel` on the tool's result and the turn scrub of the framed text, which is
+  scrubbed from the new attach.
+- A long paste held as `@file:"pasted text"` is the person's message, not a file: it stays one row, scrubbed as the
+  turn is.
+
+**"As attached," for text the page sent.** The client reads a text file with `TextDecoder("utf-8", { fatal: true })`
+(`decodeTextFile`), so the worker receives text, not bytes. `data` is that text encoded as UTF-8. That is the file's own
+bytes for every file the client accepts, with one exception: a leading byte-order mark, which the decoder drops. For
+such a file the pointer's `sha256` differs from the hash of the file on the person's disk, and an `ml.sh.put` writes the
+file without the mark. A file that is not valid UTF-8 is refused at the picker, as before, so no other encoding reaches
+the store.
+
+**What each reader takes.**
+
+| Reader | Copy | As |
+| --- | --- | --- |
+| the model's `dereference` tool (`derefFile`) | `doc` | as stored; its result crosses `forModel` |
+| the framed turn: a short text sent whole, a long text's outline | `doc` | as stored |
+| `/files` (Python's mount, `files.list`, `ml.fs`) | `data` | masked at read |
+| `ml.table("@file:…")` | `data`, through the mount | masked at read |
+| code's `ml.dereference` (`derefWhole`: a cell, an isolated exec, a survey) | `data` | masked at read, the mount's view |
+| `ml.sh.put` | `data` | as stored, to the person's disk, after the put's approval; the model reads none of it |
+| the run's exports (`run.md`, `run.json`) | neither: they carry the framed turn, which is `doc`'s text | — |
+| a backup's `files` tables (ruling 35, not built) | `data` | as stored, inside the backup's encryption |
+
+No reader takes `data` unmasked except two. `ml.sh.put` moves the file by its handle to the person's disk: the file
+there is the person's own, usable by the program it is for (coordinator's ruling, 2026-11-29). A backup (ruling 35, not
+built) copies it inside the backup's encryption to the person's own backup, which only a restore reads, back into the
+value store. Before this, a put of a text file wrote `[REDACTED:<NAME>]` markers to disk. For a PDF, code's
+`ml.dereference` still reads `doc`, masked, since its `data` is bytes and not text.
+
+**`chars` and `lines`** count `doc`. They are what the model is told about the file ("Text, N lines"), and the tool
+pipes `doc` line by line. A registered value holding a line break can make the two copies' line counts differ; the
+count the model is given is the count of what it reads. Code reads `data`, so for code `derefWhole` sets
+`meta.file.lines` to the line count of the masked text it reads. A `lines a-b` pipe from code counts over that same
+text. The resolver's meta carries `data`'s key for this read (`agent-loop.ts`, the `tokenSink` resolver), and like
+`doc`'s key it never reaches the model or a page.
+
+**Store quota.** `doc` is a held row like `data`, charged to the budget when the file is attached, and refused as a
+whole (`keepRefusal`) when the store cannot hold both. The per-message cap, `PDF_ATTACH_MAX` of PDFs and held text
+together, counts the attached bytes once: it is about what the person sent, not about how it is stored.
+
+**The cost (stated).** A value registered before the attach is now in the value store at rest, in `data`. A PDF's bytes
+already put it there, and so does a text file attached before the value was registered. Every reader of `data` but the
+two above masks it. The model's copy does not hold it, except in one case: the same file attached again after the value
+was registered dedupes to a pointer whose `doc` was scrubbed before the value existed ("The two rows"). There, what
+covers the value is `forModel` on the dereference tool's result and the turn scrub of the newly framed text. The
+pointer's `sha256` is a hash of `data`, the real bytes, and it reaches the model and code: with the rest of the file
+known, it confirms a guessed value offline, so a short or guessable secret is not protected by the mask (accepted,
+Shane, 2026-11-29). A registered value in an attached text file can now land in the workspace by an `ml.sh.put`, as a
+PDF's bytes already can; a later `ml.sh` read of it is scrubbed on the way to the model, as every program's output is.
+
+**Ruling 113 (the masked file).** The masker reads the person's real bytes for an attachment as it does for any other
+file. Before this it would have got a text whose values registered at the attach were already `[REDACTED:<NAME>]`
+markers. Those markers are a different length from the value, sit inside the value's grammar, and leave the original
+nowhere to be read. With `data` kept, a masked attached `.env` shows its keys with same-length fakes made from the real
+values, from the one masker over the one copy. The write-back does not arise for an attachment: `attached/` is
+read-only (EROFS), so a copy written from a read lands in `agent/` as a file of fakes, as ruling 113 states for any
+copy.
+
+**Upgrade.** A text file stored before this has one row (`doc === data`) holding the scrubbed text, and its original is
+gone. It stays as it is. The mount serves the scrubbed text, masking any value registered later, and the person sees
+`[REDACTED:<NAME>]` where a value registered at the attach was. Attaching that file's original again makes a second
+pointer, because the old `sha256` is of the scrubbed text. That is accepted.
+
+**Tests.** `tests/text-file-at-rest.test.mjs` (the rows, the dedupe, the refusal, the paste, each reader over the real
+store and turn scrub, the line counts, the upgrade), `tests/turn-scrub-paths.test.mjs` (the two rows from a run's first
+and later message), `tests/ml-sh-redteam.test.mjs` (a put writes the text as attached).
 
 ## Open
 
