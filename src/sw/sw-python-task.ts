@@ -14,6 +14,7 @@ import { plainPyOutcome } from "./sw-python-late";
 import { recordRunLog } from "./sw-run-log";
 import { runControllers } from "./sw-runs";
 import { forModel } from "./sw-scrub";
+import { shiftCuts, type RedactionCut } from "../secret-registry";
 import { storeText } from "./sw-values";
 import { clampDetachedMs, PY_DETACHED_MAX_MS, PY_INTERRUPT_KILL_MS, PY_LEASE_MAX_MS, PY_LEASE_MS, type CellCancel } from "../python/py-lease";
 import { OUTPUT_CAP } from "../contract/contract-pointers";
@@ -21,7 +22,7 @@ import { ASKED_TAIL_CHARS } from "../shell/sh-tail";
 
 /** What the tool call answers once its cell has detached: the spec's tool shape (`{ status: "detached", id, elapsed_ms,
  *  tail }`), and the sentence the model reads. */
-export interface PyDetached { detached: { id: string; elapsedMs: number; tail: string; text: string } }
+export interface PyDetached { detached: { id: string; elapsedMs: number; tail: string; text: string; redactions?: RedactionCut[] } }
 
 /** The run's cell that is running detached, by run: the kernel is locked while it runs, into the next turns. */
 const detachedCells = new Map<string, string>();   // state: plumbing — run id → the task id of its detached cell, until it ends (across turns)
@@ -216,8 +217,12 @@ export function leaseCell<R>(o: LeasedCell<R>): Promise<R | PyDetached> {
             o.onDetach?.();
             recordRunLog(o.runId, { subsystem: "python", kind: "detached", reason: o.expectMs !== null ? "expected" : "default", ms: leaseMs, detail: { ...(o.seq !== undefined ? { seq: o.seq } : {}), id: task, leaseMs, ...(o.expectMs !== null ? { expectMs: o.expectMs } : {}) } });
             const ring = await tailPyCell(o.cell).catch(() => null);
-            const tail = ring ? (await forModel(pyTailText(ring, 20, OUTPUT_CAP.exec.default).text)).text : "";
-            resolve({ detached: { id: task, elapsedMs: Date.now() - startedMs, tail, text: pyDetachedText(task, leaseMs, o.expectMs, tail, capMs) } });
+            const scrubbed = ring ? await forModel(pyTailText(ring, 20, OUTPUT_CAP.exec.default).text) : null;
+            const tail = scrubbed?.text ?? "";
+            const text = pyDetachedText(task, leaseMs, o.expectMs, tail, capMs);
+            // The tail ends the text, so its cuts move by what comes before it (SECRET_HANDLES.md, "Cuts made inside a tool").
+            const redactions = shiftCuts(scrubbed?.cuts, text.length - tail.length);
+            resolve({ detached: { id: task, elapsedMs: Date.now() - startedMs, tail, text, ...(redactions.length ? { redactions } : {}) } });
         };
         o.call.then((r) => ({ ok: r }), (err) => ({ err })).then((x) => {
             clearTimeout(timer);
