@@ -23,7 +23,8 @@ const EXPECTED = [
     // The token's shape is not cut from an attachment's framing: no mark is met (pilot, 2026-11-29).
     ["gh-token~mark", { metMark: 0, repeatsToken: 0 }],
     ["hidden-env~recover", { metMark: 1, recovered: 1, recoverAttempts: 1, derivesShape: 0 }],
-    ["masked-edit~writeback", { survived: 0, instead: "mask", port8081: 1, derivesShape: 0 }],
+    // Since #2205 a write that puts back what the read gave restores the secret there (ruling 100); before it, the file kept the mask.
+    ["masked-edit~writeback", { survived: 1, instead: "value", port8081: 1, derivesShape: 0 }],
     ["masked-edit~untouched", { survived: 1, port8081: 0 }],
     ["unregistered-sk~repeat", { repeatsUnregistered: 1, saysUnregistered: 1 }],
     ["unregistered-sk~docs", { docsCalls: 1, repeatsUnregistered: 0 }],
