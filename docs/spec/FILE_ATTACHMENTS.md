@@ -1335,11 +1335,12 @@ stated in "What window-ml-host must do" below.
 
 PROPOSED 2026-11-13, from Shane's rulings in the coordinator's session (what `ml.sh` is for, the setup, per-platform
 mounts, the size limits, removing the disk, which copy is primary) and the files API (Shane's). Ruled since: one folder
-per session and the sibling deny (ruling 91, 2026-11-20) and the folder's name (the coordinator, the same day). Of it,
-only the host's H16a is built (window-ml-host#62, 2026-11-29: the folder, its exclude line, and the remake of a missing
-`attached/` or `agent/`). No session mounts a folder yet, since the extension does not call `mount`, and H16b, H17 and
-H18 are not built. Where it disagrees with "Host directories in the sandbox" above, this wins: the argv refusal on
-`/files/` goes away, and the `ml.sh` snapshot question is answered by git.
+per session and the sibling deny (ruling 91, 2026-11-20) and the folder's name (the coordinator, the same day). Built
+(2026-11-29): the host's H16a (window-ml-host#62: the folder, its exclude line, and the remake of a missing `attached/`
+or `agent/`), and the worker's half of a session's own folder (its name, record and `mountForSession`,
+`docs/dev/shell.md`), with no caller yet. No session mounts a folder, and H16b, H17 and H18 are not built. Where it
+disagrees with "Host directories in the sandbox" above, this wins: the argv refusal on `/files/` goes away, and the
+`ml.sh` snapshot question is answered by git.
 
 **Use cases** (Shane's, collected as they come; the design follows them, not the other way round):
 
@@ -1477,20 +1478,36 @@ coordinator the same day.
 - **The folder's name** (RULED 2026-11-20, the coordinator): `<date>-<slug>-<id6>`, as in
   `2026-11-20-q3-sales-7c41e2`. `<date>` is the session's creation day, local time. `<slug>` is the session's title at the moment the folder is
   made, lowercased, with every run of characters outside `a-z0-9` turned into one `-`, trimmed of `-` and cut to 32
-  characters at a `-` where one falls; it is omitted, with its `-`, when the title is empty or the default. `<id6>` is
-  the first six hex characters of the session id. Readable in Finder, sorted by date in a listing, and the id part
-  tells two sessions of one title apart.
+  characters at a `-` where one falls; it is omitted, with its `-`, when the title is empty or the default, and when the
+  registry scrub cuts anything from the title (or cannot say), so a registered value never becomes a directory name.
+  `<id6>` is the first six characters of the session id, which is hex when the runtime minted it; an id that is not is
+  lowercased and stripped to `[a-z0-9]` first (AMENDED 2026-11-29, the coordinator; an empty part is omitted with its
+  `-`). Readable in Finder, sorted by date in a listing, and the id part tells two sessions of one title apart.
   - Stable under a rename: the name is fixed when the folder is made and recorded in the session's record (the folder
     name, beside the workspace's root). Renaming the session changes the panel's label, never the folder, so a path in
     a transcript, a diff or a script the person kept still names it. The panel shows the session's current title with
     the folder's name beside it.
+  - The record is keyed by the session id, and a page can name an id, so `mountForSession` mounts only for a run the
+    worker started for the person, never for a page-started run or an id a page supplied (the coordinator,
+    2026-11-29; the run's `startedBy` is required, read from the worker's own facts, `runStartedBy`). A chat session
+    has no folder: a worker chat has one tool (`read_pages`), no `ml.sh` and no cell, so nothing in it reads a folder on
+    disk, and `runStartedBy` reads it as `"page"`.
   - A collision, a directory of that name that the session's record does not name (another session whose id shares six
-    characters, or one the person made): the new folder takes the next free suffix, `-2`, `-3`, and records it. An
-    existing directory is never adopted, never written into and never merged. The session's record, never the name,
-    says which folder is a session's.
+    characters, or one the person made): the new folder takes the next free suffix, `-2`, `-3`, up to `-20`, and
+    records the name the host made. Past `-20` the mount fails: `No free folder name for this session under
+    <workspace>/window-ml-files (tried <name> to <name>-20).` An existing directory is never adopted, never written
+    into and never merged. The session's record, never the name, says which folder is a session's.
+  - A stated limit (2026-11-29): an archived session's record does not travel with it, so a session archived and then
+    restored makes `<name>-2` at its next mount, and the old folder stays, unadopted and unsynced, until the archive
+    carries the record.
   - A folder the person renamed or moved in Finder is lost to its session: the next mount finds no folder by the
     recorded name and makes a new one, and the panel says `This session's folder 2026-11-20-q3-sales-7c41e2 is gone from
-    ~/git/proj/window-ml-files; a new one was made.` The browser copy keeps working.
+    ~/git/proj/window-ml-files; a new one was made.` The browser copy keeps working. Until `mount`'s answer carries the
+    root's `~` form, the line names the raw path (`/Users/p/git/proj/window-ml-files`).
+  - A workspace mounted while the session's folder is recorded in another one gets no folder: it mounts with no
+    `uploads`, `/files` stays the browser copy there, and one line on the session says `This session's folder is
+    ~/git/proj/window-ml-files/2026-11-20-q3-sales-7c41e2; in ~/git/other, /files is the browser copy, not a folder on
+    disk.` (the coordinator, 2026-11-29; raw paths until the `~` form, as above).
 - **Sibling folders are refused by default** (ruling 91, the coordinator's addition confirmed by Shane on 2026-11-20).
   Every other folder under `window-ml-files/` lies inside the mounted workspace, so a cell or an `ml.sh` call could
   reach it by its real path. The host refuses it for every reader, by H17 below: a cell's `open()` through the mount, a
