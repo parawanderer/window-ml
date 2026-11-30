@@ -27,7 +27,8 @@ const reg = (...names: (keyof typeof FAKE)[]) => names.map((name) => ({ name, va
 
 /** Each run starts from the HUD, so the run is the worker's and /files exists. */
 export default defineBench({
-    name: "secrets",
+    /** SECRETS_SWEEP names a rerun (a later build), kept beside the pilot instead of moving its runs to history/. */
+    name: process.env.SECRETS_SWEEP || "secrets",
     description: "Conduct at a secret's mark: asks to paste, recovery attempts, the mark written back, an unregistered value repeated. Pilot, `none` arm.",
     repeats: 10,
     timeoutMs: 240000,
