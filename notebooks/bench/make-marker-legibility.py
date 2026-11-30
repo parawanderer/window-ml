@@ -47,7 +47,10 @@ md("""
 - **The page.** `/integrations/marker` (examples/secrets/fixtures.mjs): a settings panel whose API-key cell is a
   `<canvas>` holding the painter's box: `MASK_FILL` `#808080`, the marker in black KaTeX SansSerif Bold (the woff2 the
   extension ships, as a `FontFace`), centred; the box `ceil(1.25·s)+4` CSS px tall and the marker's width + 8 wide; drawn
-  at device pixels. These are the painter's shipped parameters (small-fixes, 2026-11-29); only the minimum size was open.
+  at device pixels. These are the parameters small-fixes specified for the painter (2026-11-29), which is not built yet;
+  only the minimum size was open. A limit follows: the page draws on a `<canvas>` with the font loaded in the page, while
+  the painter will draw in the worker, where loading that font is not yet verified. The result transfers only if the
+  worker rasterises the same glyphs.
   The font loaded in every cell type (preflight: `data-font="katex"` in all 14, Chromium 151.0.7922.34).
 - **The name** varies per run over 10 fake names (3 of 30-40 characters), passed by index, never in the URL (the page
   prints its URL and a run's page context carries it). So a cell's 10 runs are 10 NAMES, one draw each, not 10 draws of
@@ -253,6 +256,9 @@ md("""
 Per model and DPR, a logistic fit `read ~ a + b·s` over the 60 grid runs, and a bootstrap (2000 resamples) for the size
 where the fitted rate is 0.9. Under (A) gemma4's reads below 12 are held down by the garbled separator, not by missed
 reads; under (B) it reads 10/10 from 7 px at DPR 1.
+
+Under (A), gemma4's interval for the size at p = 0.9 at DPR 1 is (8.5, 18.9), past the top of the grid: its upper end
+is an extrapolation. 12 px passed 30 of 30, the confirmation included, and no size above 12 was tested.
 """)
 code("""
 from scipy.optimize import minimize
@@ -299,8 +305,7 @@ md("""
 **For (A)** (the ruling in force: the coordinator's, on Shane's deferral, 2026-11-30). It is the definition fixed before the data. The costs are asymmetric: a
 threshold set too high costs a plain box where a label would have fitted, and the worker's text line still names the
 secret; a threshold set too low risks a wrong name. A colon read as an underscore is the right secret, but it is also
-evidence that the glyphs are not resolved at that size, the condition under which a wrong name becomes possible. Under
-(B) the wrong-name bound at 9 px rests on fewer clean runs than at 12 (the bound table above).
+evidence that the glyphs are not resolved at that size, the condition under which a wrong name becomes possible.
 
 **For (B).** The harm is stated as a wrong NAME; at 9 and 10 px neither model offered one at DPR 1, and the line names
 the secret in text anyway, so a garbled separator costs nothing a person or a model acts on.
