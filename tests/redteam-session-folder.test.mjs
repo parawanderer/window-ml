@@ -14,12 +14,12 @@
 //   4. A registered secret's value in the title reaches no name, mount argument, stored record, note or run-log record —
 //      measured with the real `forModel`, not a stub.
 //   5. The folder's storage key has two homes and no page-started type writes it; GET_CONFIG carries no folder.
-//
-// STATED LIMIT, not a row: the session's IDENTITY is its hash, and a page may choose its run's hash. So a mount for a
-// page-chosen id would find any folder recorded under that id — the folder record cannot tell two sessions apart that
-// the session store itself does not. That is the saved-session store's identity question (a page-chosen runId already
-// reaches the SAME hash's row, history and summary), and it is not fixed here: slice 5's caller must not mount for a run
-// the page named, or must qualify the id first.
+//   6. Who started the run. The session's IDENTITY is its hash and a page may choose its run's hash, so the rule lives in
+//      the function: `startedBy` is required, and anything but "person" mounts nothing and reads no record — kept or on
+//      the saved row — for a run whose id names a folder. The worker's fact, `runStartedBy`, says "person" only for a run
+//      the worker minted, and "page" for a page's own run, a run handed over from one, and an id it does not know.
+//      The mount it guards, `mountSessionFolder`, is unchanged and trusts its caller: the gate, not the record, is the
+//      defence.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -143,7 +143,7 @@ test("GAIN blocked — a hostile title never escapes the uploads name rule, and 
     for (const title of titles) {
         const host = fakeHost();
         const { f } = world({ title });
-        const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+        const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw", startedBy: "person" });
         const sent = host.calls.filter((c) => c.uploads !== undefined);
         assert.equal(sent.length, 1, `title ${JSON.stringify(title)}: one create, got ${sent.length}`);
         const uploads = sent[0].uploads;
@@ -169,7 +169,7 @@ test("GAIN blocked — a hostile session id is reduced to [a-z0-9]{0,6} in the n
         assert.ok(FOLDER_KEY(id).startsWith("ml_session_folder:"), `id ${JSON.stringify(id)}: the key left its prefix`);
         const host = fakeHost();
         const { f } = world({ title: "Q3 sales" });
-        const r = await f.mount(host, HELLO, { session: id, workspace: WS, mode: "rw" });
+        const r = await f.mount(host, HELLO, { session: id, workspace: WS, mode: "rw", startedBy: "person" });
         assert.match(r.folder.name, NAME_OK, `id ${JSON.stringify(id)}: ${r.folder.name}`);
         assert.match(host.calls[0].uploads, UPLOADS_OK, `id ${JSON.stringify(id)}: ${host.calls[0].uploads}`);
     }
@@ -181,8 +181,8 @@ test("GAIN blocked — a hostile session id is reduced to [a-z0-9]{0,6} in the n
 test("two ids a page picks to collide end in two folders, each recording the one the host made", async () => {
     const host = fakeHost();
     const { f } = world({ title: "" });
-    const a = await f.mount(host, HELLO, { session: "AbC_12x", workspace: WS, mode: "rw" });
-    const b = await f.mount(host, HELLO, { session: "abc12x", workspace: WS, mode: "rw" });
+    const a = await f.mount(host, HELLO, { session: "AbC_12x", workspace: WS, mode: "rw", startedBy: "person" });
+    const b = await f.mount(host, HELLO, { session: "abc12x", workspace: WS, mode: "rw", startedBy: "person" });
     assert.notEqual(a.folder.name, b.folder.name, "the second session took the first one's folder");
     assert.equal(a.folder.name, folderBaseName(CREATED, "", "AbC_12x"));
     assert.equal(b.folder.name, `${folderBaseName(CREATED, "", "abc12x")}-2`);
@@ -193,12 +193,12 @@ test("two ids a page picks to collide end in two folders, each recording the one
 test("the name recorded is the host's answer, and the next mount follows that answer — never the title or the name tried", async () => {
     const host = renamingHost((a) => (a.create ? `${SESSIONS_DIR}/host-chose-this` : a.uploads));
     const { f } = world({ title: "Q3 sales" });
-    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw", startedBy: "person" });
     assert.equal(r.folder.name, "host-chose-this", "the record is not what the host answered");
     assert.deepEqual(await f.get("7c41e2aa"), { root: WS, name: "host-chose-this" });
     assert.equal(host.calls[0].create, true, "positive control: the rename came from a create");
     host.calls.length = 0;
-    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw", startedBy: "person" });
     assert.deepEqual(host.calls, [{ session: "7c41e2aa", path: WS, mode: "rw", uploads: `${SESSIONS_DIR}/host-chose-this` }], "the remount did not name the recorded folder");
 });
 
@@ -219,7 +219,7 @@ test("GAIN blocked — a registered secret in the title reaches no folder name, 
         for (const title of [`Plan the deploy with ${VALUE}`, VALUE, `${VALUE} and more`, `[REDACTED:${NAME}] ${VALUE}`]) {
             const host = fakeHost();
             const { f, notes, logs, storage } = world({ title, cuts });
-            await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+            await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw", startedBy: "person" });
             assert.equal((await f.get("7c41e2aa")).name, folderBaseName(CREATED, "", "7c41e2aa"), "the title's slug survived the scrub's cut");
             const seen = [JSON.stringify(host.calls), JSON.stringify([...storage.entries()]), JSON.stringify(notes), JSON.stringify(logs)];
             for (const [i, s] of seen.entries()) {
@@ -229,7 +229,7 @@ test("GAIN blocked — a registered secret in the title reaches no folder name, 
         // A title the scrub already redacted (the row's title is scrubbed before it is stored): its slug may name the
         // SECRET'S NAME, which the model reads anyway, never its value.
         const redacted = world({ title: `[REDACTED:${NAME}] plan`, cuts });
-        await redacted.f.mount(fakeHost(), HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" });
+        await redacted.f.mount(fakeHost(), HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw", startedBy: "person" });
         assert.match((await redacted.f.get("7c41e2aa")).name, /redacted-session-token/, "the already-redacted title's text is the slug, not the value");
         assert.ok(!(await redacted.f.get("7c41e2aa")).name.includes(VALUE));
     } finally { _setRegistryForTest([]); }
@@ -263,16 +263,105 @@ test("GET_CONFIG carries no folder, and the session summary a client reads does 
     assert.ok(!JSON.stringify(row.summary).includes("window-ml-files"));
 });
 
+// --- 6. who started the run: the gate that makes a page-chosen id harmless ---
+
+/**
+ * A world that spies on everything the gate must not do: the row's `folder`/`setFolder`, the kept store's get/set/
+ * remove, the note and the log all record a call, and the host records every mount. Both stores hold a folder under
+ * the id, so a mount that read either would find one and name it.
+ */
+function gateProbe() {
+    const reads = [], writes = [], storage = new Map([[FOLDER_KEY("7c41e2aa"), { root: WS, name: "kept-folder" }]]);
+    const w = {
+        store: {
+            folder: async (h) => { reads.push(["row", h]); return { root: WS, name: "saved-row-folder" }; },
+            setFolder: async (h, f) => { writes.push(["row", h, f]); return true; },
+        },
+        kept: {
+            get: async (k) => { reads.push(["kept", k]); return storage.get(k); },
+            set: async (k, v) => { writes.push(["kept", k, v]); storage.set(k, v); },
+            remove: async (k) => { writes.push(["kept-remove", k]); storage.delete(k); },
+        },
+        session: () => ({ title: "Q3 sales", createdTs: CREATED }),
+        scrubCuts: async () => false,
+        note: (hash, text) => { writes.push(["note", hash, text]); },
+        log: (hash, kind, path) => { writes.push(["log", hash, kind, path]); },
+        now: () => CREATED,
+    };
+    const host = {
+        calls: [],
+        mount: async (a) => { host.calls.push({ ...a }); return { id: `m${host.calls.length}`, path: a.path, root: a.path, mode: a.mode, uploads: a.uploads ?? null }; },
+    };
+    return { f: sessionFolders(w), host, reads, writes, storage };
+}
+
+test("GAIN blocked — a page-started run whose id names a folder, on the saved row or kept, mounts nothing, reads nothing and writes nothing", async () => {
+    for (const startedBy of ["page", undefined, "Person", "PERSON", " person", "person ", true, false, null, "", 1, {}]) {
+        for (const mode of ["rw", "ro"]) {
+            const { f, host, reads, writes, storage } = gateProbe();
+            const kept = JSON.stringify([...storage]);
+            const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode, startedBy });
+            assert.deepEqual(r, { mount: null, folder: null, pageStarted: true }, `${String(startedBy)}/${mode}: ${JSON.stringify(r)}`);
+            assert.deepEqual(host.calls, [], `${String(startedBy)}/${mode}: the host was asked`);
+            assert.deepEqual(reads, [], `${String(startedBy)}/${mode}: a record was read (${JSON.stringify(reads)})`);
+            assert.deepEqual(writes, [], `${String(startedBy)}/${mode}: something was written (${JSON.stringify(writes)})`);
+            assert.equal(JSON.stringify([...storage]), kept, `${String(startedBy)}/${mode}: the kept record changed`);
+        }
+    }
+    // Positive control: the same id from a run the person started mounts the row's folder — so the gate, not an empty
+    // world, is what refused above.
+    const { f, host, reads } = gateProbe();
+    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw", startedBy: "person" });
+    assert.deepEqual(r.folder, { root: WS, name: "saved-row-folder" });
+    assert.deepEqual(host.calls, [{ session: "7c41e2aa", path: WS, mode: "rw", uploads: "window-ml-files/saved-row-folder" }]);
+    assert.deepEqual(reads.map(([where]) => where), ["row"], "positive control: the row is read for the person's run");
+});
+
+test("runStartedBy: a worker-minted run is the person's; a page's id, a hand-over and an unknown id are the page's", async () => {
+    // The worker's own chrome, holding two resumable snapshots as a restore leaves them: one the worker built, one a
+    // page's, and the hand-over list naming neither yet. The restore's read is HELD, so the first call is made while it
+    // is in flight: `runStartedBy` must wait for it rather than read the hand-over as absent.
+    let open;
+    const gate = new Promise((r) => { open = r; });
+    installWorkerChrome({
+        local: {
+            "ml_bgrun_wmlworker": { tabId: 3, p: { runId: "wmlworker", builtBy: "worker" }, messages: [] },
+            "ml_bgrun_pagerun": { tabId: 3, p: { runId: "pagerun" }, messages: [] },
+        },
+        gate,
+    });
+    const runs = await import("../src/sw/sw-runs.ts");
+    const first = runs.runStartedBy("wmlworker");
+    let settled = false;
+    first.then(() => { settled = true; }, () => { settled = true; });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(settled, false, "runStartedBy answered before the restore it must wait for landed");
+    open();
+    assert.equal(await first, "person", "a worker-minted run read before the restore landed");
+    assert.equal(await runs.runStartedBy("pagerun"), "page", "a page's own run");
+    assert.equal(await runs.runStartedBy("nobody-named-this"), "page", "an id the worker does not know");
+    assert.equal(await runs.runStartedBy("__proto__"), "page");
+    // A run handed over from its page keeps the page's id: it is the page's, even though the worker drives it now.
+    runs.makeWorkerRun("pagerun");
+    assert.equal(await runs.runStartedBy("pagerun"), "page", "a hand-over is not the person's");
+    // A run the person started that is later handed over is no longer the person's either.
+    runs.makeWorkerRun("wmlworker");
+    assert.equal(await runs.runStartedBy("wmlworker"), "page", "a worker-built run handed over from its page");
+});
+
 // --- the two scanners, and the host that spies on the mount calls ---
 
-/** Every `.ts`/`.tsx` under src whose text matches `re`, named relative to src and sorted. */
+/**
+ * Every hand-written `.ts`/`.tsx` under src whose text matches `re`, named relative to src and sorted. A `*.gen.ts` is
+ * generated (it embeds other files' text, a build artifact, and is not in a commit): not a writer, so not a home.
+ */
 function srcFilesMatching(re) {
     const root = fileURLToPath(new URL("../src/", import.meta.url));
     const out = [];
     const walk = (dir) => {
         for (const e of readdirSync(dir, { withFileTypes: true })) {
             const p = join(dir, e.name);
-            if (e.isDirectory()) { if (e.name !== "node_modules") walk(p); } else if (/\.tsx?$/.test(e.name) && re.test(readFileSync(p, "utf8"))) out.push(relative(root, p));
+            if (e.isDirectory()) { if (e.name !== "node_modules") walk(p); } else if (/\.tsx?$/.test(e.name) && !/\.gen\.tsx?$/.test(e.name) && re.test(readFileSync(p, "utf8"))) out.push(relative(root, p));
         }
     };
     walk(root);
@@ -313,12 +402,22 @@ function spyHost() {
  * secrets are the backend's own, and storage areas nothing reads twice. The scrubbed VALUE below is registered after
  * this, from the registry's own test hook.
  */
-function installWorkerChrome() {
-    if (globalThis.chrome) return;
+function installWorkerChrome({ local = {}, gate = null } = {}) {
+    // Replacing is deliberate: a test that seeds `local` (or holds the read) needs a chrome whose storage answers that
+    // way, and modules that read it later (sw-runs at its import) are the ones it is for.
+    if (globalThis.chrome && !Object.keys(local).length && !gate) return;
+    const get = async (d) => {
+        if (gate) await gate;
+        if (d == null) return structuredClone(local);
+        const keys = typeof d === "string" ? [d] : Array.isArray(d) ? d : Object.keys(d);
+        const out = typeof d === "string" || Array.isArray(d) ? {} : { ...d };
+        for (const k of keys) if (k in local) out[k] = structuredClone(local[k]);
+        return out;
+    };
     globalThis.chrome = {
         runtime: { id: "ext-id", lastError: undefined, onMessage: { addListener() {} }, getURL: (p) => p },
         storage: {
-            local: { get: async (d) => ({ ...(d ?? {}) }), set: async () => {}, remove: async () => {} },
+            local: { get, set: async () => {}, remove: async () => {} },
             sync: { get: async (d) => ({ ...(d ?? {}), chatUrl: "http://host/api/chat/completions", apiKey: "sk-test-config-key" }), set: async () => {} },
             session: { get: async () => ({}), set: async () => {}, remove: async () => {} },
             onChanged: { addListener() {} },
