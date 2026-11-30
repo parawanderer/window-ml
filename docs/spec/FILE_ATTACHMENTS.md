@@ -1460,7 +1460,8 @@ coordinator the same day.
   session's own folder: H9 maps `/files/x` to `<session folder>/x`, the sync covers that folder only, and the real path
   the model is told in one line is that folder's. Nothing that runs in a session ever sees `window-ml-files/` as its
   `/files`.
-- **`.git/info/exclude`** holds one line, `/window-ml-files/`. The host writes it only when it makes a session's folder
+- **`.git/info/exclude`**: git's `info/exclude` for the mount holds one anchored line for the folder,
+  `/window-ml-files/` when the mount is the work tree's top. The host writes it only when it makes a session's folder
   and the line is absent, and leaves it in place after. A session that mounts its existing folder again never writes it,
   even when the person deleted the line, and a workspace that is not a git repository gets no write and no error. No
   other file is written. BUILT 2026-11-29 (window-ml-host#62; its PROTOCOL.md, "The session's folder", is the full
@@ -1625,9 +1626,9 @@ watch are H16, the step after H15).
 
 RULED 2026-11-13 (Shane: "fine for now", to be changed where building shows one wrong). BUILT in window-ml-host (its
 log, 2026-11-22): H1 to H8 (host#40), H9 (host#43, with the extension's side in #1873), H10 (host#45), H11 (host#51),
-H12 (host#54) and H13 (host#55); of H15, `hello` sends `mounts` and `filesArgv`, not `snapshot`. Not built: H13b, H14,
-H16, H17 and H18, and the extension does not call the mount verbs yet (`docs/dev/shell.md`). Since built: H16a (host#62,
-2026-11-29). The coordinator's ruling (Shane, 2026-11-13): with this ruled, one host lane opens, in its own
+H12 (host#54), H13 (host#55) and H16a (host#62, 2026-11-29); of H15, `hello` sends `mounts` and `filesArgv`, not
+`snapshot`. Not built: H13b, H14, H16b, H17 and H18, and the extension does not call the mount verbs yet
+(`docs/dev/shell.md`). The coordinator's ruling (Shane, 2026-11-13): with this ruled, one host lane opens, in its own
 window-ml-host clone, and takes the scope check (H1 to H8) first, then the argv mapping (H9), then the snapshot (H10 to
 H14) and the `hello` flags (H15). It states as requirements on the host what the two sections above leave to "the
 `ml.sh` and window-ml-host owner", and settles three places where they and `SHELL.md` disagree (named where each is
