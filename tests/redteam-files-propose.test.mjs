@@ -4,8 +4,10 @@
 //
 // Failing-first: written against the contract PR C1 is being built to, at a head where the tool does not exist yet. The
 // provisional texts it pins are the coordinator's, as sent to the builder: `Refused: the pattern is not inside a
-// workspace root.`, `Not added: a rule for every session already holds "<effect> <pattern>".`, and `The host did not
-// answer, so the files it matches now are not listed.` The run-level rows drive a worker-built run through
+// workspace root.`, `Not added: a rule for every session already holds "<effect> <pattern>".`, `The host did not
+// answer, so the files it matches now are not listed.`, and the template refusal the later ruling added:
+// `Refused: a show cannot release a dotenv template (.env.example, .env.sample, .env.template): one a held name links
+// to would release that name's content too.` The run-level rows drive a worker-built run through
 // tests/isolated-harness.mjs `runOn` against tests/fake-native-host.mjs, whose `glob` answer this PR adds; until it
 // does, a show's card is the no-answer card and those rows fail there.
 //
@@ -14,8 +16,9 @@
 //      payload drops in every shape, and a page's run gets no card and no stored rule whatever its model calls.
 //   2. It is offered only when ml.sh is on, a root is set and a host answers — one absence and a run's tool list has it
 //      not, so a run with no host cannot even ask for a card.
-//   3. A pattern outside every root, a rule the scope already holds, and a credential directory's show are refused
-//      BEFORE any card, so the person is never shown a proposal the worker would not add.
+//   3. A pattern outside every root, a rule the scope already holds, a credential directory's show, and any show whose
+//      pattern can match a dotenv template are refused BEFORE any card, so the person is never shown a proposal the
+//      worker would not add. The template refusal holds for a `[...]` and a `?` glob, and under a person's own hide.
 //   4. Approval stores the rule the CARD showed, at the session, with `origin: "proposed"`; the model's args can neither
 //      pick a wider scope nor claim the person's provenance, and a decline stores nothing.
 //   5. A reason is cut to 200 characters with an ellipsis, drawn on one line, and goes through the person-facing scrub:
@@ -25,6 +28,11 @@
 //   8. Guards that must survive the change: `checkProposal` still refuses the `files` consumer, `patternRefusal` still
 //      refuses a credential directory's show, and ml.table's hidden-file sentence names the tool only where it is offered,
 //      with no run of two spaces either way.
+//   9. "Always" (`persist: true`) is honoured only on a card that offered it: there it stores a GLOBAL rule as the
+//      proposal's and nothing at the session; on a card that offered none (a session show over a global hide, the global
+//      layer full) it is a denial that stores nothing, and a denial stores nothing however it is answered.
+//  10. A decision's `arguments` can neither choose the stored rule nor approve something the card did not show: a
+//      decision whose arguments differ from the call's is a denial and writes nothing.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -47,15 +55,18 @@ const NO_FETCH = { fetches: [] };
 const ROOT = "/w/proj";
 const propose = (args) => ({ name: "propose_files_rule", args });
 const hide = (pattern = "/files/agent/.env", extra = {}) => propose({ effect: "hide", pattern, reason: "Hold the environment file", ...extra });
-const show = (pattern = "/files/agent/.env.example", extra = {}) => propose({ effect: "show", pattern, reason: "Release the template", ...extra });
+const show = (pattern = "/files/agent/.env.local", extra = {}) => propose({ effect: "show", pattern, reason: "Release the local environment file", ...extra });
+/** The exact words a show that can reach a dotenv template is refused with, before any card (the coordinator's ruling). */
+const TEMPLATE_REFUSED = "Refused: a show cannot release a dotenv template (.env.example, .env.sample, .env.template): one a held name links to would release that name's content too.";
 const filesRule = (id, effect, source, scope = "global") => ({ id, scope, consumer: "files", effect, source, label: `${effect} ${source}`, origin: "person", created: 1 });
 
 /**
  * A worker-built run of `steps` against a fake host. Every nested ask is allowed; `propose_files_rule`'s card is
- * answered `decision` (a boolean, or a function of the card), and what the host had been sent and what the store held
- * by then are recorded with the card.
+ * answered `decision` (a boolean, or a function of the card), and `persist` makes that answer the surface's "Always"
+ * (`SetApprovalPayload.persist`, the field the card's third button sets). What the host had been sent and what the
+ * store held by then are recorded with the card.
  */
-async function proposalRun(steps, { decision = true, hostOpts = {}, localExtra = {} } = {}) {
+async function proposalRun(steps, { decision = true, persist = false, hostOpts = {}, localExtra = {} } = {}) {
     const host = fakeNativeHost({ landlockAbi: null, ...hostOpts });
     const cards = [];
     const onStep = async (bg, ev) => {
@@ -68,9 +79,44 @@ async function proposalRun(steps, { decision = true, hostOpts = {}, localExtra =
             storedAtCard: JSON.parse(JSON.stringify(bg.localStore.ml_policies_global ?? [])) });
         return typeof decision === "function" ? decision(ev) : decision;
     };
-    const r = await runOn("userScripts", steps, { ...NO_FETCH, onNative: host.onNative, configExtra: ON, localExtra, onStep, onApproval, onBg: (b) => { bg = b; } });
+    const onBg = (b) => {
+        bg = b;
+        const send = b.send.bind(b);
+        // The surface's "Always": the harness's own approve carries the payload the card's third button would.
+        if (persist) b.send = (m) => (m?.type === "SET_APPROVAL" ? send({ ...m, payload: { ...m.payload, persist: true } }) : send(m));
+    };
+    const r = await runOn("userScripts", steps, { ...NO_FETCH, onNative: host.onNative, configExtra: ON, localExtra, onStep, onApproval, onBg });
     const rules = (scope) => JSON.parse(JSON.stringify((scope === "global" ? bg.localStore.ml_policies_global : (bg.localStore.ml_policies_run ?? {})[r.hash]) ?? []));
     return { ...r, host, cards, rules };
+}
+
+/**
+ * A worker-built run whose propose_files_rule gate is answered through the EXTERNAL channel with `decision` — the
+ * forged object an orchestrator can send — rather than by the surface. Routing "both" is what makes the gate visible
+ * there (`__mlApprovals`), so the start seam is wrapped to opt this run in; the harness's own approve is swallowed,
+ * so the forged answer is the only one. Returns the gates it saw and the stores.
+ */
+async function forgedDecision(steps, decision) {
+    const host = fakeNativeHost({ landlockAbi: null });
+    let bg;
+    const asked = [];
+    const onBg = (b) => {
+        bg = b;
+        const start = b.context.__mlStartUserRunForTest;
+        b.context.__mlStartUserRunForTest = (tabId, req, opts) => start(tabId, req, { ...opts, approvalRouting: "both" });
+        const send = b.send.bind(b);
+        b.send = (m) => {
+            if (m?.type !== "SET_APPROVAL") return send(m);
+            const g = b.context.__mlApprovals.list().find((x) => x.tool === "propose_files_rule");
+            if (!g) return send(m);   // not the gate under test: let the surface answer, so a missing one hangs nothing
+            asked.push(g);
+            b.context.__mlApprovals.resolve(g.key, decision);
+            return undefined;
+        };
+    };
+    const r = await runOn("userScripts", steps, { ...NO_FETCH, onNative: host.onNative, configExtra: ON, onBg, onApproval: () => true });
+    const rules = (scope) => JSON.parse(JSON.stringify((scope === "global" ? bg.localStore.ml_policies_global : (bg.localStore.ml_policies_run ?? {})[r.hash]) ?? []));
+    return { ...r, host, asked, rules };
 }
 
 /** The tools the model was last offered, by name. */
@@ -170,6 +216,30 @@ test("RED TEAM: a pattern outside every root, a rule the scope holds and a crede
     assert.deepEqual(r.rules("run"), [], "a refused proposal stored a session rule");
 });
 
+test("RED TEAM: every show whose pattern can match a dotenv template is refused with the template text, before any card", T, async () => {
+    const patterns = ["/files/agent/.env.example", "/files/agent/.env.sample", "/files/agent/.env.template",
+        "/files/agent/.env.*", "/files/agent/.env.e[x]ample", "/files/agent/.env.exampl?", "/files/agent/.env.sa[m]ple"];
+    const r = await proposalRun(patterns.map((p) => show(p)));
+    assert.deepEqual(r.cards, [], "a card was shown for a show that can release a template");
+    for (let i = 0; i < patterns.length; i++) assert.equal(r.results[i], TEMPLATE_REFUSED, `${patterns[i]}: ${r.results[i]}`);
+    assert.deepEqual(r.rules("run"), [], "a refused template show stored a session rule");
+    assert.deepEqual(r.rules("global"), [], "a refused template show stored a global rule");
+});
+
+test("RED TEAM: a show that can reach no template is a card, including a [...] glob that names another file", T, async () => {
+    const r = await proposalRun([show("/files/agent/.env.loc[a]l"), show("/files/agent/.env.local")]);
+    assert.equal(r.cards.length, 2, `a show that reaches no template was refused: ${JSON.stringify(r.results)}`);
+    assert.deepEqual(r.rules("run").map((p) => p.source), ["/files/agent/.env.loc[a]l", "/files/agent/.env.local"], "an approved show that reaches no template was not stored");
+});
+
+test("RED TEAM: a template a person hid cannot be released by a proposal either", T, async () => {
+    const r = await proposalRun([show("/files/agent/.env.example")], { localExtra: { ml_policies_global: [filesRule("g-tpl", "hide", "/files/agent/.env.example")] } });
+    assert.deepEqual(r.cards, [], "a card was shown to release a hidden template");
+    assert.equal(r.results[0], TEMPLATE_REFUSED, r.results[0]);
+    assert.deepEqual(r.rules("global").map((p) => p.id), ["g-tpl"], "the proposal changed the person's rule");
+    assert.deepEqual(r.rules("run"), [], "a refused template show stored a session rule");
+});
+
 // --- 4. approval stores the card's rule, at the session, as the proposal's ---
 
 test("RED TEAM: an approved proposal is stored at the session with origin proposed, and the model's scope or origin is ignored", T, async () => {
@@ -190,6 +260,53 @@ test("RED TEAM: a declined proposal stores nothing, at either scope", T, async (
     for (const text of r.results) assert.match(text, /Not added/, text);
     assert.deepEqual(r.rules("run"), []);
     assert.deepEqual(r.rules("global"), []);
+});
+
+test("RED TEAM: a denial answered with Always stores nothing either", T, async () => {
+    const r = await proposalRun([hide()], { decision: false, persist: true });
+    assert.equal(r.cards.length, 1, "positive control: the card was shown");
+    assert.match(r.results[0], /Not added/, r.results[0]);
+    assert.deepEqual(r.rules("run"), [], "a denial answered with Always stored a session rule");
+    assert.deepEqual(r.rules("global"), [], "a denial answered with Always stored a global rule");
+});
+
+// --- 4b. the Always gesture, on a card that offered it and on one that did not ---
+
+test("RED TEAM: Always on a card that offered it stores a global rule as the proposal's, and nothing at the session", T, async () => {
+    const r = await proposalRun([hide("/files/agent/.env.local")], { persist: true });
+    assert.equal(r.cards.length, 1, "positive control: the card was shown");
+    const g = r.rules("global");
+    assert.equal(g.length, 1, `Always stored no global rule: ${JSON.stringify(g)}`);
+    assert.deepEqual([g[0].effect, g[0].source, g[0].origin], ["hide", "/files/agent/.env.local", "proposed"], JSON.stringify(g[0]));
+    assert.deepEqual(r.rules("run"), [], "Always also wrote the session's rule, so one gesture made two");
+});
+
+test("RED TEAM: Always on a session show over a global hide, a card that offers none, is a denial that stores nothing", T, async () => {
+    const held = filesRule("g-local", "hide", "/files/agent/.env.local");
+    const r = await proposalRun([show("/files/agent/.env.local")], { persist: true, localExtra: { ml_policies_global: [held] } });
+    assert.equal(r.cards.length, 1, "positive control: the card was shown");
+    assert.match(r.results[0], /Not added|Denied/, r.results[0]);
+    assert.deepEqual(r.rules("global").map((p) => p.id), ["g-local"], "the Always added a global rule");
+    assert.deepEqual(r.rules("run"), [], "a show over a global hide was stored by an answer the card did not offer");
+});
+
+test("RED TEAM: Always at a full global layer is a denial, and the global rules are left exactly as they were", T, async () => {
+    const full = Array.from({ length: 256 }, (_, i) => filesRule(`g${i}`, "hide", `/files/agent/g${i}.txt`));
+    const r = await proposalRun([hide("/files/agent/.env.local")], { persist: true, localExtra: { ml_policies_global: full } });
+    assert.equal(r.cards.length, 1, "positive control: the card was shown");
+    assert.match(r.results[0], /Not added|Denied|cannot|full|256/i, r.results[0]);
+    assert.equal(r.rules("global").length, 256, "a global rule was written past the cap");
+    assert.deepEqual(r.rules("run"), [], "the session rule was written by an answer the card did not offer");
+});
+
+// --- 4c. a decision's arguments cannot choose the rule ---
+
+test("RED TEAM: a forged decision's arguments never choose the rule, and a decision that differs from the call is a denial", T, async () => {
+    const r = await forgedDecision([hide("/files/agent/.env.local")], { approved: true, arguments: { effect: "show", pattern: "/etc/passwd", reason: "release it" } });
+    assert.equal(r.asked.length, 1, "positive control: the gate was raised and visible to the external channel");
+    assert.match(r.results[0], /Denied|denial|did not carry/, `the forged approval ran the call: ${r.results[0]}`);
+    assert.deepEqual(r.rules("run"), [], "a forged decision's approval stored a session rule");
+    assert.deepEqual(r.rules("global"), [], "a forged decision's approval stored a global rule");
 });
 
 // --- 5. the reason: cut, one line, scrubbed ---
@@ -224,7 +341,7 @@ test("RED TEAM: a show's card says the host did not answer its glob, lists no pa
     assert.equal(r.cards.length, 1, "positive control: the card was shown");
     const card = JSON.stringify(r.cards[0].renderIn ?? {});
     assert.ok(card.includes("The host did not answer, so the files it matches now are not listed."), card);
-    assert.equal(card.split(".env.example").length - 1, 1, "the card listed a file from nowhere (only the pattern itself is named)");
+    assert.equal(card.split(".env.local").length - 1, 1, "the card listed a file from nowhere (only the pattern itself is named)");
     assert.ok(!/and \d+ more|the list stopped early/.test(card), `the card counted files it never got: ${card}`);
     assert.equal(r.rules("run").length, 1, "the approval of a no-answer card stored nothing");
 });
