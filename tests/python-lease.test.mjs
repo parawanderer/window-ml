@@ -345,6 +345,12 @@ test("task cancel answered 'killed' says the names are lost and names the interr
     await done(c);
 });
 
+test("a cancel answered 'killed' names no cause the sandbox did not report: a stop the script swallowed is not 'inside a C function'", { todo: "open (2026-12-01): PY_CANCEL's answer is `how` alone, so pyCancelText('killed') asserts 'most likely inside a C function' for every kill — including one the interpreter READ and the script's own SIGINT handler swallowed (signalmodule.c:1898; the python-bench-stop probe made both shapes deterministic). The offscreen document owns the interrupt flag and can tell the cases apart at kill time; the answer must carry that reason and this text use it. Owner: flaky-ci" }, () => {
+    const text = pyCancelText("killed");
+    assert.match(text, /names are lost/, "the cost stays stated");
+    assert.doesNotMatch(text, /inside a C function/, `the model's sentence names no cause the sandbox did not report: ${text}`);
+});
+
 test("task cancel answered 'ended' does not mark the task cancelled: a result that follows is a done task", T, async () => {
     const c = await detached();
     cancelHow = "ended";
