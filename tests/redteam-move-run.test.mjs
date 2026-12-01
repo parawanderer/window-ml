@@ -605,7 +605,8 @@ test("the move's note names both tabs to the MODEL only: no tab is sent it, and 
     await silence(100);
     const notes = (r.lastBody()?.messages ?? []).filter((m) => m.role === "system" && /moved this run from /.test(String(m.content)));
     assert.equal(notes.length, 1, `positive control: the model was told the move ${notes.length} times`);
-    assert.match(String(notes[0].content), /Site/, "the note does not name the tab the run left");
+    assert.match(String(notes[0].content), /from the tab at https:\/\/site\.example\/page /, "the note does not name the tab the run left (by its URL: a title is the page's words)");
+    assert.doesNotMatch(String(notes[0].content), /"Site"/, "the note quotes the page's title");
     assert.ok(!JSON.stringify(r.bg.tabMessages.map(([, m]) => m)).includes("moved this run from "), "a tab was sent the model's note");
     const away = r.bg.tabMessages.filter(([t, m]) => t === HOME && m?.type === "ML_DEBUG_TO_PAGE" && m.event?.kind === "agent-note").map(([, m]) => m.event);
     assert.equal(away.length, 1, `the old tab was told it moved ${away.length} times`);

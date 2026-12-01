@@ -136,7 +136,9 @@ the bookkeeping below. A resume of a held run on the tab it is already on stays 
    title: a title is the page's own words, and inside a note in the worker's words a page could write text the model
    reads as ours, or close the bracket and open its own (a defect until 2026-12-01). The URL is the browser's, its `[`
    and `]` percent-encoded, cut to 300 characters with the cut said ("…(N more characters)", `noteUrl`, `no-tab.ts`),
-   since a query string is the page's words too. The same holds for every note that names a tab: a navigate's from no
+   since a query string is the page's words too. A stated limit, not a repair (Shane, 2026-12-01): a note's URL is the
+   browser's, whole up to the cap, so a code in a query or a token in a fragment reaches the model
+   (`tests/redteam-signin-chain.test.mjs`, the two STATED LIMIT rows). The same holds for every note that names a tab: a navigate's from no
    tab and the no-tab resume line (TABLESS_RUN.md). The person's surfaces keep the title: the leave note on the old tab
    names no site, and the resume divider carries URLs only and is never sent to the model.
 3. **The destination need not be approved for `window.ml`.** A run the person starts works on any page; the
