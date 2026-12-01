@@ -277,7 +277,8 @@ on real captured output in its PR.
 - **A cut never lets a prefix through.** A read range is fetched with a margin of the longest registered form, and
   never less than the longest GitHub token (266 characters), on each side and scrubbed whole, and a match that overlaps
   the range is replaced where it overlaps: a registered form, or a GitHub token matched by its shape. A head whose
-  last bytes are the start of a registered form is cut before them, and its `complete` is false.
+  last bytes are the start of a registered form or of a GitHub token's body is cut before them (for a token, at most
+  `ghp_` and 35 characters, 39 bytes), and its `complete` is false.
 - **The registry**, by name and value, is `ml_secret_registry` in `chrome.storage.local` (never sync), declared in the
   state registry beside its store. It is class secret under [`MODEL_SETTINGS.md`](MODEL_SETTINGS.md) ("Not settings,
   never writable"): never in `GET_CONFIG`, `ml.settings()` or an answer to any page-reachable message, never written by

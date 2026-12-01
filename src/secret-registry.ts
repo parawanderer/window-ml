@@ -259,6 +259,17 @@ export function heldTail(text: string, subs: readonly RegistrySub[]): number {
 }
 
 /**
+ * How many characters at the end of a text to hold back because they begin a GitHub token's body: `GITHUB_TOKEN`
+ * needs 36 characters after `gh?_` (22 after `github_pat_`), so a cut inside a token's body leaves a front the shape
+ * never matches. A body already that long is a match, not a front; the most held is `ghp_` and 35 characters (39).
+ * @param text the text so far, already scrubbed
+ * @returns the length of the token front at the end, 0 when none
+ */
+export function tokenTail(text: string): number {
+    return /\b(?:gh[pousr]_[A-Za-z0-9]{0,35}|github_pat_[A-Za-z0-9_]{0,21})$/.exec(text)?.[0].length ?? 0;
+}
+
+/**
  * How far a read range must be widened on each side to see every match that overlaps it: a registered form or a
  * GitHub token, which `scrubRange` matches by shape.
  * @param subs from `registrySubs`

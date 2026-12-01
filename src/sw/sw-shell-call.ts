@@ -30,7 +30,7 @@ import { MAX_DETAIL_STRING } from "../log/housekeeping";
 import { ASKED_TAIL_CHARS, PEEK_DEFAULT_BYTES, peekBytesFor, peekDetail } from "../shell/sh-tail";
 import { forModel } from "./sw-scrub";
 import { registryReady, registrySubsNow } from "./sw-secret-registry";
-import { cutsInJson, heldTail, margin, scrubRange, shiftCuts, type RedactionCut, type RegistrySub } from "../secret-registry";
+import { cutsInJson, heldTail, margin, scrubRange, shiftCuts, tokenTail, type RedactionCut, type RegistrySub } from "../secret-registry";
 import { holdOutput, shellHost, ShellUnavailable, withShell, type ShellHost } from "./sw-shell";
 import { hideRuleWords, spawnBound } from "./sw-spawn";
 import { manifestsReady, storedManifests } from "./sw-manifests";
@@ -625,8 +625,9 @@ async function keep(ctx: ShCallContext, h: ShellHost, s: HostStream, f: ShFacts)
 
 /**
  * A stream's head as it crosses into the script: the config's and the registered secrets taken out (`forModel`), and,
- * when the head is cut, any tail that begins a registered value held back, so the script never holds a secret or the
- * front of one. The run's token store keeps this text, never the raw head. A binary head is a note, with nothing to take.
+ * when the head is cut, any tail that begins a registered value or a GitHub token's body held back, so the script never
+ * holds a secret or the front of one. The run's token store keeps this text, never the raw head. A binary head is a
+ * note, with nothing to take.
  * @param out the stream as `shOut` shaped it
  * @param head the head's bytes
  * @param size the stream's whole size
@@ -641,7 +642,7 @@ async function scrubbedHead(out: ShOut, head: Uint8Array, size: number, counted:
     let text = s.text;
     let kept = text.length;
     if (!whole) {
-        kept = text.length - heldTail(text, registrySubsNow());
+        kept = text.length - Math.max(heldTail(text, registrySubsNow()), tokenTail(text));
         text = `${text.slice(0, kept)}… [first ${head.length} of ${size} bytes]`;
     }
     const scrubbed = { ...out, text };
