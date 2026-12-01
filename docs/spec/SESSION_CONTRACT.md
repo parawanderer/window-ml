@@ -357,7 +357,8 @@ command because `session.send` would reach a page that no longer holds the sessi
 
 **Status: built on `agent.start` (2026-11-23, the `[window-ml move-run]` lane, TABLESS_RUN.md §As built, part 2),
 which also built the start form's "No tab". On `session.resume` built 2026-11-28 (TABLESS_RUN.md §As built, part 4),
-with `capabilities.detachedResume`. The shape was read and accepted by the coordinator on #2094.**
+with `capabilities.detachedResume`. Detaching from an open tab (`fromTab`, `capabilities.detachTab`) built 2026-12-01
+(TABLESS_RUN.md §As built, part 5). The shape was read and accepted by the coordinator on #2094.**
 A run can have NO page ([`TABLESS_RUN.md`](TABLESS_RUN.md)): started with none, or left with none when its tab closed.
 It reaches the contract as one additive member of an open enumeration, so nothing here breaks:
 
@@ -370,6 +371,11 @@ It reaches the contract as one additive member of an open enumeration, so nothin
 - **`capabilities.detachedResume`** says it offers it on `session.resume`; absent means no, and a client offers no
   composer-led resume without it. Its own flag because runtimes shipped `detached` before the resume was built and
   answer it `unsupported`.
+- **`fromTab: true`** on a `session.resume` detached target detaches a run from the OPEN tab it is on (TABLESS_RUN.md,
+  §As built, part 5): the tab picker's "No tab" row sends it. Without it, a run on an open tab still answers `conflict`,
+  so a stale row's first send never pulls a run off its tab. **`capabilities.detachTab`** says the runtime honours it; a
+  client draws the row only then. A runtime without it reads the unknown field as a plain detached resume, which answers
+  `conflict` for a run on a tab: the older runtime refuses rather than detaching.
 - **A detached session's rows**: `SessionSummary.page` is absent for one that started with no page, and keeps its
   last `url` and `title`, without `tabId`, for one whose tab closed. `background.noTab` (async's `TaskBackground`)
   says the run is still held with no tab, so a list can mark it alive; it is not a second field for the same fact.
