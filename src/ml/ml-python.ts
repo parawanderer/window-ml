@@ -64,12 +64,20 @@ export const pythonExec = async function(this: MlApi, code: string, { image = nu
     // A returned DataFrame → the UI renders a real table. Past its preview it carries the whole frame's row count, and
     // the value-store key its pointer will name.
     if (r.table) extra.resultTable = { ...r.table, ...(r.valueKey ? { value: r.valueKey } : {}) };
-    const read = hoisted.flatMap((h) => h.answer ? [{ src: h.src, answer: h.answer }] : []);
+    // What the cell READ, which the worker hands back faked (ruling 133, `tablesRead`, one per table sent), never what this
+    // page hoisted: a table it did not hand back is left out.
+    const asRead = (r as { tablesRead?: (LoadedTable["data"] | null)[] }).tablesRead;
+    const read = hoisted.flatMap((h, i) => {
+        if (!h.answer) return [];
+        const data = asRead ? asRead[i] : h.answer.data;
+        return data ? [{ src: h.src, answer: { ...h.answer, data, ...(data === h.answer.data ? {} : { preview: undefined }) } }] : [];
+    });
     if (read.length) extra.inputTables = read.map(({ src, answer: l }) => ({
         name: src, source: l.source,
         ...(l.data.kind === "rows" ? { columns: l.data.columns, rows: l.data.rows } : l.data.kind === "value" ? { columns: l.data.columns, rows: l.preview ?? [], ...(l.rowCount != null ? { rowCount: l.rowCount } : {}) } : { html: true }),
     }));
-    return Object.keys(extra).length ? { ...r, ...extra } : r;
+    const { tablesRead: _read, ...answer } = r as typeof r & { tablesRead?: unknown };
+    return Object.keys(extra).length ? { ...answer, ...extra } : answer;
 };
 
 /**
