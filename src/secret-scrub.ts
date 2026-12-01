@@ -45,6 +45,9 @@ export function holdsShownMarker(text: string): boolean {
     return SHOWN_MARKERS.some((m) => text.includes(m));
 }
 
+/** The longest text `GITHUB_TOKEN` matches: `github_pat_` and 255 characters. */
+export const GITHUB_TOKEN_MAX = 266;
+
 /** Shorter than this, an API key is a placeholder (`ollama`, `EMPTY`, `sk-1234`) and also an ordinary word. */
 const MIN_KEY = 12;
 

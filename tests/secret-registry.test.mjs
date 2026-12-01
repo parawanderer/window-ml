@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const R = await import("../src/secret-registry.ts");
-const { entryRefusal, valueForms, registrySubs, scrubRegistry, redactedLine, heldTail, margin, scrubBytes, scrubRange } = R;
+const { entryRefusal, valueForms, registrySubs, scrubRegistry, redactedLine, heldTail, tokenTail, margin, scrubBytes, scrubRange } = R;
 
 const e = (name, value) => ({ name, value });
 const subsOf = (...entries) => registrySubs(entries);
@@ -169,9 +169,26 @@ test("heldTail: a full value at the end is a match, not a prefix; none holds not
     assert.equal(heldTail("abc", []), 0);
 });
 
-test("margin: the longest form, 0 for none", () => {
-    assert.equal(margin([]), 0);
-    assert.equal(margin(SUBS), Math.max(...SUBS.map((s) => s.find.length)));
+test("tokenTail: a text ending in a GitHub token's prefix and a body short of the shape holds them; 39 at most", () => {
+    const body = "Ab3dEf6hIj".repeat(4);
+    assert.equal(tokenTail("x ghp_"), 4);
+    assert.equal(tokenTail(`x ghp_${body.slice(0, 35)}`), 39, "the worst case: one character short of a match");
+    assert.equal(tokenTail(`x github_pat_${body.slice(0, 21)}`), 32);
+    assert.equal(tokenTail("x gho_ab"), 6);
+    // A body the shape already matches was replaced before this runs; one the shape cannot match is no token's front.
+    assert.equal(tokenTail(`x ghp_${body.slice(0, 36)}`), 0);
+    assert.equal(tokenTail("xghp_abc"), 0, "glued to a word, as GITHUB_TOKEN's \\b also refuses");
+    assert.equal(tokenTail("x gh"), 0, "the prefix's own front shows nothing of a body");
+    assert.equal(tokenTail("plain text"), 0);
+    assert.equal(tokenTail(""), 0);
+});
+
+test("margin: the longest form, and never less than the longest GitHub token (266), which scrubRange matches by shape", () => {
+    assert.equal(margin([]), 266, "nothing registered still widens enough to see a cut token whole");
+    assert.ok(Math.max(...SUBS.map((s) => s.find.length)) < 266);
+    assert.equal(margin(SUBS), 266);
+    const long = subsOf(e("LONG", "x".repeat(400)));
+    assert.equal(margin(long), Math.max(...long.map((s) => s.find.length)), "a registered form longer than a token sets it");
 });
 
 // --- raw bytes ---

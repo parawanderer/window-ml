@@ -117,14 +117,32 @@ def sha256_file(path: str | Path) -> str:
     return h.hexdigest()
 
 
+def _check_in_checkout(path: Path) -> None:
+    """Raise when `path` is outside the git toplevel of the working directory. Outside any git checkout (a notebook
+    run from elsewhere), nothing is checked."""
+    try:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=Path.cwd(), capture_output=True, text=True, check=True).stdout.strip()
+    except Exception:
+        return
+    top_real, target = Path(top).resolve(), path.resolve()
+    if top_real != target and top_real not in target.parents:
+        raise RuntimeError(f"wmlnb.extract: {target} is outside this checkout ({top_real}); this wmlnb is {Path(__file__).resolve().parent}. "
+                           "A .venv shared with another clone does this: run `node scripts/nb.mjs setup` in this checkout.")
+
+
 def extract(path: str | Path, fn: Callable[[], Any], *, source: dict[str, Any], refresh_env: str = "NB_REFRESH") -> Any:
     """The rows a notebook analyses, pinned: `fn()` reads them from wherever they live (a sweep's folders, a live
     database) and the result is written to `path` (a committed JSON file beside the notebook) with `source` (what was
     read: sweep names, database paths, query), the commit and the time. Every later run reads the file instead, so the
     notebook does not depend on the live data still holding those rows. Set the environment variable `refresh_env` to
     1 to read the source again; delete the file to do the same.
+
+    Refuses a `path` outside the checkout the notebook runs in (the git toplevel of the working directory): that is
+    what a `.venv` shared with another clone does, since its wmlnb's ROOT is that clone (`node scripts/nb.mjs setup` in
+    this checkout is the fix).
     """
     path = Path(path)
+    _check_in_checkout(path)
     if path.exists() and os.environ.get(refresh_env) != "1":
         return json.loads(path.read_text())["rows"]
     rows = fn()
