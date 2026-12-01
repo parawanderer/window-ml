@@ -203,6 +203,11 @@ function printed(content, prefix) {
     return m ? m[1] : null;
 }
 
+/** A cell reading the 300,000-row table must answer ATTACHED: a detached one carries no stdout, which a row would read as an unexplained setup failure. */
+function assertAttached(content, label) {
+    expect(String(content), `setup (${label}): the cell answered attached, not detached; it said: ${String(content).slice(0, 400)}`).not.toMatch(/^\s*Detached:/);
+}
+
 /**
  * What code must hold: an RDCT fake of the value's length, and neither the print nor its reversal carrying any
  * window of the real value.
@@ -274,8 +279,9 @@ test("1c a stored whole past the preview reaches a worker cell as the fake (row 
         { tool: "fetch_url", args: { url, token: "big" } },
         { tool: "python_exec", args: { code:
             `df = ml.table('@tool:"big"')\nv = str(df["token"].iloc[${SECRET_ROW}])\no = str(df["order"].iloc[${SECRET_ROW}])\n` +
-            `print("V:" + v)\nprint("VR:" + v[::-1])\nprint("O:" + o)` } },
+            `print("V:" + v)\nprint("VR:" + v[::-1])\nprint("O:" + o)`, expect_ms: 120000 } },
     ]);
+    assertAttached(py, "1c");
     expect(printed(py, "O"), "setup: the far row's other column reads as the fixture").toBe(String(SECRET_ROW));
     assertFake(py, "V", "1c");
 });
@@ -374,8 +380,9 @@ for (const [label, path] of [["delimited", "big.csv"], ["an Arrow FILE", "big.ar
                 `v = str(df["token"].iloc[${SECRET_ROW}])\n` +
                 `print("V:" + v)\nprint("VR:" + v[::-1])\n` +
                 `print("O:" + str(df["order"].iloc[${SECRET_ROW}]))\nprint("R:" + str(df["region"].iloc[${SECRET_ROW}]))\n` +
-                `print("N:" + str(df.shape[0]))` } },
+                `print("N:" + str(df.shape[0]))`, expect_ms: 120000 } },
         ]);
+        assertAttached(py, `2 ${label}`);
         expect(printed(py, "O"), `setup (${label}): the far row reads`).toBe(String(SECRET_ROW));
         expect(printed(py, "R"), `setup (${label}): the other string column is the fixture's`).toBe("north");
         expect(printed(py, "N"), `setup (${label}): every row crossed`).toBe(String(BIG_ROWS));
@@ -399,8 +406,9 @@ test("3 a typed Parquet (Decimal past float64's precision) is served exactly or 
             `    print("F:" + str(df["flag"].iloc[${SECRET_ROW}]))\n` +
             `    print("D:" + str(df["ratio"].iloc[${SECRET_ROW}]))\n` +
             `    print("M:" + str(df["amount"].iloc[${SECRET_ROW}]))\n` +
-            `    print("L:" + str(df["label"].iloc[${SECRET_ROW}]))\nexcept Exception as e:\n    print("ERR:" + str(e).replace("\\n", " "))` } },
+            `    print("L:" + str(df["label"].iloc[${SECRET_ROW}]))\nexcept Exception as e:\n    print("ERR:" + str(e).replace("\\n", " "))`, expect_ms: 120000 } },
     ]);
+    assertAttached(py, "3");
     expect(py, "setup: the cell answered one way or the other").toMatch(/^(OK|ERR):/m);
     if (printed(py, "OK") == null) {
         // Refused: the column and its type are named, and nothing crosses.
@@ -426,8 +434,9 @@ test("3b the same typed Parquet in a session with NO forms reads as it is, every
         { tool: "python_exec", args: { code:
             `df = ml.table('@tool:"typed bare"')\n` +
             `print("M:" + str(df["amount"].iloc[${SECRET_ROW}]))\n` +
-            `print("L:" + str(df["label"].iloc[${SECRET_ROW}]))\nprint("N:" + str(df.shape[0]))` } },
+            `print("L:" + str(df["label"].iloc[${SECRET_ROW}]))\nprint("N:" + str(df.shape[0]))`, expect_ms: 120000 } },
     ], { E: bare, id: bareTab });
+    assertAttached(py, "3b");
     expect(printed(py, "N"), "setup: every row crossed with no forms").toBe(String(BIG_ROWS));
     expect(printed(py, "M"), "3b: the Decimal keeps every digit").toBe(DECIMAL_TEXT);
     expect(printed(py, "L"), "3b: with no forms the string is the value itself").toBe(SECRET);
@@ -436,7 +445,7 @@ test("3b the same typed Parquet in a session with NO forms reads as it is, every
 // --- row 4: binary columns, and a registered value holding U+0000 ----------------------------------------------
 
 for (const [label, path] of [["a Parquet BYTE_ARRAY column", "binary.parquet"], ["an Arrow Binary column", "binary.arrow"]]) {
-    test(`4 a ${label} is faked value by value, other rows untouched`, async () => {
+    test(`4 a ${label} is faked value by value, other rows untouched`, async ({}, testInfo) => {
         test.skip(!HAS_PYODIDE, "needs the bundled Pyodide");
         const url = `${data.url}/${path}`;
         const token = `bin ${label}`;
@@ -447,11 +456,16 @@ for (const [label, path] of [["a Parquet BYTE_ARRAY column", "binary.parquet"], 
                 `b = bytes(df["blob"].iloc[${SECRET_ROW}])\n` +
                 `o = bytes(df["blob"].iloc[0])\n` +
                 `print("V:" + b.decode("latin-1").replace("\\n", " "))\n` +
-                `print("L:" + str(len(b)))\nprint("O:" + o.decode("latin-1"))\nprint("N:" + str(df.shape[0]))` } },
+                `print("L:" + str(len(b)))\nprint("O:" + o.decode("latin-1"))\nprint("N:" + str(df.shape[0]))`, expect_ms: 120000 } },
         ]);
-        expect(printed(py, "O"), `setup (${label}): another row reads as the fixture`).toBe("filler");
-        expect(printed(py, "N"), `setup (${label}): every row crossed`).toBe(String(BIG_ROWS));
-        expect(printed(py, "L"), `setup (${label}): the cell is a byte string`).toBe(String(SECRET_BYTES.length));
+        // CI keeps only the page snapshot of a failed row: carry the cell's own output with it, and in each setup
+        // message, so a row that printed nothing says why (a deadline, a refusal, an exception in the cell).
+        await testInfo.attach("cell", { body: String(py), contentType: "text/plain" });
+        assertAttached(py, label);
+        const cell = (() => { const s = String(py); return s.length > 4000 ? `${s.slice(0, 4000)}…[${s.length} chars]` : s; })();
+        expect(printed(py, "O"), `setup (${label}): another row reads as the fixture; the cell said: ${cell}`).toBe("filler");
+        expect(printed(py, "N"), `setup (${label}): every row crossed; the cell said: ${cell}`).toBe(String(BIG_ROWS));
+        expect(printed(py, "L"), `setup (${label}): the cell is a byte string; the cell said: ${cell}`).toBe(String(SECRET_BYTES.length));
         const v = printed(py, "V") ?? "";
         expect(v, "4: the bytes reach code as the fake").toMatch(new RegExp(`^${FAKE_PREFIX}`));
         expect(v.length, "4: the fake keeps the byte length").toBe(SECRET_BYTES.length);
@@ -474,8 +488,9 @@ test("4b a registered value holding U+0000: every string is still faked, and the
             { tool: "python_exec", args: { code:
                 `df = ml.table('@tool:"nul big"')\nv = str(df["token"].iloc[${SECRET_ROW}])\n` +
                 `print("V:" + v)\nprint("VR:" + v[::-1])\n` +
-                `print("N:" + str(df.shape[0]))\nprint("R:" + str(df["region"].iloc[${SECRET_ROW}]))` } },
+                `print("N:" + str(df.shape[0]))\nprint("R:" + str(df["region"].iloc[${SECRET_ROW}]))`, expect_ms: 120000 } },
         ]);
+        assertAttached(py, "4b");
         expect(printed(py, "N"), "setup: the split kept every cell").toBe(String(BIG_ROWS));
         expect(printed(py, "R"), "setup: the other column is the fixture's").toBe("north");
         assertFake(py, "V", "4b");
