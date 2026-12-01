@@ -99,10 +99,12 @@ export function cdpWorld(getBg, onEvaluate) {
  * - `onNative`, `configExtra`, `localExtra`: a fake process host (tests/fake-native-host.mjs), the settings that turn
  *   ml.sh on, and saved local storage (policies).
  * - `onApproval(event)`: a step's own card; its answer (default true) is the person's.
+ * - `onRender(payload)`: what the page answers a `renderOnly` send with (a `{ renderIn }` envelope), where the card's
+ *   In preview comes from. Absent, the page draws nothing (`{}`), as a page with no descriptor for the call does.
  * - `onPyRun(msg)`, `pyInside(msg)`: the offscreen sandbox's answer to a PY_RUN, and to one inside the dialect (tests/helpers.js).
  * @returns the exec results the model read, the run's routing records, its hash, the worker, and the fetches' ids
  */
-export async function runOn(path, scripts, { between, fetches = [{ url: DATA_URL, token: "orders" }], bodies = { [DATA_URL]: CSV }, types = {}, onExecute, onEvaluate, onBg, onStep, onNative, onPyRun, pyInside, onApproval = () => true, configExtra = {}, localExtra = {}, ticks = 4000 } = {}) {
+export async function runOn(path, scripts, { between, fetches = [{ url: DATA_URL, token: "orders" }], bodies = { [DATA_URL]: CSV }, types = {}, onExecute, onEvaluate, onBg, onStep, onRender, onNative, onPyRun, pyInside, onApproval = () => true, configExtra = {}, localExtra = {}, ticks = 4000 } = {}) {
     const idb = new IDBFactory();
     let n = 0, bg, id;
     const worlds = new Map();
@@ -145,6 +147,7 @@ export async function runOn(path, scripts, { between, fetches = [{ url: DATA_URL
             if (msg.type === "ML_DEBUG_TO_PAGE" && msg.event?.kind === "agent-step") await onStep?.(bg, msg.event);
             if (msg.type !== "RUN_TOOL_IN_PAGE") return undefined;
             if (msg.payload.finish) return { result: "" };
+            if (msg.payload.renderOnly && onRender) return onRender(msg.payload) ?? {};
             if (msg.payload.renderOnly || msg.payload.precheck || msg.payload.readonlyTry) return {};
             if (msg.payload.name === "exec") return mainWorld(bg, msg.payload);
             return { result: "" };

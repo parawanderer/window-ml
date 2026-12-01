@@ -1038,7 +1038,12 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
             // output arrives; how long a TOOL sits pending is about the tool, and a python call pays a
             // multi-second cold start before a line of it runs either way. So it is asked for whenever the
             // host can answer (the gated path also does this via approve; this covers auto-approved calls).
-            const preIn = deps.renderFor ? await preRender(deps.renderFor, call.name, args) : undefined;
+            let preIn = deps.renderFor ? await preRender(deps.renderFor, call.name, args) : undefined;
+            // The In a page-side render drew (an element's label, its text) is stored and exported like the Out.
+            if (preIn && deps.scrubStored) {
+                try { preIn = await deps.scrubStored(preIn); }
+                catch { preIn = undefined; }
+            }
             deps.emit?.({ step, seq: s, pending: true, tool: call.name, arguments: args, renderIn: preIn });   // in-flight START
             // Live tool-output fan for THIS call (opt-in `stream`): a delta emit carries only { step, seq,
             // streamOutput } so the reducer patches the pending row additively; the DONE below supersedes it.
@@ -1192,6 +1197,10 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
             if (tr?.renderOut && deps.scrubStored) {
                 try { tr = { ...tr, renderOut: await deps.scrubStored(tr.renderOut) }; }
                 catch { tr = { ...tr, renderOut: undefined }; }
+            }
+            if (tr?.renderIn && deps.scrubStored) {
+                try { tr = { ...tr, renderIn: await deps.scrubStored(tr.renderIn) }; }
+                catch { tr = { ...tr, renderIn: undefined }; }
             }
             // The step's ml.sh spans (argv, held file names) are stored and exported too.
             if (tr?.shCalls && deps.scrubStored) {
