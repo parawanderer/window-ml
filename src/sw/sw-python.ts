@@ -8,7 +8,7 @@ import { recordHousekeeping, sessionArea } from "./sw-housekeeping";
 import { ensureOffscreen, forgetOffscreen, isOffscreenSender } from "./sw-offscreen";
 import { secretFormsNow } from "./sw-scrub";
 import { maskName } from "../secret-mask";
-import type { FakedForm } from "../secret-fake";
+import { fakeValue, type FakedForm } from "../secret-fake";
 import { sessionFakeForms } from "./sw-fake-key";
 import { activeRuns, attachedFilesOf, execReads, isWorkerRun, onSessionRelease, pageValueSession, runControllers, type ReleaseReason } from "./sw-runs";
 import { valueHolders, budgetBytes as valueBudgetBytes, claimValue } from "./sw-values";
@@ -16,7 +16,7 @@ import { PY_PACKAGE_LOADS } from "../python/python-env";
 import { defineJob } from "../job-registry";
 import { pyCodeCovers } from "./grant-extract";
 import { pythonCellInDialect } from "../agent/python-dialect";
-import { openWireClient } from "./ml-wire-serve";
+import { fakeKeyOf, openWireClient } from "./ml-wire-serve";
 import { hoistKey, tableOpts } from "../python/table-answer";
 import type { HoistedAnswer, TableAnswer, TableReadOpts } from "../python/table-answer";
 import { recordRunLog } from "./sw-run-log";
@@ -211,6 +211,22 @@ export function hoistedTables(v: unknown): Map<string, HoistedAnswer> | undefine
     return out.size ? out : undefined;
 }
 
+/**
+ * Each hoisted table's data as a page-started cell read it: faked with the cell's fakes (ruling 133), in the order the
+ * page sent them. A table the page could not read, or every table when the forms cannot be read, is null.
+ * @param sent `payload.hoisted`, already checked by {@link hoistedTables}
+ * @param tables the checked tables, by `hoistKey`
+ * @param key the cell's fake key (ml-wire-serve.ts `fakeKeyOf`)
+ * @returns the data, one entry per table sent
+ */
+export async function hoistedAsRead(sent: { src: string; opts?: unknown }[], tables: ReadonlyMap<string, HoistedAnswer>, key: string): Promise<(TableAnswer["data"] | null)[]> {
+    const forms = await sessionFakeForms(key).catch(() => null);
+    return sent.map((h) => {
+        const a = tables.get(hoistKey(h.src, tableOpts(h.opts)));
+        return forms && a && "data" in a ? fakeValue(a.data, forms) : null;
+    });
+}
+
 /** PYTHON_EXEC through the router: the caller is read off the sender, which the browser sets. */
 export function pythonExec(message: any, sender: chrome.runtime.MessageSender, sendResponse: (r: any) => void): void {
     const ownSurface = isExtensionSender(sender);
@@ -364,7 +380,10 @@ export async function runPython(payload: any, requestId: string | undefined, cal
         if ((res as { markSet?: unknown } | undefined)?.markSet === true && caller.wireRun) recordRunLog(caller.wireRun, { subsystem: "python", kind: "outside-mark", reason: "outside-cell", detail: { principal } });
         if (key && caller.disclose && caller.tabId != null) claimValue(key, pageValueSession(caller.tabId));
         caller.onCellFacts?.({ wire: wire?.calls() ?? [], markSet: (res as { markSet?: unknown } | undefined)?.markSet === true });
-        return { data: res };
+        // A page-started cell's tables as the cell read them, faked (ruling 133), for the page's `inputTables`: what the
+        // page hoisted is its own read, which the cell never saw.
+        const tablesRead = hoisted && wire ? await hoistedAsRead(payload.hoisted, hoisted, fakeKeyOf({ run: null }, wire.handle)) : undefined;
+        return { data: tablesRead && res && typeof res === "object" ? { ...res, tablesRead } : res };
     } catch (err) {
         return { error: (err as Error)?.message || String(err) };
     } finally {

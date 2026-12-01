@@ -10,6 +10,7 @@ const fileAnswer = (data = {}) => ({ seq: 4, value: { source: { kind: "file", la
 const deps = (file, stored) => ({
     file: async (p) => { if (typeof file === "function") return file(p); return file; },
     stored: async (k) => { if (!stored) throw new Error("no such value"); return stored(k); },
+    forms: async () => [],
 });
 
 // --- answers that carry no bytes ---

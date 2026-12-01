@@ -386,16 +386,16 @@ function oneCapture(value = '{"rows":[1,2,3]}') {
 
 test("WORKER ML: only reads; nothing that spends, mutates, egresses or reads the page", async () => {
     const { workerReadonlyMl } = await import("../src/sw/worker-readonly-ml.ts");
-    const without = Object.keys(workerReadonlyMl("https://a.example/")).sort();
+    const without = Object.keys(workerReadonlyMl("https://a.example/", undefined, "", [])).sort();
     assert.deepEqual(without, ["_fetchCached", "capabilities", "config", "getModel", "info", "jsonPath", "models", "pipe", "ps", "range", "schema", "serverTools"]);
-    assert.deepEqual(Object.keys(workerReadonlyMl("https://a.example/", oneCapture().deref)).sort(), [...without, "dereference"].sort(),
+    assert.deepEqual(Object.keys(workerReadonlyMl("https://a.example/", oneCapture().deref, "", [])).sort(), [...without, "dereference"].sort(),
         "dereference exists only when the host hands over the run's store");
 });
 
 test("WORKER ML: a pointer read is answered in the worker from the run's store, pipe stages included", async () => {
     const { workerReadonlyMl } = await import("../src/sw/worker-readonly-ml.ts");
     const c = oneCapture();
-    const ml = workerReadonlyMl("https://a.example/", c.deref);
+    const ml = workerReadonlyMl("https://a.example/", c.deref, "", []);
     const run = (js) => evalReadonlyInWorker({ js }, { ml });
     const a = await run("return @tool:abc1234.json.rows.length");
     assert.deepEqual([a.kind, a.result], ["answered", "3"]);
@@ -408,7 +408,7 @@ test("WORKER ML: a pointer read is answered in the worker from the run's store, 
 test("WORKER ML ADVERSARIAL: a pointer's value is data; no realm, no constructor, no write back into the store", async () => {
     const { workerReadonlyMl } = await import("../src/sw/worker-readonly-ml.ts");
     const c = oneCapture();
-    const ml = workerReadonlyMl("https://a.example/", c.deref);
+    const ml = workerReadonlyMl("https://a.example/", c.deref, "", []);
     for (const js of [
         `(await ml.dereference("x")).constructor`, `(await ml.dereference("x")).pipe.constructor("return this")()`,
         `ml.dereference.constructor("return this")()`, `(await ml.dereference("x"))["__proto__"]`,
@@ -420,7 +420,7 @@ test("WORKER ML ADVERSARIAL: a pointer's value is data; no realm, no constructor
 
 test("WORKER ML ADVERSARIAL: what the worker does not carry defers to the page, where it is refused; a read then a page reach returns nothing", async () => {
     const { workerReadonlyMl } = await import("../src/sw/worker-readonly-ml.ts");
-    const ml = workerReadonlyMl("https://a.example/", oneCapture().deref);
+    const ml = workerReadonlyMl("https://a.example/", oneCapture().deref, "", []);
     for (const js of [`ml.chat("x")`, `ml.setModel("m")`, `ml.fetch("https://b.example/")`, `ml.agent("x")`, `ml.pythonExec("1")`, `ml._fetchCached("u")`, `ml.unload()`]) {
         assert.equal((await evalReadonlyInWorker({ js }, { ml })).kind, "needs-page", `worker: ${js}`);
         await assert.rejects(evalReadonly(js, doc(), ml), (e) => outOfDialect(e) && !(e instanceof NeedsPage), `page: ${js}`);
@@ -432,7 +432,7 @@ test("WORKER ML ADVERSARIAL: what the worker does not carry defers to the page, 
 test("WORKER ML HALTING: a survey that re-reads a pointer forever is stopped by the step budget", { timeout: 10_000 }, async () => {
     const { workerReadonlyMl } = await import("../src/sw/worker-readonly-ml.ts");
     const c = oneCapture();
-    const ml = workerReadonlyMl("https://a.example/", c.deref);
+    const ml = workerReadonlyMl("https://a.example/", c.deref, "", []);
     const r = await evalReadonlyInWorker({ js: `let n = 0; while (true) { await ml.dereference("x"); n++ } return n` }, { ml });
     assert.notEqual(r.kind, "needs-page");
     assert.ok(r.kind === "refused" || /^Error:/.test(r.result), JSON.stringify(r));

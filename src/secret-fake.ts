@@ -221,6 +221,92 @@ export function fakeSecretText(text: string, forms: readonly FakedForm[]): strin
     return fakeSecretBytes(bytes, forms) ? new TextDecoder().decode(bytes) : text;
 }
 
+/** What {@link fakeStrings} joins its strings on, when no form contains it. */
+const JOINT = "\u0000";
+
+/**
+ * Many strings masked as {@link fakeSecretText} masks one, in one call over them joined by U+0000 and split again
+ * (ruling 133, "Joining"): a call per string costs a search per form, the joined call about one search in all. A
+ * registered value may contain U+0000, so the join is made only when no form does, and the split's count is checked;
+ * either failing, each string is masked alone.
+ * @param strings the strings
+ * @param forms the session's forms with their fakes
+ * @returns the strings masked, in order
+ */
+export function fakeStrings(strings: readonly string[], forms: readonly FakedForm[]): string[] {
+    if (!strings.length) return [];
+    if (!forms.some((f) => f.find.includes(JOINT))) {
+        const parts = fakeSecretText(strings.join(JOINT), forms).split(JOINT);
+        if (parts.length === strings.length) return parts;
+    }
+    return strings.map((s) => fakeSecretText(s, forms));
+}
+
+/** Two keys of one object read the same once registered values are replaced, so the object cannot be served
+ *  (ruling 133, "Object keys"). */
+export class FakedKeysClash extends Error {
+    constructor(path: string) { super(`the answer has two keys at ${path || "its top"} that read the same once registered values are replaced`); this.name = "FakedKeysClash"; }
+}
+
+/** Bytes masked as {@link fakeSecretBytes} masks them, in a copy. */
+const fakedBytes = (b: Uint8Array, forms: readonly FakedForm[]): Uint8Array => { const c = b.slice(); fakeSecretBytes(c, forms); return c; };
+
+/** Base64 to bytes and back, for a wire-form `{ $bytes }`. */
+const fromBase64 = (s: string): Uint8Array => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const toBase64 = (b: Uint8Array): string => { let bin = ""; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(bin); };
+
+/** Whether `v` is a plain object: a prototype of null or of some realm's `Object.prototype`. */
+const isPlain = (v: object): boolean => { const p = Object.getPrototypeOf(v); return p === null || Object.getPrototypeOf(p) === null; };
+
+/**
+ * A value served to code with every registered value replaced by its session fake (ruling 133): each string in it, an
+ * object's keys included, through {@link fakeStrings} in one call, and each byte view through {@link fakeSecretBytes},
+ * value by value. Arrays and plain objects are copied; numbers, booleans, null, bigints and any other object pass as
+ * they are. With `wire`, `v` is in ML_WIRE form: a `{ $bytes }` tag's bytes are masked as bytes, except the object a
+ * `{ "$": … }` wrap holds, which is data.
+ * @param v the value
+ * @param forms the session's forms with their fakes
+ * @param wire whether `v` is in wire form
+ * @returns the copy
+ * @throws {FakedKeysClash} when two keys of one object read the same once faked
+ */
+export function fakeValue<T>(v: T, forms: readonly FakedForm[], wire = false): T {
+    const isBytesTag = (o: Record<string, unknown>, keys: string[], wrapped: boolean) => wire && !wrapped && keys.length === 1 && keys[0] === "$bytes" && typeof o.$bytes === "string";
+    const isWrap = (o: Record<string, unknown>, keys: string[], wrapped: boolean) => wire && !wrapped && keys.length === 1 && keys[0] === "$" && !!o.$ && typeof o.$ === "object" && !Array.isArray(o.$);
+    const strings: string[] = [];
+    const collect = (x: unknown, wrapped: boolean): void => {
+        if (typeof x === "string") { strings.push(x); return; }
+        if (!x || typeof x !== "object" || ArrayBuffer.isView(x)) return;
+        if (Array.isArray(x)) { for (const y of x) collect(y, false); return; }
+        if (!isPlain(x)) return;
+        const o = x as Record<string, unknown>, keys = Object.keys(o);
+        if (isBytesTag(o, keys, wrapped)) return;
+        const wrap = isWrap(o, keys, wrapped);
+        for (const k of keys) { if (!wrap) strings.push(k); collect(o[k], wrap); }
+    };
+    collect(v, false);
+    const faked = fakeStrings(strings, forms);
+    let i = 0;
+    const build = (x: unknown, wrapped: boolean, path: string): unknown => {
+        if (typeof x === "string") return faked[i++];
+        if (!x || typeof x !== "object") return x;
+        if (ArrayBuffer.isView(x)) return fakedBytes(new Uint8Array(x.buffer, x.byteOffset, x.byteLength), forms);
+        if (Array.isArray(x)) return x.map((y, n) => build(y, false, `${path}[${n}]`));
+        if (!isPlain(x)) return x;
+        const o = x as Record<string, unknown>, keys = Object.keys(o);
+        if (isBytesTag(o, keys, wrapped)) return { $bytes: toBase64(fakedBytes(fromBase64(o.$bytes as string), forms)) };
+        const wrap = isWrap(o, keys, wrapped);
+        const out: Record<string, unknown> = Object.getPrototypeOf(o) === null ? Object.create(null) : {};
+        for (const k of keys) {
+            const key = wrap ? k : faked[i++];
+            if (Object.prototype.hasOwnProperty.call(out, key)) throw new FakedKeysClash(path);
+            Object.defineProperty(out, key, { value: build(o[k], wrap, wrap ? path : `${path}.${key}`), enumerable: true, writable: true, configurable: true });
+        }
+        return out;
+    };
+    return build(v, false, "") as T;
+}
+
 /** One slot in a written content: a fake (its form's place) or a marker (its text). */
 export interface Slot { at: number; end: number; form?: number; marker?: string }
 
