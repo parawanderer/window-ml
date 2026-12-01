@@ -2087,6 +2087,8 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                         const prev = (renderIn as { note?: string }).note;
                         if (note) renderIn = { ...renderIn, note: prev ? `${prev}. ${note}` : note };
                     }
+                    // The card's In is stored and exported with the step, so it crosses the stored scrub first.
+                    if (renderIn) try { renderIn = await forStored(renderIn); } catch { renderIn = undefined; }
                     // Key by the OFFSET seq — the same value the app sees on the emitted step (emitStep
                     // offsets raw→seqBase+raw) and echoes back in SET_APPROVAL. Keying by the raw seq meant a
                     // follow-up turn (seqBase>0) never matched → the gate hung forever ("stuck on Approve" on

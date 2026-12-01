@@ -248,6 +248,10 @@ test("form: a configured port does not shield the bare host name", () => {
 test("form: a dotless docker host or a loopback name is not stripped from ordinary text", () => {
     assert.equal(scrubSecrets("ollama ps lists qwen3 on the ollama box", secretsOf({ chatUrl: "http://ollama:11434" })), "ollama ps lists qwen3 on the ollama box");
     assert.equal(scrubSecrets("serve it on localhost", secretsOf({ chatUrl: "http://localhost:3000/api/chat/completions" })), "serve it on localhost");
+    // With no port, the URL's host as written IS the host name, so the same rule decides it.
+    assert.equal(scrubSecrets("ollama ps lists qwen3 on the ollama box", secretsOf({ chatUrl: "http://ollama/api/chat/completions" })), "ollama ps lists qwen3 on the ollama box");
+    assert.equal(scrubSecrets("(c) => c.host === \"a.example\"", secretsOf({ chatUrl: "http://host/api/chat/completions" })), "(c) => c.host === \"a.example\"");
+    assert.equal(scrubSecrets("ECONNREFUSED ollama:11434", secretsOf({ chatUrl: "http://ollama:11434" })), "ECONNREFUSED [server]");
 });
 
 test("form: an IPv6 host is scrubbed with and without its brackets", () => {
