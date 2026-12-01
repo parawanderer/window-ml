@@ -192,7 +192,7 @@ test("RED TEAM: a navigate from no tab opens the URL the card named, as the brow
         assert.deepEqual(r.bg.tabsCreated.map((t) => t.url), [expected], `the tab opens at the card's string, not the model's: ${JSON.stringify(spelled)}`);
         // The run's own note names the page it is on: the model's view of where its navigate took it.
         const note = readText(r.bodies().at(-1));
-        assert.ok(note.includes(`(${expected}), and the run is on it now`), `the run's page is the card's URL: ${JSON.stringify(spelled)} — note: ${note.slice(-400)}`);
+        assert.ok(note.includes(`the tab at ${expected}, and the run is on it now`), `the run's page is the card's URL: ${JSON.stringify(spelled)} — note: ${note.slice(-400)}`);
         const moved = (await r.tabLog()).find((e) => e.kind === "moved");
         assert.deepEqual([moved?.reason, moved?.detail?.from, moved?.detail?.to], ["navigate", -1, 4243], `the move is the navigate's, from no tab: ${JSON.stringify(moved)}`);
     }
