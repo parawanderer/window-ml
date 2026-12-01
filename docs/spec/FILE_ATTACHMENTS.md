@@ -930,8 +930,8 @@ file's own bytes (ruling 100).
 
 SUPERSEDED 2026-11-20 to 22 (the coordinator, the same call): a text range scrubbed to `[REDACTED:<NAME>]` over a
 window widened by the longest form, with a 4,096-character ceiling and an 8 MiB whole-file fallback, and a binary
-range returned unscrubbed (the coordinator's ranged-scrub call under rulings 22 to 25). That window is built as
-`scrubRange` (`src/secret-scrub-range.ts`, #2048) and has no caller in the product on main.
+range returned unscrubbed (the coordinator's ranged-scrub call under rulings 22 to 25). That window was built in #2048
+and, never called by the product, removed.
 
 **Long results** follow the existing pointer rule: a long `ml.fs` value reaches the model as a `@tool:` pointer with a
 preview, like any other exec value.
@@ -1102,7 +1102,7 @@ are what the model reads.
    (`src/session/files-hide-rule.ts`). Every
    byte read is masked by the length-preserving scrub of "Python's view: one mount type over the reader" (below), so
    slice 2's `ml.fs` reads get it too, text and binary alike (the coordinator, 2026-11-20 to 22, "The scrub"; the
-   `[REDACTED:<NAME>]` window, `scrubRange` in `src/secret-scrub-range.ts`, is not used for them). The write verbs
+   superseded `[REDACTED:<NAME>]` window is not used for them). The write verbs
    check the transaction and the path
    and then answer `EROFS` at the root and in `attached/`; under `agent/` they write ("Writes"), and with no store of
    run-made files (a reader built without one) they answer `EROFS` there too. `begin`, `commitTx` and `abortTx` of an
