@@ -149,6 +149,12 @@ export interface StoredSessionRow {
      * could still shrink. Absent on a session written before compaction existed, which makes all of it a candidate.
      */
     compacted?: number;
+    /**
+     * The session's own folder under a workspace's `window-ml-files/` (session-folder.ts): the workspace and the name
+     * the host made, fixed when it was made. Absent: the session has never mounted one, which is also what a row saved
+     * before this field existed reads as. The worker's only: never on the summary a client reads.
+     */
+    folder?: { root: string; name: string };
 }
 
 /** What one session's image compaction did. */
@@ -451,6 +457,27 @@ export class SessionStore {
     /** Is this session saved here? */
     has(hash: string): boolean {
         return this.rows.has(hash);
+    }
+
+    /** A saved session's own folder ({@link StoredSessionRow.folder}), or null when it has none or is not saved here. */
+    async folder(hash: string): Promise<{ root: string; name: string } | null> {
+        await this.open();
+        const f = this.rows.get(hash)?.folder;
+        return f ? { ...f } : null;
+    }
+
+    /**
+     * Record a saved session's own folder, written with the row on the next flush.
+     * @returns false when the session is not saved here, so the caller keeps it elsewhere
+     */
+    async setFolder(hash: string, folder: { root: string; name: string }): Promise<boolean> {
+        await this.open();
+        const row = this.rows.get(hash);
+        if (!row) return false;
+        row.folder = { root: folder.root, name: folder.name };
+        this.dirty.add(hash);
+        this.schedule(true);
+        return true;
     }
 
     /** Queue one event. Returns at once; the write happens on the next flush. */
