@@ -317,15 +317,15 @@ test("GAIN blocked — a page-started run whose id names a folder, on the saved 
     assert.deepEqual(reads.map(([where]) => where), ["row"], "positive control: the row is read for the person's run");
 });
 
-test("runStartedBy: a worker-minted run is the person's; a page's id, a hand-over and an unknown id are the page's", async () => {
-    // The worker's own chrome, holding two resumable snapshots as a restore leaves them: one the worker built, one a
-    // page's, and the hand-over list naming neither yet. The restore's read is HELD, so the first call is made while it
-    // is in flight: `runStartedBy` must wait for it rather than read the hand-over as absent.
+test("runStartedBy: the fact decides — a page's id, an old snapshot, a hand-over and an unknown id are the page's; a person's run stays the person's through a hand-over", async () => {
+    // The worker's own chrome, holding two resumable snapshots as a restore leaves them: the person's (the fact, written
+    // where the id was minted) and a page's, and the hand-over list naming neither. The restore's read is HELD, so the
+    // first call is made while it is in flight: `runStartedBy` must wait for it rather than read the maps as empty.
     let open;
     const gate = new Promise((r) => { open = r; });
     installWorkerChrome({
         local: {
-            "ml_bgrun_wmlworker": { tabId: 3, p: { runId: "wmlworker", builtBy: "worker" }, messages: [] },
+            "ml_bgrun_wmlworker": { tabId: 3, p: { runId: "wmlworker", builtBy: "worker", startedBy: "person" }, messages: [] },
             "ml_bgrun_pagerun": { tabId: 3, p: { runId: "pagerun" }, messages: [] },
         },
         gate,
@@ -344,9 +344,9 @@ test("runStartedBy: a worker-minted run is the person's; a page's id, a hand-ove
     // A run handed over from its page keeps the page's id: it is the page's, even though the worker drives it now.
     runs.makeWorkerRun("pagerun");
     assert.equal(await runs.runStartedBy("pagerun"), "page", "a hand-over is not the person's");
-    // A run the person started that is later handed over is no longer the person's either.
+    // A hand-over never writes the fact: the person's run stays the person's, though the worker drives it now.
     runs.makeWorkerRun("wmlworker");
-    assert.equal(await runs.runStartedBy("wmlworker"), "page", "a worker-built run handed over from its page");
+    assert.equal(await runs.runStartedBy("wmlworker"), "person", "a hand-over rewrote the fact a worker-built run minted");
 });
 
 // --- the two scanners, and the host that spies on the mount calls ---

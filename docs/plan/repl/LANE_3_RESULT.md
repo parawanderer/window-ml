@@ -8,9 +8,9 @@ the same pin, and the trial build exposed a stale release core, fixed with the r
 
 | Item | PR | Merge |
 | --- | --- | --- |
-| MEM/OBJ wrappers installed for a run's extent only (RAW and arena stay permanent); a free-threaded build keeps them installed | parawanderer/cpython#6 | a315999c |
-| The cap's hooks verified on every domain at each restricted entry: a probe allocation counts our wrappers, zero reinstalls and re-probes, any other count refuses; a free-threaded build refuses instead of reinstalling (#912) | parawanderer/cpython#7 | 7c40b038 |
-| The janitor's comment on #6, with the free-threaded limit | parawanderer/cpython#8 | 0acc4aa6 |
+| MEM/OBJ wrappers installed for a run's extent only (RAW and arena stay permanent); a free-threaded build keeps them installed | wanderdev0/cpython#6 | a315999c |
+| The cap's hooks verified on every domain at each restricted entry: a probe allocation counts our wrappers, zero reinstalls and re-probes, any other count refuses; a free-threaded build refuses instead of reinstalling (#912) | wanderdev0/cpython#7 | 7c40b038 |
+| The janitor's comment on #6, with the free-threaded limit | wanderdev0/cpython#8 | 0acc4aa6 |
 | Recipe stamp + witness: a changed patch set clears the stale CPython build, stdlib and install stamp; the zip's `restricted.py` must equal the fork commit's; `restrictedPySha256` in the pin; core re-released as `pyodide-314.0.3-ml-77376876-r2` | #918 | 42d5bec9 |
 | Core pinned to fork 7c40b038 (`pyodide-314.0.3-ml-7c40b038`, sha b3b7e879); the spec's `memory` row as built | #928 | 07a4314d |
 

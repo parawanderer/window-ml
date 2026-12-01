@@ -38,26 +38,26 @@ const BIG_FILE = 800;
 
 /** The repositories measured from a local checkout. `dir` may be missing; the git half is then skipped. */
 export const REPOS = [
-    { name: "window-ml", dir: ROOT, ref: "origin/main", gh: "parawanderer/window-ml" },
+    { name: "window-ml", dir: ROOT, ref: "origin/main", gh: "wanderdev0/window-ml" },
     {
         name: "window-ml-hub",
         dir: process.env.VITALS_HUB_DIR || join(ROOT, "..", "window-ml-hub"),
         ref: "origin/main",
-        gh: "parawanderer/window-ml-hub",
+        gh: "wanderdev0/window-ml-hub",
     },
     {
         name: "window-ml-host",
         dir: process.env.VITALS_HOST_DIR || join(ROOT, "..", "window-ml-host"),
         ref: "origin/main",
-        gh: "parawanderer/window-ml-host",
+        gh: "wanderdev0/window-ml-host",
     },
 ];
 
 /** The forks, measured through GitHub's compare API against the upstream branch each one diverged from. */
 export const FORKS = [
-    { name: "ollama", repo: "parawanderer/ollama", branch: "slop", upstream: "ollama:main" },
-    { name: "llama.cpp", repo: "parawanderer/llama.cpp", branch: "slop", upstream: "ggml-org:master" },
-    { name: "open-webui", repo: "parawanderer/open-webui", branch: "ml/tool-execute-api", upstream: "open-webui:main" },
+    { name: "ollama", repo: "wanderdev0/ollama", branch: "slop", upstream: "ollama:main" },
+    { name: "llama.cpp", repo: "wanderdev0/llama.cpp", branch: "slop", upstream: "ggml-org:master" },
+    { name: "open-webui", repo: "wanderdev0/open-webui", branch: "ml/tool-execute-api", upstream: "open-webui:main" },
 ];
 
 export const LOCKFILES = new Set(["package-lock.json", "Cargo.lock", "yarn.lock", "pnpm-lock.yaml", "uv.lock", "poetry.lock"]);

@@ -43,6 +43,7 @@ import { handleRunLogDump } from "./sw/sw-run-log";
 import { handleRunStateDump } from "./sw/sw-run-state";
 import { releaseSessionValues, startValueSweeps, valueHolders, readStoredColumns } from "./sw/sw-values";   // where a table larger than its preview lives (docs/spec/POINTER_VALUES.md)   // what the system decided on its own (docs/dev/housekeeping.md)
 import { costCalls } from "./sw/sw-prices";
+import { sessionFakeForms } from "./sw/sw-fake-key";   // code reads a stored table faked (ruling 133)
 import { PendingApprovalDescriptor, pendingApprovals, externallyResolvable, externalApprovals, resolveApproval, fetchConsent, credFetchGrants, senderTrust, serverToolKey, tabGrants } from "./sw/sw-consent";
 import { syncPresence, isVisible, presence, injectRunTools, injectPageScripts, SITE_REQUESTS_KEY } from "./sw/sw-presence";
 import { isExtensionSender, senderFacts, editSiteAccess, pageRefusal, agentRefusal, readSiteLists, selfApprovalFacts, senderSelfApproves, siteLevels, siteSchemaReady, upgradeNotice, dismissUpgradeNotice } from "./sw/sw-site-access";
@@ -53,7 +54,7 @@ import { librariesReady, removeLibrary, storedLibraries } from "./sw/sw-librarie
 import { checkDraft } from "./sw/sw-manifest-proposal";
 
 import { bringableSessions, bringHere } from "./sw/bring-here";
-import { isWorkerRun, withoutWorkerSession, makeWorkerRun, dropHandedMemoryForTest, runControllers, runInboxes, bgRuns, activeRuns, runRebuilds, runReplayBuffer, replayedTo, hydratedRuns, resurrectedRuns, readoptPageInfo, hydratePersistedRuns, navBarrier, pageValueSession, hydrationDone, purgeAllBgRuns, bufferReplay, derefByRun, contextByRun, turnByRun, workerRunsStarting, execReads, deleteRun, releaseSessionTokens, tabPageUrl, switchRunModel, forgetRunModel, retabRuns, detachTabRuns, runHasNoTab, senderOwnsRun, reconcileTabPins, startingControllers, abortStart, startingOwnedBy } from "./sw/sw-runs";
+import { isWorkerRun, withoutWorkerSession, makeWorkerRun, runStartedBy, dropHandedMemoryForTest, runControllers, runInboxes, bgRuns, activeRuns, runRebuilds, runReplayBuffer, replayedTo, hydratedRuns, resurrectedRuns, readoptPageInfo, hydratePersistedRuns, navBarrier, pageValueSession, hydrationDone, purgeAllBgRuns, bufferReplay, derefByRun, contextByRun, turnByRun, workerRunsStarting, execReads, deleteRun, releaseSessionTokens, tabPageUrl, switchRunModel, forgetRunModel, retabRuns, detachTabRuns, runHasNoTab, senderOwnsRun, reconcileTabPins, startingControllers, abortStart, startingOwnedBy } from "./sw/sw-runs";
 import { cancelPageTasks, detachTask, dropAllTaskMemory, resetTaskChain, taskAction, type TaskOutcome } from "./sw/sw-tasks";
 import { refreshTaskRow, setNoTabReader, setReleaseAtReader, syncTaskRows } from "./sw/sw-task-rows";
 import { onTabClosed, releaseAtOf, restoreReleases } from "./sw/sw-release";
@@ -75,7 +76,7 @@ import { runControlPayloadError } from "./sw/run-payload-check";
 import { asIsTokens, forBackendFromPage, forPage, forTurn, scanTurn, withAsIs } from "./sw/sw-scrub";   // error text bound for a page, without the config's secrets; a page's model request, without a registered secret
 import { TurnUnreadable } from "./secret-registry";
 import { secretRegistryOp } from "./sw/sw-secret-registry";
-import { filesHideList, signalFilesHideChanges } from "./sw/sw-files-hide";
+import { addFilesRule, filesHideList, removeFilesRule, signalFilesHideChanges } from "./sw/sw-files-hide";
 import { pythonPrewarm, pythonExec, pythonInterrupt, relayPyStdout, deletePythonRun, dropPythonLibraries, pythonReaped, filesAttached, filesSecretForms, filesSpliced, filesQuota, filesLost, pythonStarted, pythonDone } from "./sw/sw-python";
 import { focusLineFor } from "./sw/sw-focus";
 import { chatHashFor, openChatPage } from "./sw/sw-open-chat";
@@ -170,6 +171,10 @@ startValueSweeps(liveHeldSessions);   // its first pass releases held rows no se
     replayTabs: [...runReplayBuffer.keys()], deref: [...derefByRun.keys()], context: [...contextByRun.keys()], turns: [...turnByRun.keys()],
     starting: [...new Set([...workerRunsStarting, ...startingControllers.keys()])], sessions: sessionServer.index.list().map((s) => s.id.hash),
 });
+// TEST-ONLY (SW realm only, like the ones above): the worker's own answer to who started a run (`runStartedBy`), so a
+// red-team row can ask it after a REAL flow — a start, a hand-over, an eviction, a resume — with no message type that
+// would give a page the same answer (tests/redteam-run-origin.test.mjs).
+(globalThis as unknown as { __mlRunStartedByForTest?: unknown }).__mlRunStartedByForTest = (runId: string) => runStartedBy(runId);
 // TEST-ONLY (SW realm only): the payloads a run's next message is recorded on (the live turn's and the stored one), as
 // the files' ids and the message count each carries (tests/task-starts-turn.test.mjs: a message taken back leaves neither).
 (globalThis as unknown as { __mlRunPayloadsForTest?: unknown }).__mlRunPayloadsForTest = (hash: string): Array<{ files: string[]; sends: number | undefined }> =>
@@ -814,6 +819,19 @@ function route(message: any, sender: chrome.runtime.MessageSender, sendResponse:
                 // Removing a hide widens: only a session's view removes one, and it shows what that exposes first.
                 if (id && isFilesRule(id)) { sendResponse({ error: "a hiding rule is removed from its session's view, which shows what it exposes first" }); return; }
                 if (!id || !removePolicy(id)) { sendResponse({ error: "no such policy" }); return; }
+            } else if (p.op === "addFiles") {
+                // The policy page's own form for a hiding rule for every session: the one write path `policy.files` uses.
+                const source = str(p.source, POLICY_SOURCE_MAX);
+                if (!source || (p.effect !== "hide" && p.effect !== "show")) { sendResponse({ error: "a hiding rule needs hide or show and a path or a glob" }); return; }
+                const r = addFilesRule("", { effect: p.effect, source, scope: "global" });
+                if ("refused" in r) { sendResponse({ error: `Refused: ${r.refused}.` }); return; }
+            } else if (p.op === "removeFiles") {
+                // A global hiding rule's remove: a widening one needs `confirm: true`, and refuses with the ids of what would
+                // then decide, as a session's view does (the global rows are every session's).
+                const id = str(p.id, 100);
+                if (!id || !isFilesRule(id)) { sendResponse({ error: "no such hiding rule" }); return; }
+                const r = removeFilesRule("", id, p.confirm === true);
+                if (!r.removed) { sendResponse(r.why === "confirm" ? { error: "confirm", data: { exposes: r.exposes ?? [] } } : { error: "no such hiding rule" }); return; }
             } else if (p.op === "session") {
                 // One session's effective view (docs/spec/POLICIES.md, "The effective view"): a read, so no change to answer with.
                 const hash = str(p.hash, 100);
@@ -1049,7 +1067,9 @@ function route(message: any, sender: chrome.runtime.MessageSender, sendResponse:
                 sendResponse({ error: "That stored table was not named by the running script." }); return;
             }
             try {
-                const r = await readStoredColumns(key, names, { ...(typeof message.delimiter === "string" ? { delimiter: message.delimiter } : {}), ...(message.headerless ? { headerless: true } : {}) }, plan);
+                // Faked as code reads it (ruling 133), with the run's session's fakes, or the tab's for a page-hosted run.
+                const forms = await sessionFakeForms(viaPage ? `page:${tabId}` : runId).catch(() => null);
+                const r = await readStoredColumns(key, names, { ...(typeof message.delimiter === "string" ? { delimiter: message.delimiter } : {}), ...(message.headerless ? { headerless: true } : {}) }, forms, plan);
                 sendResponse(r);
             } catch (e) { sendResponse({ error: (e as Error)?.message || String(e) }); }
         })();

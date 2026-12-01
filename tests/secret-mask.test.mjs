@@ -3,7 +3,7 @@
 // two mounts". The reader's use of it (the widened window, a match across reads) is in ranged-reader.test.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { maskSecretBytes, maskOverlap, maskName, MASK_BYTE } from "../src/secret-mask.ts";
+import { maskSecretBytes, maskOverlap, maskName, MASK_BYTE, byteString } from "../src/secret-mask.ts";
 
 const enc = (s) => new TextEncoder().encode(s);
 const dec = (b) => new TextDecoder().decode(b);
@@ -97,4 +97,30 @@ test("a name with no match is returned unchanged", () => {
 test("an empty find is ignored", () => {
     assert.equal(maskName("plain.txt", [{ find: "", put: "[X]" }]), "plain.txt");
     assert.equal(maskName("a-s3-b", [{ find: "", put: "[X]" }, { find: "s3", put: "[Y]" }]), "a-[Y]-b");
+});
+
+// --- byteString: one character per byte ---
+
+test("byteString is one character per byte on both of its paths: all-ASCII bytes, and bytes with any above 0x7f", () => {
+    const perByte = (b) => Array.from(b, (c) => String.fromCharCode(c)).join("");
+    const all = Uint8Array.from({ length: 256 }, (_, i) => i);
+    const enc = new TextEncoder();
+    const cases = {
+        "empty": new Uint8Array(0),
+        "every ASCII byte": all.subarray(0, 128),
+        "every byte": all,
+        "0x80 to 0x9f, which windows-1252 maps elsewhere": all.subarray(0x80, 0xa0),
+        "a high byte between ASCII": Uint8Array.from([0x41, 0x80, 0x42]),
+        "a high byte last": Uint8Array.from([0x41, 0x42, 0xff]),
+        "0xfe 0xff and 0xff 0xfe first, which a UTF-16 decoder could read as a byte order mark": Uint8Array.from([0xfe, 0xff, 0xff, 0xfe, 0x41]),
+        "UTF-8 of two-, three- and four-byte characters": enc.encode("café ✓ 😀"),
+        "a megabyte of ASCII": enc.encode("a".repeat(1_000_000)),
+        "a megabyte of ASCII with one high byte": enc.encode("a".repeat(999_998) + "é"),
+        "a megabyte of mixed text": enc.encode("café ✓ 😀 ".repeat(70_000)),
+    };
+    for (const [label, b] of Object.entries(cases)) {
+        const s = byteString(b);
+        assert.equal(s.length, b.length, label);
+        assert.ok(s === perByte(b), label);
+    }
 });

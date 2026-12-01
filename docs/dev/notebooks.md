@@ -48,6 +48,11 @@ which is `docs/spec/NOTEBOOK_TOOLING.md` (parked; its section 10 says what windo
 - **A generator that rebuilds cells must keep their metadata**, or a regenerated notebook loses its timestamps and the
   check fails (mlbox lost one notebook's evidence this way). The simple form: regenerate, then run.
 - **The extract is the input.** Re-extracting after a sweep has been replaced changes the numbers; say so in the commit.
+- **Each checkout has its OWN `.venv`.** The venv installs wmlnb editable, so `wmlnb.ROOT` is the checkout whose
+  `notebooks/src` it points at: a `.venv` symlinked from another clone made a worktree's notebook write its pinned
+  extract into the main clone (2026-11-29). `nb.mjs` refuses such a venv (`venvIssue`) and `wmlnb.extract` refuses a
+  path outside the working directory's git checkout; the fix both name is `node scripts/nb.mjs setup` in this checkout,
+  after removing its `.venv`. Symlink `node_modules`, never `.venv`.
 
 - **A load generator is torn down by VERIFIED pid, never by a variable.** `jobs -p` inside the harness's zsh snapshot
   wrapper did not give the subshells' real pids, so `kill $LOAD_PIDS` was a no-op and six spinning shells, showing the

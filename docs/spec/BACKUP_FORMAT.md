@@ -166,7 +166,7 @@ written as final, with bytes after it, is `trailing-data`. If neither flag authe
 To use it on a machine that has neither the repository nor the extension:
 
 ```
-curl -O https://raw.githubusercontent.com/parawanderer/window-ml/main/tools/wmlbak-decrypt.mjs
+curl -O https://raw.githubusercontent.com/wanderdev0/window-ml/main/tools/wmlbak-decrypt.mjs
 npm install hash-wasm
 node wmlbak-decrypt.mjs 2026-10.wmlbak 2026-10.sqlite          # asks for the passphrase
 node wmlbak-decrypt.mjs 2026-10.wmlbak 2026-10.sqlite --recovery-key   # asks for the recovery key

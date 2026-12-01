@@ -22,8 +22,13 @@ function isPage(v: unknown): v is FilesListing {
     if (!p || typeof p !== "object" || !Array.isArray(p.entries)) return false;
     if (p.next !== undefined && typeof p.next !== "string") return false;
     if (p.count !== undefined && (typeof p.count?.attached !== "number" || (p.count.agent !== undefined && typeof p.count.agent !== "number"))) return false;
-    return p.entries.every((e) => !!e && typeof e.name === "string" && (e.kind === "file" || e.kind === "dir") && typeof e.size === "number"
-        && typeof e.mtimeMs === "number" && typeof e.hidden === "boolean" && typeof e.readonly === "boolean");
+    return p.entries.every(isEntry);
+}
+
+/** Is `e` one entry of the server's shape: the six fields every entry has, each of its type. */
+function isEntry(e: FileListEntry): boolean {
+    return !!e && typeof e.name === "string" && (e.kind === "file" || e.kind === "dir") && typeof e.size === "number"
+        && typeof e.mtimeMs === "number" && typeof e.hidden === "boolean" && typeof e.readonly === "boolean";
 }
 
 /** An entry's detail fields, each only in its shape: the stored name, and a hidden entry's deciding rule with its way out. */
@@ -51,8 +56,12 @@ export async function listSessionFiles(hash: string, path: string, opts: { curso
     if (r && isPage(r.ok)) {
         // Only the listed fields go on: a page is rebuilt, never passed through.
         const { entries, next, count } = r.ok;
+        const row = (e: FileListEntry): Omit<FileListEntry, "only"> => ({ name: e.name, kind: e.kind, size: e.size, mtimeMs: e.mtimeMs, hidden: e.hidden, readonly: e.readonly, ...(detail === true ? detailOf(e) : {}) });
+        // A handle folder's one file, only on a listing of `attached/`, only on a folder, only a file, rebuilt by the same
+        // rule (so never with an `only` of its own); anything else of that shape is dropped, the folder kept.
+        const only = (e: FileListEntry) => (path === "attached" && e.kind === "dir" && e.only && isEntry(e.only) && e.only.kind === "file" ? { only: row(e.only) } : {});
         return { ok: {
-            entries: entries.map((e) => ({ name: e.name, kind: e.kind, size: e.size, mtimeMs: e.mtimeMs, hidden: e.hidden, readonly: e.readonly, ...(detail === true ? detailOf(e) : {}) })),
+            entries: entries.map((e) => ({ ...row(e), ...only(e) })),
             ...(next !== undefined ? { next } : {}),
             ...(detail === true ? { detail: true as const } : {}),
             ...(count ? { count: { attached: count.attached, ...(count.agent !== undefined ? { agent: count.agent } : {}) } } : {}),

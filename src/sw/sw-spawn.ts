@@ -2,7 +2,7 @@
 
 import { hostTakesHideList, type HostFacts, type HostSpawn } from "../shell/host-protocol";
 import { ShRefused } from "../shell/sh-call";
-import { hostHideList } from "../files-hide";
+import { DEFAULT_RULE_WORDS, hostHideList } from "../files-hide";
 import { filesHideEntries, policiesLoaded, policiesReady } from "./sw-policies";
 import type { ShellHost } from "./sw-shell";
 
@@ -19,11 +19,12 @@ export const HIDE_LIST_LOADING = "The hiding rules were still loading, so this c
 export const POLICIES_WAIT_MS = 2000;
 
 /**
- * The words of each of a session's hiding rules by id (`hide <pattern>`), for the card line of a path a `hide` holds.
+ * The words of each hiding rule a session's paths can be held by, by id: a stored rule as `hide <pattern>`, a default as
+ * {@link DEFAULT_RULE_WORDS} says it. For the card line, and the ask's, of a path a rule holds.
  * @param session the session's hash
  */
 export function hideRuleWords(session: string): Record<string, string> {
-    return Object.fromEntries((filesHideEntries(session) ?? []).map((e) => [e.id, `${e.effect} ${e.source}`]));
+    return { ...DEFAULT_RULE_WORDS, ...Object.fromEntries((filesHideEntries(session) ?? []).map((e) => [e.id, `${e.effect} ${e.source}`])) };
 }
 
 /**

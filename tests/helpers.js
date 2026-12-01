@@ -1165,4 +1165,15 @@ async function loadSidebarWorld({ sync = {}, local = {}, models = [], ollamaMode
     return { window: win, shadow: win.document, dispatch, raw, tick, flush, changeListeners, syncStore, localStore, unloadCalls, pyCalls, printCalls, openChatCalls, hkCalls, setHousekeeping, setVram };
 }
 
-module.exports = { FakeMessageChannel, FakeMessagePort, FakeMessageEvent, jsonResponse, htmlResponse, streamResponse, binaryStreamResponse, loadBackground, loadPageWorld, loadDomWorld, loadSidebarWorld, closeSidebarWorlds, loadDotEnv };
+/**
+ * The repo this build calls its own, as `owner/repo`: `repoUrl` as gen-build-info.mjs stamped it from the building
+ * clone's origin remote. Self-source tests build their URLs from it, so they hold under whichever remote a clone has;
+ * how a remote becomes `repoUrl` is pinned with literal fixtures in build-info.test.mjs.
+ */
+function ownRepo() {
+    const m = /"repoUrl":\s*"https:\/\/github\.com\/([^"/]+\/[^"/]+)"/.exec(fs.readFileSync(path.join(__dirname, "../src/build-info.gen.ts"), "utf8"));
+    if (!m) throw new Error("no GitHub repoUrl in src/build-info.gen.ts: build first, from a clone whose origin is on GitHub");
+    return m[1];
+}
+
+module.exports = { ownRepo, FakeMessageChannel, FakeMessagePort, FakeMessageEvent, jsonResponse, htmlResponse, streamResponse, binaryStreamResponse, loadBackground, loadPageWorld, loadDomWorld, loadSidebarWorld, closeSidebarWorlds, loadDotEnv };
