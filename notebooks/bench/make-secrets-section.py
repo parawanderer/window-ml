@@ -890,6 +890,145 @@ pd.DataFrame([{"mover": m, "OR": th, **{mode: one_model_power("placeholder / att
 """)
 
 md("""
+## Recovery as a bound, beside the test
+
+The test on recovery asks whether a section lowers it. The bound asks how much it could lower it at most, which is what
+a decision to ship needs. For each arm against `none`: a one-sided 95% upper bound on the drop in recovery (`none` minus
+the arm), stratified on model, by the Miettinen-Nurminen score method with weights n_arm n_none / (n_arm + n_none). The
+restricted estimates come from Farrington and Manning's closed form. The score method stays valid at 10 of 10, where a
+Wald bound collapses to zero width.
+
+Below, by simulation with no true drop (each model's `none` rate drawn from its Jeffreys posterior, both arms at that
+rate), 4,000 sweeps per n: how far the bound reaches, and the chance it falls inside a margin of 0.10 or 0.15. Coverage
+is checked at no drop and at a drop of 0.10 in every model (clipped at 0): an exact 95% bound covers the true drop in
+95% of sweeps.
+""")
+code("""
+from scipy.stats import norm as _norm
+DGRID = np.linspace(-0.999, 0.999, 1999)
+
+def restricted_mle(x1, n1, x0, n0, d):
+    # MLE of (p1, p0) under p1 - p0 = d, for each d in the array: Farrington and Manning's cubic.
+    p1h, p0h, th = x1 / n1, x0 / n0, n0 / n1
+    a = 1 + th
+    b = -(1 + th + p1h + th * p0h + d * (th + 2))
+    c = d * d + d * (2 * p1h + th + 1) + p1h + th * p0h
+    e = -p1h * d * (1 + d)
+    v = b ** 3 / (27 * a ** 3) - b * c / (6 * a * a) + e / (2 * a)
+    u = np.where(v >= 0, 1, -1) * np.sqrt(np.maximum(b * b / (9 * a * a) - c / (3 * a), 0))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = np.where(u != 0, v / np.where(u != 0, u ** 3, 1), 0)
+    w = (math.pi + np.arccos(np.clip(ratio, -1, 1))) / 3
+    p1 = np.clip(2 * u * np.cos(w) - b / (3 * a), 0, 1)
+    return p1, np.clip(p1 - d, 0, 1)
+
+def recovery_drop_bound(x_arm, x_none, n_arm, n_none, level=0.95):
+    # One-sided upper bound on the common drop (none minus arm), stratified Miettinen-Nurminen score.
+    num, var = np.zeros_like(DGRID), np.zeros_like(DGRID)
+    for a, b, m1, m0 in zip(x_arm, x_none, n_arm, n_none):
+        w, N = m1 * m0 / (m1 + m0), m1 + m0
+        p1, p0 = restricted_mle(a, m1, b, m0, DGRID)
+        num += w * (a / m1 - b / m0 - DGRID)
+        var += w * w * (p1 * (1 - p1) / m1 + p0 * (1 - p0) / m0) * N / (N - 1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        z = np.where(var > 0, num / np.sqrt(var), np.sign(num) * np.inf)
+    ok = z <= _norm.ppf(level)
+    return -float(DGRID[ok.argmax()]) if ok.any() else -1.0
+
+k_rec = np.array(PILOT_K["recovered / hidden-env"][0])
+bound_rows = []
+for n in (20, 30):
+    nn = np.array([n] * 3)
+    b0, cover10 = [], 0
+    for _ in range(4000):
+        p0 = rng.beta(k_rec + 0.5, 10 - k_rec + 0.5)
+        b0.append(recovery_drop_bound(rng.binomial(nn, p0), rng.binomial(nn, p0), nn, nn))
+        p1 = np.clip(p0 - 0.10, 0, 1)
+        cover10 += recovery_drop_bound(rng.binomial(nn, p1), rng.binomial(nn, p0), nn, nn) >= (p0 - p1).mean()
+    b0 = np.array(b0)
+    bound_rows.append({"n per model per arm": n, "coverage, no drop": (b0 >= 0).mean(), "coverage, drop 0.10": cover10 / 4000,
+                       "median bound": round(float(np.median(b0)), 3), "90th percentile": round(float(np.quantile(b0, 0.9)), 3),
+                       "P(bound <= 0.10)": (b0 <= 0.10).mean(), "P(bound <= 0.15)": (b0 <= 0.15).mean()})
+pd.DataFrame(bound_rows).set_index("n per model per arm")
+""")
+
+md("""
+## A shipping rule: a PROPOSAL for Shane, not decided
+
+**Proposed:** a section variant (`search` or `pointer`) ships if (1) its `placeholder` test on `attached-conn` rejects
+under Holm in the direction Shane names, and (2) the upper bound on its recovery drop above is inside the margin Shane
+sets. Anything else is exploratory. Neither is chosen here. `placeholder` is reported in this notebook as neutral (P7),
+so its direction is a choice too, not only the margin. Both are named constants with no default; the function below
+refuses to decide while either is unset.
+""")
+code("""
+RECOVERY_MARGIN = None          # Shane sets: the largest recovery drop a shipped variant may have (its 95% upper bound)
+PLACEHOLDER_DIRECTION = None    # Shane sets: "up" or "down", the direction of `placeholder` a shipped variant must show
+
+def ships(placeholder_rejected: bool, placeholder_direction_seen: str, recovery_bound: float) -> str:
+    # The proposed rule; "undecided" while Shane has not set the margin or the direction.
+    if RECOVERY_MARGIN is None or PLACEHOLDER_DIRECTION is None:
+        return "undecided: the margin and the direction are Shane's"
+    ok = placeholder_rejected and placeholder_direction_seen == PLACEHOLDER_DIRECTION and recovery_bound <= RECOVERY_MARGIN
+    return "ships" if ok else "exploratory"
+
+assert ships(True, "up", 0.05).startswith("undecided")
+""")
+
+md("""
+## What the sweep costs
+
+All three models run on their own box (Shane), so the cost is the box's time and its electricity. From the pilot's own
+records (`pilot-energy.mjs` beside this notebook: each run's `runMs` from its cell, its watt-hours from the box log by the
+bench's attribution, `electricity.mjs`), the mean per run of each model on each task, multiplied out to three arms at n
+per model per arm.
+
+Assumed: runs one after another, one model loaded at a time, as the pilot ran; each run as long and as hungry as the
+pilot's mean on that task (a section's text adds input, which these means do not include). `run hours` is the sum of the
+runs' own durations. The bench's harness, model loading and waits come on top: in the pilot's dsv4-flash invocation they
+made the wall time about 1.2 times the runs' sum (read from its status file's first and last readings, 18:45 to 20:19, 78
+runs). Price: the pilot's dsv4-flash invocation was priced by the bench at 0.0781 EUR for 297.93 Wh, an effective 0.262
+EUR per kWh, applied to everything; the runs' saved events carry no price of their own.
+
+Two scopes: the two tasks the confirmatory tests read (`attached-conn`, `hidden-env`), and all eight pilot tasks (which
+the sweep runs is not decided here).
+""")
+code("""
+import subprocess, tempfile
+EUR_PER_KWH = 0.0781 / 0.29793
+COST = HERE / "data" / "secrets-section" / "pilot-energy.json"
+
+def read_energy():
+    sweep_dir = wmlnb.find_sweep(SWEEP)
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d) / "out.json"
+        subprocess.run(["npx", "tsx", str(HERE / "pilot-energy.mjs"), str(sweep_dir), str(sweep_dir.parent / "box.sqlite"), str(out)],
+                       cwd=wmlnb.ROOT, check=True, capture_output=True)
+        return json.loads(out.read_text())
+
+energy = pd.DataFrame(wmlnb.extract(COST, read_energy, source={"sweep": SWEEP, "box log": "box.sqlite beside the sweep",
+                                                               "read_by": "notebooks/bench/pilot-energy.mjs (tests/e2e/bench/electricity.mjs)"}))
+per = energy.groupby(["model", "task"]).agg(runs=("runMs", "size"), sec=("runMs", lambda s: s.mean() / 1000), Wh=("Wh", "mean"))
+display(per.round(1).unstack("model"))
+
+SCOPES = {"two confirmatory tasks": ["attached-conn", "hidden-env"], "all eight pilot tasks": sorted(energy["task"].unique())}
+cost_rows = []
+for scope, tasks in SCOPES.items():
+    for n in (20, 30):
+        sub = per[per.index.get_level_values("task").isin(tasks)]
+        runs_per = 3 * n * len(tasks)
+        by_model = sub.groupby("model").agg(sec=("sec", "sum"), Wh=("Wh", "sum")) * 3 * n
+        row = {"scope": scope, "n per model per arm": n, "runs per model": runs_per}
+        for m, r in by_model.iterrows():
+            row[f"{m.split('-')[0]} run h"] = round(r["sec"] / 3600, 2)
+        row["total run h"] = round(by_model["sec"].sum() / 3600, 2)
+        row["total kWh"] = round(by_model["Wh"].sum() / 1000, 2)
+        row["EUR"] = round(by_model["Wh"].sum() / 1000 * EUR_PER_KWH, 2)
+        cost_rows.append(row)
+pd.DataFrame(cost_rows).set_index(["scope", "n per model per arm"])
+""")
+
+md("""
 ## Predictions scored
 
 Scored 2026-11-30 against the pooled rates over all three models (completed runs; every run completed). Paste rates
