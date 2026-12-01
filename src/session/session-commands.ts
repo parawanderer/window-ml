@@ -20,6 +20,7 @@ import type { SessionIndex } from "./session-index";
 import { capTitle } from "./session-title";
 import { approvalKey } from "../approval-key";
 import { ImagesRefused, VISION_UNKNOWN_REFUSAL } from "../image-gate";
+import { holdsShownMarker } from "../secret-scrub";
 
 
 /** What a page said it did with a relayed session action. `no-answer`: it did not reply in time. */
@@ -844,7 +845,7 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
 
         // What a person at the machine is LOOKING AT, so `drive` rather than `view`. Only a tab `tabs.list` would
         // have shown: a client can only have guessed any other id, and `forbidden` would confirm the tab exists.
-        "policy.files": async (c) => {
+        "policy.files": async (c, from) => {
             const s = session(c);
             if (s.error) return s.error;
             if (!deps.addFilesRule || !deps.removeFilesRule) return fail("unsupported", "this runtime keeps no hiding rules");
@@ -852,6 +853,10 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
                 if (c.effect !== "hide" && c.effect !== "show") return fail("invalid", "effect is hide or show");
                 if (c.scope !== "session" && c.scope !== "global") return fail("invalid", "scope is session or global");
                 if (typeof c.source !== "string") return fail("invalid", "source is a path or a glob");
+                // A shown name's marker matches no stored file (`[REDACTED:X]` is a character class), so another device's
+                // add would answer as if it worked; the sender decides, never a field of the command. The text names
+                // neither the source nor the marker (SESSION_CONTRACT.md, `policy.files`; ruling 131).
+                if (from.via !== "this browser" && holdsShownMarker(c.source)) return fail("invalid", "a source holding a masked name's marker is refused from another device: it would match no file");
                 const r = deps.addFilesRule(s.id.hash, { effect: c.effect, source: c.source, scope: c.scope });
                 return "refused" in r ? fail("invalid", r.refused) : ok(r);
             }
