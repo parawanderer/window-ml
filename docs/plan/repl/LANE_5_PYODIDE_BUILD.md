@@ -2,7 +2,7 @@
 
 Read first: [`ROUND_3.md`](ROUND_3.md); [`LANE_3_RUNTIME.md`](LANE_3_RUNTIME.md) and [`LANE_3_RESULT_H.md`](LANE_3_RESULT_H.md)
 (the fork, the vectors, what the build plumbing in window-ml #754 already does); `docs/dev/python-sandbox.md`; the
-fork itself, `parawanderer/cpython` branch `ml/restricted-mode`, rebased onto v3.14.2 in #760.
+fork itself, `wanderdev0/cpython` branch `ml/restricted-mode`, rebased onto v3.14.2 in #760.
 
 ## The goal
 

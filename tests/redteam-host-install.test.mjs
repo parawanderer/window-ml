@@ -151,7 +151,7 @@ test("RED TEAM: the install line is the pinned release plus chrome.runtime.id, n
     const mac = hostInstall({ os: "mac", arch: "arm64" }, ID, pin);
     assert.equal(mac.ok, true, "control: the committed pin builds a line for an Apple-silicon Mac");
     assert.equal(mac.line,
-        `f=$(mktemp) && curl -fsSL https://github.com/parawanderer/window-ml-host/releases/download/${pin.tag}/${pin.installer.file} -o "$f" && echo "${pin.installer.sha256}  $f" | shasum -a 256 -c - && sh "$f" --extension-id ${ID}`,
+        `f=$(mktemp) && curl -fsSL https://github.com/wanderdev0/window-ml-host/releases/download/${pin.tag}/${pin.installer.file} -o "$f" && echo "${pin.installer.sha256}  $f" | shasum -a 256 -c - && sh "$f" --extension-id ${ID}`,
         "the line is not exactly the pinned tag, the pinned hash and this install's id");
     assert.equal(mac.line.split(ID).length - 1, 1, "the id is written into the line more than once");
     // Everything a shell would otherwise read as code, and every id shape that is not an extension id.

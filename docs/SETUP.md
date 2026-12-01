@@ -24,7 +24,7 @@ JavaScript 'content.js'`).
 1. Get a built `dist/`, either way:
    - **Build it** (needs Node ≥ 20):
      ```bash
-     git clone https://github.com/parawanderer/window-ml.git
+     git clone https://github.com/wanderdev0/window-ml.git
      cd window-ml
      npm install
      npm run build      # writes dist/  (npm run watch to rebuild on save)

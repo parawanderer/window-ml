@@ -7,7 +7,7 @@ long it actually spent.
 against. Two things follow: most of this document is a *mapping* rather than an invention, and the only
 genuinely new thing in it is one `_meta` key.
 
-**Secondary target: OpenWebUI's `/execute`.** Built and working (`parawanderer/open-webui`, branch
+**Secondary target: OpenWebUI's `/execute`.** Built and working (`wanderdev0/open-webui`, branch
 `ml/tool-execute-api`), reaching what MCP cannot — OpenWebUI's own local Python tools, its OpenAPI
 tool-server configuration, and its access control. Not proposed upstream.
 
