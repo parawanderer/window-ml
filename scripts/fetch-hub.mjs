@@ -29,7 +29,7 @@ async function pinnedTag() {
     if (!m) throw new Error("no HUB_TAG in tests/fixtures/hub-harness.mjs: it moved, and this reads it by name");
     return m[1];
 }
-const REPO = "parawanderer/window-ml-hub";
+const REPO = "wanderdev0/window-ml-hub";
 
 /** The release archive for THIS machine. A platform with no published build says so rather than downloading a 404. */
 function target() {

@@ -2,7 +2,7 @@
 title: YouTube Video Info & Transcript
 
 author: window.ml
-git_url: https://github.com/parawanderer/window-ml
+git_url: https://github.com/wanderdev0/window-ml
 
 description: Given a YouTube URL, a bare video ID, or a "channel + title" search phrase, return the video's title, description, channel (name + link), view/like counts, upload date, and the timestamped transcript — with the exact segment highlighted when the URL carries a &t= timestamp. Metadata + search come from yt-dlp (no API key); the transcript comes from youtube-transcript-api; title/channel degrade gracefully to YouTube oEmbed if yt-dlp is unavailable. Built for pasting a video (or a screenshot of one) into a chat and discussing its contents.
 

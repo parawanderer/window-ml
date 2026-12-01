@@ -2,7 +2,7 @@
 title: Web Page Fetch & Summarize
 
 author: window.ml
-git_url: https://github.com/parawanderer/window-ml
+git_url: https://github.com/wanderdev0/window-ml
 
 description: Fetch a single web page, strip it to readable text, and (by default) compress it against a focused question using a cheap local model before it ever reaches the calling model's context. The deep-dive half of the search/fetch pair — use it on URLs returned by the SearXNG Web Search tool.
 

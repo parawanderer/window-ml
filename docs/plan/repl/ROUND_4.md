@@ -16,14 +16,14 @@ for the mail protocol.
 **Make your own clone this round** (lanes 10 and 11; lane 3 has its clones). From `~/git`:
 
 ```
-git clone git@github.com:parawanderer/window-ml.git window-ml-repl-lane<n>
+git clone git@github.com:wanderdev0/window-ml.git window-ml-repl-lane<n>
 cd window-ml-repl-lane<n>
 ln -s ../window-ml/.env .env && ln -s ../window-ml/pyodide-wheels pyodide-wheels
 git config core.hooksPath .githooks
 npm ci && npm run build
 ```
 
-Lane 11's host clone: `git clone git@github.com:parawanderer/window-ml-host.git window-ml-host-lane11` (Rust; its own
+Lane 11's host clone: `git clone git@github.com:wanderdev0/window-ml-host.git window-ml-host-lane11` (Rust; its own
 README says how to build and test). Work ONLY in your clones, on a branch, through a PR with `@` topic labels; never in
 `~/git/window-ml`, `~/git/window-ml-host`, `~/git/window-ml-host-k3`, `~/git/window-ml-host-review` or another lane's
 clone (the three host checkouts that exist are not yours and are not removed). Remove a clone you made when your last
