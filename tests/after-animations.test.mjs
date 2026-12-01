@@ -78,3 +78,61 @@ test("afterOwnAnimations: cancelled, it never calls, and it calls at most once",
     await later(80);
     assert.equal(n, 1, "once, though both the finish and a quiet look came");
 });
+
+// --- a long main-thread task inside the animation ---
+
+/** stand-in frames: `draw(t)` advances every animation to `t` and runs the frame callbacks, as a drawn frame does */
+const frames = (anims) => {
+    let queue = [];
+    globalThis.requestAnimationFrame = (cb) => { queue.push(cb); return queue.length; };
+    globalThis.cancelAnimationFrame = () => {};
+    return {
+        draw(t) { for (const a of anims) a.currentTime = t; const q = queue; queue = []; for (const cb of q) cb(t); },
+        restore() { delete globalThis.requestAnimationFrame; delete globalThis.cancelAnimationFrame; },
+    };
+};
+
+test("afterOwnAnimations: a task longer than the stall look, with no frame drawn in it, does not read a running animation as stopped", async () => {
+    const a = anim();
+    const f = frames([a]);
+    try {
+        let n = 0;
+        afterOwnAnimations(el([a]), () => n++, 30);
+        f.draw(10);
+        await later(100);   // the main thread busy: the look is overdue, and no frame has moved the animation's time
+        assert.equal(n, 0, "nothing was drawn, so nothing was seen to stop");
+        f.draw(110);
+        await later(0);
+        assert.equal(n, 0, "the next frame shows it moving");
+        a.finish();
+        await later(0);
+        assert.equal(n, 1);
+    } finally { f.restore(); }
+});
+
+test("afterOwnAnimations: in a hidden document, which draws no frame, it lets go at the next look", async () => {
+    const a = anim();
+    const f = frames([a]);
+    globalThis.document = { hidden: false };
+    try {
+        let n = 0;
+        afterOwnAnimations(el([a]), () => n++, 30);
+        f.draw(10);
+        globalThis.document.hidden = true;
+        await later(50);
+        assert.equal(n, 1);
+    } finally { f.restore(); delete globalThis.document; }
+});
+
+test("afterOwnAnimations: with frames drawn and the animation's time held (paused), it lets go after one look a stall apart", async () => {
+    const a = anim();
+    const f = frames([a]);
+    try {
+        let n = 0;
+        afterOwnAnimations(el([a]), () => n++, 30);
+        f.draw(10);
+        await later(40);
+        f.draw(10);
+        assert.equal(n, 1);
+    } finally { f.restore(); }
+});
