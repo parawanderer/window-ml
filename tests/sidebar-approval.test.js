@@ -792,6 +792,44 @@ test("focus mode: a decided code step stays open while it runs and collapses onc
     assert.equal(reading.settled, false, "reading: it collapses back to its one-line preview once it settles");
 });
 
+// --- the decided card leaves when its own fold has run, not on a clock ---
+
+// jsdom draws no animation, so the card's fold is a stand-in: `getAnimations` on the folding card answers one animation whose
+// `finished` the test settles. A timer counted from the click (220 ms under a 400 ms fold) took the card away half-folded on a
+// loaded machine, and the cell jumped by what was left of it (chat-two-execs.spec.mjs, 4b).
+const foldWorld = async (anims) => {
+    const w = await loadSidebarWorld({ local: { ml_debug_focus: true } });
+    w.window.Element.prototype.getAnimations = function () { return this.classList?.contains("astep-approve") && this.classList.contains("closing") ? anims : []; };
+    await w.dispatch(agentStart("fold", "fetch stuff"));
+    await w.dispatch(grantStep("fold"));
+    w.shadow.querySelector(".row").click();
+    await w.tick();
+    w.window.postMessage = () => {};
+    w.shadow.querySelector(".astep-approve .appr-btn:not(.remember)").click();
+    await w.tick();
+    return w;
+};
+
+test("focus mode: a decided code step's card stays while its fold runs, past any fixed beat, and leaves when the fold ends", async () => {
+    let settle;
+    const fold = { playState: "running", finished: new Promise((r) => { settle = r; }) };
+    const w = await foldWorld([fold]);
+    assert.ok(w.shadow.querySelector(".astep-approve.closing"), "the card folds");
+    await new Promise((r) => setTimeout(r, 450));   // past the old 220 ms beat and the 400 ms the fold is drawn over
+    await w.tick();
+    assert.ok(w.shadow.querySelector(".astep-approve.closing"), "a fold that has not finished keeps its card, whatever the clock says");
+    settle(fold);
+    await w.tick();
+    await w.tick();
+    assert.equal(w.shadow.querySelector(".astep-approve"), null, "the card goes once its fold has run");
+});
+
+test("focus mode: a decided card with nothing animating (reduced motion, a surface that does not fold it) leaves at once", async () => {
+    const w = await foldWorld([]);
+    await w.tick();
+    assert.equal(w.shadow.querySelector(".astep-approve"), null, "no fold to wait for, so no card held");
+});
+
 test("reused-grant step: a readonly exec that re-read a cached URL shows a collapsed 'reused a grant' note", async () => {
     const w = await loadSidebarWorld();
     const url = "https://x.test/servers.json";
