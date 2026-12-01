@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/parawanderer/window-ml/main/docs/spec/export.schema.json",
+  "$id": "https://raw.githubusercontent.com/wanderdev0/window-ml/main/docs/spec/export.schema.json",
   "title": "window.ml run export",
   "description": "A window.ml session export, schema version 1. GENERATED from export-schema.ts by scripts/gen-export-schema.mjs — do not edit by hand. The TypeScript file is normative; this is its language-neutral twin, for writing a parser or generating models in another language.",
   "x-schemaVersion": 1,
@@ -1839,6 +1839,9 @@
               "additionalProperties": true
             },
             {
+              "$ref": "#/$defs/FilesRuleCard"
+            },
+            {
               "type": "object",
               "properties": {
                 "type": {
@@ -2598,6 +2601,9 @@
                 "synced"
               ],
               "additionalProperties": true
+            },
+            {
+              "$ref": "#/$defs/FilesRuleCard"
             },
             {
               "type": "object",
@@ -3381,6 +3387,78 @@
         "source",
         "size",
         "sha256"
+      ],
+      "additionalProperties": true
+    },
+    "FilesRuleCard": {
+      "type": "object",
+      "description": "propose_files_rule's card (sw/files-rule-proposal.ts), as the worker builds it and every surface draws it: the rule, the model's reason (scrubbed and cut, so a renderer escapes it), for a show the files it matches now, and whether the card offers \"Always\". The worker stores only the rule this card showed.",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "files-rule"
+        },
+        "effect": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "hide",
+                "show"
+              ]
+            },
+            {
+              "type": "string",
+              "description": "This shape is UNSTABLE: it grows as the extension does and is NOT covered by the schema version. The members here are the ones known when this file was generated — read the ones you recognise and tolerate others."
+            }
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "`The model says: \"<reason>\"`, the reason cut and scrubbed.",
+          "type": "string"
+        },
+        "rule": {
+          "description": "The rule verbatim, `<effect> <pattern>`, drawn in a code block.",
+          "type": "string"
+        },
+        "before": {
+          "description": "Sentences drawn before the paths (the override case).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "paths": {
+          "description": "The paths a show matches now, relative to their root; absent for a hide.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "after": {
+          "description": "Sentences drawn after the paths.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "always": {
+          "description": "Whether the card offers \"Always\" (a global rule); false over a global hide, or with the global layer full.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "effect",
+        "title",
+        "reason",
+        "rule",
+        "before",
+        "after",
+        "always"
       ],
       "additionalProperties": true
     },

@@ -127,7 +127,7 @@ test("an unknown command is answered unsupported", T, async () => {
     // browser with limited site access reports false, and then also the origins it does hold.
     const caps = port.messages[0].runtime.capabilities;
     assert.deepEqual(caps.blankStart, {
-        url: "https://parawanderer.github.io/window-ml/agent-start.html", granted: true, browser: caps.blankStart.browser,
+        url: "https://wanderdev0.github.io/window-ml/agent-start.html", granted: true, browser: caps.blankStart.browser,
     });
     // `detached`: `agent.start` takes a target with no tab at all (TABLESS_RUN.md), which needs nothing of the harness.
     // `detachedResume`: `session.resume` takes one too, for a saved run whose tab closed.
@@ -1249,4 +1249,45 @@ test("BACKUP restore waits for the site-access migration before it writes, and s
         assert.equal(delays.length, imported > 0 ? 1 : 0, `imported ${imported}: the folder sync is scheduled only when sessions were added`);
         assert.ok(worker.ops.includes("backupFileRemove"));
     }
+});
+
+// --- the published start page after the owner rename: what an older install's storage still says ---
+
+const START_NOW = "https://wanderdev0.github.io/window-ml/agent-start.html";
+const START_OLD = "https://parawanderer.github.io/window-ml/agent-start.html";   // a 404 since the account was renamed
+
+test("upgrade: the start-page setting as every older build wrote it (empty) opens the new page, and asks for the new origin", T, async () => {
+    // The old code never wrote the published URL anywhere: its default for `agentStartPage` was "" and the URL lived
+    // only in the bundle. So this is the whole of what an upgraded install holds, and it must land on the page that serves.
+    const bg = loadBackground({ config, deniedOrigins: ["https://wanderdev0.github.io/*"] });
+    // Stored through the settings path (the harness answers only the promise form of storage.sync.get).
+    bg.setSync({ agentStartPage: "" });
+    const port = bg.connect("ml-sessions", PAGE);
+    await flush();
+    port.send({ type: "cmd", id: 1, command: { type: "agent.start", runtime: "local", task: "look around", target: { kind: "blank" } } });
+    await flush(20);
+    assert.equal(bg.tabsCreated[0]?.url, START_NOW, "a blank run opens the page that is published now");
+    // The granted-origin check reads the same constant: withholding the NEW origin is what reports it ungranted.
+    const caps = port.messages.filter((m) => m.runtime).at(-1)?.runtime.capabilities;
+    assert.deepEqual([caps.blankStart.url, caps.blankStart.granted], [START_NOW, false]);
+});
+
+test("the old github.io origin is an ordinary stranger: nothing consults it, so withholding it changes nothing", T, async () => {
+    const bg = loadBackground({ config, deniedOrigins: ["https://parawanderer.github.io/*"] });
+    const port = bg.connect("ml-sessions", PAGE);
+    await flush();
+    const caps = port.messages.filter((m) => m.runtime).at(-1)?.runtime.capabilities;
+    assert.deepEqual([caps.blankStart.url, caps.blankStart.granted], [START_NOW, true]);
+});
+
+test("a start page the person TYPED is theirs, the old published URL included: kept as written, its own origin checked", T, async () => {
+    // The one way the old URL reaches storage is by hand in Settings. It is not rewritten: a setting is the person's,
+    // and the blank-start warning (granted false here) is what tells them it no longer opens.
+    const bg = loadBackground({ config, deniedOrigins: ["https://parawanderer.github.io/*"] });
+    bg.setSync({ agentStartPage: START_OLD });
+    await flush();
+    const port = bg.connect("ml-sessions", PAGE);
+    await flush();
+    const caps = port.messages.filter((m) => m.runtime).at(-1)?.runtime.capabilities;
+    assert.deepEqual([caps.blankStart.url, caps.blankStart.granted], [START_OLD, false]);
 });

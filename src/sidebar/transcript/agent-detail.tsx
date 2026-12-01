@@ -48,6 +48,7 @@ import { LiveCall } from "./live-call";
 import { HeldLive, HeldStep, foldPauseOwed, noteFold } from "./live-hold";
 import { liveCallView } from "./live-call-view";
 import { isRefusedPkgCard } from "../card/pkg-card-view";
+import { filesRuleAnswers } from "../card/files-rule-card-view";
 export { JsonNode, JtKey, jtPreview, type JsonSchemaNode } from "./json-tree";
 import { RenderPanel, OutputCell, SeenSplit, PlainOutput, StrippedInside, RanFor, RunningFor, inLineMap, type CodeCtx } from "./render-panel";
 import { ReplyBubble } from "./reply";
@@ -688,7 +689,7 @@ export function ToolStep({ st, hash, slot }: { st: AgentStep; hash?: string; slo
                         there and silently did nothing, which is worse than being told no. What was ASKED is still
                         worth reading, so only the row is replaced. */}
                     {live
-                        ? <ApprovalRow grants={!!showGrants} decide={decide} dismissOnly={isRefusedPkgCard(st.renderIn)} />
+                        ? <ApprovalRow grants={!!showGrants} decide={decide} dismissOnly={isRefusedPkgCard(st.renderIn)} filesRule={filesRuleAnswers(st.renderIn)} />
                         : <span class="appr-dead">This run ended before anyone answered, so there is nothing left to approve.</span>}
                 </div>
                 : null}

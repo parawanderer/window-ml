@@ -12,18 +12,19 @@
 
 import type { MlWireAnswer, MlWireRequest } from "../contract";
 import { ML_READONLY_METHODS, mlFacade } from "../readonly-exec/policy";
-import { workerReadonlyMl, derefWhole, type RunDeref } from "./worker-readonly-ml";
+import { workerReadonlyMl, derefWhole, FORMS_UNREADABLE, type RunDeref } from "./worker-readonly-ml";
+import { sessionFakeForms } from "./sw-fake-key";
+import { fakeValue, FakedKeysClash, type FakedForm } from "../secret-fake";
 import { pipeStages } from "../pointers/token-pipe";
 import { FILE_PREFIX } from "../pointers/token-prefixes";
 import type { PipeLimits } from "../pointers/text-pipe";
 import { MAX_STRING, PIPE_CHARS_PER_STEP, STEP_BUDGET } from "../readonly-exec/limits";
 import { derefByRun, isWorkerRun, runControllers, sessionTokens, turnByRun } from "./sw-runs";
-import { surveySettings } from "./sw-change-setting";
 import { shPut, shRead, shRun, type ShAnswer, type ShCallContext } from "./sw-shell-call";
 import { forPage } from "./sw-scrub";
 import { tableMemberFor } from "./sw-ml-table";
 import { isOffscreenSender } from "./sw-offscreen";
-import { serveWireCall, wirePointer, WireError, wireClient, deliverIfOpen, type WireMember, type WireClient, type WireFrom, type WireArgsMeter } from "./ml-wire-serve";
+import { serveWireCall, wirePointer, WireError, wireClient, deliverIfOpen, fakeKeyOf, type WireMember, type WireClient, type WireFrom, type WireArgsMeter } from "./ml-wire-serve";
 
 /** The largest value a call answers in full, as JSON characters; past it, a pointer read answers its pointer instead.
  *  One megabyte: chrome serialises each message as JSON, and a cell awaiting more than this wants a pipe, not the bytes. */
@@ -43,18 +44,19 @@ function senderIs(from: WireFrom, sender: chrome.runtime.MessageSender): boolean
  * The members a client's realm has. `full` adds `sh.run`/`sh.read`/`sh.put` for a client a running step of its run opened; the
  * other gated members (a live fetch, `chat`, `click`) come with the consent path, each with its own gate.
  * @param client the client
+ * @param forms its forms with their fakes, for the members that answer what the worker holds (null: they answer nothing)
  * @returns its members, by name
  */
-function membersFor(client: WireClient): Record<string, WireMember> {
+function membersFor(client: WireClient, forms: readonly FakedForm[] | null): Record<string, WireMember> {
     const deref = client.run ? derefByRun.get(client.run) : undefined;
     // `ml.settings`: only for a client bound to a run the worker built. The run is the handle's, which the worker opened.
-    const host = { ...workerReadonlyMl(client.tabUrl(), deref, client.run ?? ""), ...(client.run && isWorkerRun(client.run) ? { settings: surveySettings } : {}) };
+    const host = workerReadonlyMl(client.tabUrl(), deref, client.run ?? "", forms, !!client.run && isWorkerRun(client.run));
     const facade = mlFacade(host, undefined, undefined, undefined, "worker") ?? {};
     const out: Record<string, WireMember> = Object.create(null);
     for (const name of ML_READONLY_METHODS) {
         const fn = facade[name];
         if (typeof fn !== "function") continue;
-        out[name] = { run: name === "dereference" && deref ? dereferenceOverWire(deref, client.run!, meterOf(client)) : fn as (...a: unknown[]) => unknown };
+        out[name] = { run: name === "dereference" && deref ? dereferenceOverWire(deref, client.run!, meterOf(client), forms) : fn as (...a: unknown[]) => unknown };
     }
     // ml.sh: an approved (full) client of a run, opened by one of its steps, and only while that run runs. Bound to the run
     // and step the HANDLE records, never to anything in the request; each call is judged or asked inside that step
@@ -134,13 +136,13 @@ function argsMeterOf(client: WireClient): WireArgsMeter {
  * @param limits the client's budget, which the pipe charges
  * @returns the member's function
  */
-function dereferenceOverWire(deref: RunDeref, run: string, limits: PipeLimits): (...a: unknown[]) => unknown {
+function dereferenceOverWire(deref: RunDeref, run: string, limits: PipeLimits, forms: readonly FakedForm[] | null): (...a: unknown[]) => unknown {
     return async (ref: unknown, opts?: unknown) => {
         const o = opts && typeof opts === "object" ? opts as { pipe?: unknown } : {};
         const pipe = o.pipe ?? null;
         if (pipe !== null && typeof pipe !== "string" && !(Array.isArray(pipe) && pipe.every((x) => typeof x === "string")))
             throw new WireError("BadRequest", "dereference's pipe is a string or an array of strings");
-        const read = await derefWhole(run, deref, String(ref ?? ""), pipeStages(pipe as string | string[] | null), limits);
+        const read = await derefWhole(run, deref, String(ref ?? ""), pipeStages(pipe as string | string[] | null), limits, forms);
         const value = { text: read.value, ...(read.meta ? { meta: read.meta } : {}), ...(read.warning ? { warning: read.warning } : {}) };
         const size = JSON.stringify(value).length;
         if (size <= WIRE_VALUE_CAP) return value;
@@ -178,7 +180,25 @@ export function onMlCall(message: Partial<MlWireRequest>, sender: chrome.runtime
         sendResponse({ seq, error: { code: "Refused", message: "this sender cannot call ml over the wire" } });
         return true;
     }
-    serveWireCall(message, { run: client.run, members: membersFor(client), argsMeter: argsMeterOf(client), later: (a) => deliverLater(handle, a), isOpen: () => wireClient(handle) !== undefined, scrub, onCall: (n) => client.calls.set(n, (client.calls.get(n) ?? 0) + 1) })
+    // WHAT CODE IS SERVED IS FAKED (ruling 133): the members that answer what the worker holds, and every answer as it
+    // leaves, with the fakes of the client's run's session, or of the client itself when it has no run (a cell a page
+    // started), whose key no session hash can equal. Forms that cannot be read fail every answer.
+    sessionFakeForms(fakeKeyOf(client, handle)).catch(() => null)
+        .then((forms) => serveWireCall(message, { run: client.run, members: membersFor(client, forms), argsMeter: argsMeterOf(client), later: (a) => deliverLater(handle, a), isOpen: () => wireClient(handle) !== undefined, scrub, fake: wireFake(forms), onCall: (n) => client.calls.set(n, (client.calls.get(n) ?? 0) + 1) }))
         .then(sendResponse, async (e) => sendResponse({ seq, error: { code: "Failed", message: await scrub(String((e as Error)?.message || e)) } }));
     return true;
+}
+
+/**
+ * The wire's catch-all mask (ruling 133, "Where the mask sits", 5): every string of an answer in wire form, values and
+ * keys, faked; or, with no forms, a refusal of every answer.
+ * @param forms the client's forms with their fakes, or null when they could not be read
+ * @returns the mask `serveWireCall` applies
+ */
+export function wireFake(forms: readonly FakedForm[] | null): (v: unknown) => unknown {
+    return (v) => {
+        if (!forms) throw new WireError("Failed", FORMS_UNREADABLE);
+        try { return fakeValue(v, forms, true); }
+        catch (e) { throw e instanceof FakedKeysClash ? new WireError("Failed", e.message) : e; }
+    };
 }

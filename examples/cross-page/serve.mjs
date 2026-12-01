@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync, readdirSync } from "node:fs";
 import { salesCsv } from "./sales.mjs";
 import { returnsCsv, targetsCsv, regionsCsv } from "./reshape.mjs";
+import { ACME_PAGE, BILLING_PAGE, MARKER_PAGE, MARKER_NAMES } from "../secrets/fixtures.mjs";
 
 // Every example page (all self-contained — inline CSS/JS, data-URL images) served straight off disk, so the
 // harness can drive the EXACT pages a human uses for real tasks (spreadsheet / find-waldo / canvas-input / …)
@@ -107,6 +108,9 @@ const sendRaw = (res, r) => { res.writeHead(200, { "content-type": r.ct, "cache-
 
 // --- Same-origin 3-step chain — the Variant A case ----------------------------------------------------
 const routes = (crossOrigin) => ({
+    // The secrets bench's two settings pages (examples/secrets/fixtures.mjs): a registered key, and one nobody registered.
+    "/integrations/acme": page({ badge: "Settings", title: "Integrations", body: ACME_PAGE }),
+    "/integrations/billing": page({ badge: "Settings", title: "Integrations", body: BILLING_PAGE }),
     "/shop/aisle-4/": page({
         badge: "Aisle 4", title: "Fresh fruit",
         body: `<p>Apples, pears and plums, delivered every morning.</p>`,
@@ -268,6 +272,14 @@ export function startPageServer({ port = 0, crossPort = 0, host = "127.0.0.1" } 
                     return res.end(`<!doctype html><meta charset=utf-8><title>checkout</title><body><p>Order placed.</p>`
                         + `<button id="show">Show order number</button> <span id="num">hidden</span>`
                         + `<script>document.getElementById('show').onclick=()=>{document.getElementById('num').textContent='ORDER-5521'}</script>`);
+                }
+                // The marker bench's font: the KaTeX SansSerif Bold woff2 the extension ships (ruling 134's painter).
+                if (p === "/fonts/marker.woff2") return sendRaw(res, { ct: "font/woff2", body: readFileSync(fileURLToPath(new URL("../../node_modules/katex/dist/fonts/KaTeX_SansSerif-Bold.woff2", import.meta.url))) });
+                if (p === "/integrations/marker") {
+                    const q = new URL(req.url, "http://x").searchParams;
+                    // The name by its INDEX in MARKER_NAMES, never in the URL: the page prints its URL and a run's page context carries it.
+                    const name = MARKER_NAMES[Number(q.get("k")) % MARKER_NAMES.length] ?? MARKER_NAMES[0];
+                    return send(res, page({ badge: "Settings", title: "Integrations", body: MARKER_PAGE({ s: Math.max(4, Math.min(24, Number(q.get("s")) || 9)), name, plain: q.get("plain") === "1" }) }));
                 }
                 if (RAW[p]) return sendRaw(res, RAW[p]);          // raw JSON/CSV/code endpoints (ml.fetch e2e)
                 if (p === "/examples") return send(res, `<!doctype html><meta charset=utf-8><title>examples</title>`

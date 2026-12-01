@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/parawanderer/window-ml/main/docs/spec/program-manifest.schema.json",
+  "$id": "https://raw.githubusercontent.com/wanderdev0/window-ml/main/docs/spec/program-manifest.schema.json",
   "title": "window.ml program manifest",
   "description": "A program manifest (docs/spec/PROGRAM_MANIFEST.md): how window.ml describes a call to one program, per subcommand and flag. GENERATED from shell/program-manifest.ts by scripts/gen-export-schema.mjs — do not edit by hand. The TypeScript file is normative for the fields and the validator in it is the authority for what is accepted; this schema is the editor's view of both (hints, and the rules JSON Schema can state).",
   "type": "object",

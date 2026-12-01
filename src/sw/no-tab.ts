@@ -57,14 +57,17 @@ export const NOTE_URL_MAX = 300;
 
 /**
  * A tab's URL as a worker note gives it to the model (MOVE_RUN.md, "What the model is told"): the browser's URL, never
- * the page's title, with its brackets percent-encoded so it cannot close the note and open one of its own, and cut to
- * {@link NOTE_URL_MAX} characters with the cut stated, since a query string is the page's words too.
+ * the page's title, with its brackets and parentheses percent-encoded so it can close neither the note nor the `(…)` a
+ * note puts it in, and cut to {@link NOTE_URL_MAX} characters with the cut stated, since a query string is the page's
+ * words too. The cut never ends inside an escape: a `%` or `%X` left at the end goes with the cut part.
  * @param url the URL as the browser reports it
  * @returns the URL as the note prints it
  */
 export const noteUrl = (url: string): string => {
-    const u = url.replace(/\[/g, "%5B").replace(/\]/g, "%5D");
-    return u.length <= NOTE_URL_MAX ? u : `${u.slice(0, NOTE_URL_MAX)}…(${u.length - NOTE_URL_MAX} more characters)`;
+    const u = url.replace(/[()[\]]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    if (u.length <= NOTE_URL_MAX) return u;
+    const kept = u.slice(0, NOTE_URL_MAX).replace(/%[0-9A-Fa-f]?$/, "");
+    return `${kept}…(${u.length - kept.length} more characters)`;
 };
 
 /** What a run resumed with no tab is told of its Python names when its namespace is gone (offscreen.ts `PY_HAS_RUN`). */

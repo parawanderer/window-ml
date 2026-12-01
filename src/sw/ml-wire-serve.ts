@@ -176,8 +176,9 @@ async function fail(seq: number, code: MlWireErrorCode, message: string, scrub: 
     return { seq, error: { code, message: await scrub(message), ...(task !== undefined ? { task } : {}) } };
 }
 
-/** Run a member and turn its result, or its throw, into the answer. */
-async function answerOf(seq: number, name: string, member: WireMember, args: unknown[], scrub: (s: string) => Promise<string>): Promise<MlWireAnswer> {
+/** Run a member and turn its result, or its throw, into the answer: its value or pointer through `fake` (ruling 133),
+ *  whose throw fails the call, so nothing it could not mask crosses. */
+async function answerOf(seq: number, name: string, member: WireMember, args: unknown[], scrub: (s: string) => Promise<string>, fake: WireServeContext["fake"]): Promise<MlWireAnswer> {
     let result: unknown;
     try {
         result = await member.run(...args);
@@ -186,9 +187,9 @@ async function answerOf(seq: number, name: string, member: WireMember, args: unk
         return fail(seq, "Failed", `ml.${name}: ${(e as Error)?.message || String(e)}`, scrub);
     }
     const p = result && typeof result === "object" ? (result as { [POINTER]?: MlWirePointer })[POINTER] : undefined;
-    if (p) return { seq, pointer: { ...p } };
     try {
-        return { seq, value: toWire(result) };
+        if (p) return { seq, pointer: fake ? fake({ ...p }) as MlWirePointer : { ...p } };
+        return { seq, value: fake ? fake(toWire(result)) : toWire(result) };
     } catch (e) {
         return fail(seq, (e as WireError).code ?? "Failed", `ml.${name}: ${(e as Error).message}`, scrub);
     }
@@ -234,6 +235,10 @@ export interface WireServeContext {
     argsMeter?: WireArgsMeter;
     /** Scrub an error's text before it crosses (sw-scrub.ts `forPage` in the worker). */
     scrub: (text: string) => Promise<string>;
+    /** Every answer's value or pointer, in wire form, with each registered value replaced by the session's fake
+     *  (ruling 133; secret-fake.ts `fakeValue`), the first answer and the one after an `ask` alike. A throw fails the
+     *  call with its message. Absent: the answer crosses as the member gave it. */
+    fake?: (v: unknown) => unknown;
     /** Told the member of each call that names one the client has, for the cell's recorded facts (CELL_FACTS.md). It
      *  only counts: nothing it does changes the answer. */
     onCall?: (name: string) => void;
@@ -279,10 +284,10 @@ export async function serveWireCall(req: Partial<MlWireRequest> | null | undefin
     }
     ctx.onCall?.(name);
     const member = ctx.members[name];
-    if (!member.gate) return answerOf(seq, name, member, args, ctx.scrub);
+    if (!member.gate) return answerOf(seq, name, member, args, ctx.scrub, ctx.fake);
     let decision: WireGateDecision;
     try { decision = await member.gate(args); } catch (e) { return fail(seq, "Denied", `ml.${name}: ${(e as Error)?.message || String(e)}`, ctx.scrub); }
-    if ("allow" in decision) return answerOf(seq, name, member, args, ctx.scrub);
+    if ("allow" in decision) return answerOf(seq, name, member, args, ctx.scrub, ctx.fake);
     if ("deny" in decision) return fail(seq, "Denied", `ml.${name}: ${decision.deny}`, ctx.scrub);
     // The call waits on the person; the client suspends on it, and the answer follows when they decide. A card unanswered
     // past the cap fails the call, and an approval that lands after the client closed (the cell ended, the worker
@@ -292,7 +297,7 @@ export async function serveWireCall(req: Partial<MlWireRequest> | null | undefin
     void Promise.race([decision.decided, timedOut]).then(
         (ok) => ok === "timeout" ? fail(seq, "Denied", `ml.${name}: the card went unanswered`, ctx.scrub)
             : !ctx.isOpen() ? null
-            : ok ? answerOf(seq, name, member, args, ctx.scrub) : fail(seq, "Denied", `ml.${name}: the person declined`, ctx.scrub),
+            : ok ? answerOf(seq, name, member, args, ctx.scrub, ctx.fake) : fail(seq, "Denied", `ml.${name}: the person declined`, ctx.scrub),
         (e) => fail(seq, "Denied", `ml.${name}: ${(e as Error)?.message || String(e)}`, ctx.scrub),
     ).then((a) => { clearTimeout(timer); if (a && ctx.isOpen()) ctx.later(a); });
     return { seq, ask: { card: decision.ask } };
@@ -325,6 +330,17 @@ export interface WireClient {
 }
 
 const clients = new Map<string, WireClient>();   // state: plumbing — one in-flight cell each
+
+/**
+ * The key a client's fakes are derived under: its run's session, or `page:<handle>` for a client with no run, a
+ * namespace no session hash takes, so a page's fakes are its own (ruling 133, "The fake").
+ * @param client the client
+ * @param handle its handle
+ * @returns the key
+ */
+export function fakeKeyOf(client: Pick<WireClient, "run">, handle: string): string {
+    return client.run ?? `page:${handle}`;
+}
 
 /** The open client a handle names, or undefined: unknown, or closed when its code finished. */
 export const wireClient = (handle: string): WireClient | undefined => clients.get(handle);

@@ -53,6 +53,8 @@ import { b64ToBytes, bytesToB64, type PdfMessage, type PdfReadReply, type PdfRen
 import { importTestCode } from "./python/pkg-install-test";
 import { attachFiles, detachFiles, filesMessage, readWholeFile, setFilesReader } from "./python/files-host";
 import { ML_TABLE_FILE_MAX, tableAnswerBytes } from "./python/table-answer";
+import { fakeKeyOf } from "./sw/ml-wire-serve";
+import type { FakedForm } from "./secret-fake";
 import { createFilesSource } from "./python/files-source";
 import { RangedReader } from "./session/ranged-reader";
 import { AgentFiles } from "./session/agent-files";
@@ -108,7 +110,7 @@ setFilesReader(() => notifyingCommits(filesReader.openChannel("files"), (session
 const fsChannels = fsServer(() => filesReader.openChannel("files"));   // state: plumbing — an exec's channel, closed with it
 // files.list (files-list-serve.ts): one directory a request, a fresh channel each time, the session the worker's word.
 const filesList = filesListServer({
-    open: () => filesReader.openChannel("files"),
+    open: () => filesReader.openChannel("files", { formsOnce: true }),
     attachedCount: async (session) => (await filesSource.attached(session)).length,
     agentCount: async (session) => (await agentFiles.stats(session)).files,
 });
@@ -216,7 +218,7 @@ type PendingEntry = typeof pending extends Map<number, infer E> ? E : never;
 // document's to stamp — the worker never sees it (LANE_1_PR2_DESIGN.md "Who stamps the handle"). An
 // `ask` first answer is NOT relayed down: the cell's `send` stays pending until the later `ML_ANSWER`
 // push, matched by `client`, arrives here.
-const wireByClient = new Map<string, { post: (m: unknown, transfer?: Transferable[]) => void; runMsgId: number; principal: string; calls: Map<number, string> }>();   // state: plumbing — one in-flight cell each
+const wireByClient = new Map<string, { post: (m: unknown, transfer?: Transferable[]) => void; runMsgId: number; principal: string; fakeKey: string; calls: Map<number, string> }>();   // state: plumbing — one in-flight cell each
 
 /**
  * Post a wire call's final answer to the cell that made it. An `ml.table` answer over a stored table or a `/files/` file
@@ -234,6 +236,11 @@ async function postWireAnswer(client: string, seq: number, answer: unknown): Pro
         ? await tableAnswerBytes(answer, {
             stored: async (key) => { const { row, blob } = await store().get(key); return { format: row.format, buffer: await blob.arrayBuffer() }; },
             file: (path) => readWholeFile(entry.principal, path, ML_TABLE_FILE_MAX),
+            forms: async () => {
+                const got = await chrome.runtime.sendMessage({ type: "FILES_SECRET_FORMS", session: entry.fakeKey }) as { forms?: FakedForm[] | null } | undefined;
+                if (!Array.isArray(got?.forms)) throw new Error("the secrets could not be read");
+                return got.forms;
+            },
         })
         : { answer };
     const mlAnswer = { seq, answer: ready.answer, ...(ready.buffer ? { buffer: ready.buffer } : {}) };
@@ -725,7 +732,7 @@ function runInWorker(code: string, image: string | null, hardened: boolean, stre
         // THE `ml` WIRE: the handle stays HERE. The worker is told only that this run has a wire and which
         // run's namespace it is — never `client` (LANE_1_PR2_DESIGN.md, "Who stamps the handle").
         if ((inside && Array.isArray(libraries?.libraries) && libraries.libraries.length) || libraries?.library) libraryPrincipals.add(principal);
-        if (wire) wireByClient.set(wire.client, { post: (m, transfer) => { try { w.postMessage(m, transfer ?? []); } catch { /* worker gone */ } }, runMsgId: id, principal, calls: new Map() });
+        if (wire) wireByClient.set(wire.client, { post: (m, transfer) => { try { w.postMessage(m, transfer ?? []); } catch { /* worker gone */ } }, runMsgId: id, principal, fakeKey: fakeKeyOf(wire, wire.client), calls: new Map() });
         // A leased cell always streams to this document, which keeps its tail; the chunks go on only for a `streamId`.
         w.postMessage({ id, code, image, hardened, stream: stream || cell !== undefined, ...(wire ? { wire: true, run: wire.run } : {}), ...(env ? { env: true } : {}), ...(complete ? { complete } : {}), ...(bench?.persist ? { persist: true } : {}), ...(bench?.reset ? { benchReset: true } : {}), ...(inside ? { inside: true } : {}),
             // The person's approved tier 3 libraries ride an inside run; a library op (its card's shape, its load after

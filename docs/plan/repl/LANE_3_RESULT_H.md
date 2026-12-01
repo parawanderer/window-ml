@@ -6,7 +6,7 @@ mechanical hand-off (Claude Code, `openrouter.xiaomi/mimo-v2.6-pro`, session
 `50cb17e9-1790-434d-8eb4-9783e2c01644`), 2026-10-18, per the handover `20261015-2230Z-repl-lane3-to-coordinator-handover-H-mechanical.md`
 in `~/git/session-mail/window-ml/`.
 
-The fork is `parawanderer/cpython`, branch `ml/restricted-mode`, head `8f6a50a` on `v3.14.2` (slices 1, 2, 4, 5, 6,
+The fork is `wanderdev0/cpython`, branch `ml/restricted-mode`, head `8f6a50a` on `v3.14.2` (slices 1, 2, 4, 5, 6,
 the two mid-slice landings, the print fix, the lifted-generator removal fix and the address-reuse audit's tests; the measurements of 2026-10-15 were taken at `59bee6b`, those of
 2026-10-19 at `29069ba`). On 2026-10-19 the branch was rebased from `v3.14.0` onto `v3.14.2`, the version Pyodide
 builds ([`LANE_3_PYODIDE.md`](LANE_3_PYODIDE.md)). The commit hashes below are the pre-rebase ones, kept on the branch
@@ -129,7 +129,7 @@ The fork's commit messages carry every design choice and its reason; read them i
 | `59bee6b` / `0a48cfc` | 6: the undo log at the write barrier — a refused run leaves the namespace and every value it reaches as before the cell (one snapshot per owned value per run; globals dict restored; an ordinary error keeps its writes) |
 | `29069ba` / `962ede6` | print: a cell's `print(...)` is rewritten at check time to `__cell_print__(str(a), …)`, so each argument goes through the cell's own gated `str()`; the writer, lifted behind a check, takes only strings (`sep`/`end` str or None, `flush` bool); `file=`, `**` and print as a value are refused |
 | — / `eac9d75` | the reference tracer removes a freed generator from the owned set AND the lifted generators' table; it removed one or the other, so a generator a FRESH leaf returned from a lifted extent left a stale `lifted_gens` entry, and a later generator at that address resumed lifted. Found while building the owned-set filter below |
-| — / `8f6a50a` | tests only. An audit of the four address-keyed tables (`owned`, `lifted_gens`, `mem_blocks`, `undo_seen`; [fork PR #1](https://github.com/parawanderer/cpython/pull/1)) found no further stale-entry path: every entry leaves on the tracer's DESTROY, which fires before a freelist or the collector can reuse the address. Its 8 tests pin removal at `del`, removal under cycle collection, and generators made after freed lifted ones resuming gated; turning `eac9d75`'s second removal back into `else if` fails 7 of them |
+| — / `8f6a50a` | tests only. An audit of the four address-keyed tables (`owned`, `lifted_gens`, `mem_blocks`, `undo_seen`; [fork PR #1](https://github.com/wanderdev0/cpython/pull/1)) found no further stale-entry path: every entry leaves on the tracer's DESTROY, which fires before a freelist or the collector can reuse the address. Its 8 tests pin removal at `del`, removal under cycle collection, and generators made after freed lifted ones resuming gated; turning `eac9d75`'s second removal back into `else if` fails 7 of them |
 
 ## What a spec got wrong (each ruled by `repl-specs`)
 

@@ -40,6 +40,15 @@ function bareHost(name: string): string[] {
 }
 
 /**
+ * A URL's host as written, to scrub when it carries a port; a portless one is its host name, which `bareHost` decides.
+ * @param host the host with any port
+ * @returns the forms to scrub
+ */
+function withPort(host: string): string[] {
+    return /:\d+$/.test(host) ? [host] : bareHost(host);
+}
+
+/**
  * Each form a URL takes in an error: the URL as configured, its origin (the worker builds `${origin}/api/models` and
  * the like from it), its host with any port, and the host name alone, each as typed (a Unicode or mixed-case host)
  * and as the URL parser writes it (punycode, lower case).
@@ -51,10 +60,10 @@ function urlForms(url: string): string[] {
     if (!u) return [];
     const out = [u, u.replace(/\/+$/, "")];
     const typed = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?([^/?#]+)/i.exec(u)?.[1];
-    if (typed) out.push(typed, ...bareHost(typed.replace(/:\d+$/, "")));
+    if (typed) out.push(...withPort(typed), ...bareHost(typed.replace(/:\d+$/, "")));
     try {
         const p = new URL(u);
-        out.push(p.origin, p.host, ...bareHost(p.hostname));
+        out.push(p.origin, ...withPort(p.host), ...bareHost(p.hostname));
     } catch { /* not a URL: the string as given is all there is */ }
     return out.filter((s) => s.length >= 4);
 }

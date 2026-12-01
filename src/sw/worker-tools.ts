@@ -11,6 +11,8 @@ import { proposePolicyTool } from "../tools/propose-policy-tool";
 import { changeSettingTool } from "../tools/change-setting-tool";
 import { changeSettingApproved } from "./sw-change-setting";
 import { proposeManifestTool } from "../tools/propose-manifest-tool";
+import { proposeFilesRuleTool } from "../tools/propose-files-rule-tool";
+import { filesRuleOutcome } from "./sw-files-proposal";
 import { pythonInstallTool } from "../tools/python-install-tool";
 import { installOutcome } from "./sw-pkg-install";
 import { taskTool } from "../tools/task-tool";
@@ -395,6 +397,8 @@ export interface TableReadDeps {
     holds(key: string): Promise<boolean>;
     /** A Sheet this call was not approved for: resolves when the person allows it, throws why when not. */
     sheet(id: string, url: string): Promise<void>;
+    /** Whether the run offers `propose_files_rule`, so a hidden file's sentence may name it. */
+    offersFilesRule?: boolean;
 }
 
 type Cell = string | number | boolean | null;
@@ -437,11 +441,11 @@ export async function workerTableRead(ctx: Pick<RunCtx, "tabId" | "tabUrl" | "ca
         let path: string;
         try { path = filesTablePath(`/files/attached/${r.file.id}/${r.file.name}`); } catch { throw new Error(unreadable); }
         if (!path.startsWith(`/files/attached/${r.file.id}/`)) throw new Error(unreadable);
-        return { source: { kind: "file", label: `${FILE_PREFIX}${r.file.id}` }, data: { kind: "file", path, ...(raw ? { raw } : {}), ...delimited } };
+        return { source: { kind: "file", label: `${FILE_PREFIX}${r.file.id}`, ...(deps.offersFilesRule ? { offersFilesRule: true } : {}) }, data: { kind: "file", path, ...(raw ? { raw } : {}), ...delimited } };
     }
     if (/^\/files(\/|$)/.test(s)) {
         const path = filesTablePath(s);
-        return { source: { kind: "file", label: path }, data: { kind: "file", path, ...(raw ? { raw } : {}), ...delimited } };
+        return { source: { kind: "file", label: path, ...(deps.offersFilesRule ? { offersFilesRule: true } : {}) }, data: { kind: "file", path, ...(raw ? { raw } : {}), ...delimited } };
     }
     if (s.startsWith("@tool:")) {
         notDelimited(`a pointer's table`);
@@ -637,6 +641,7 @@ function makeWorkerTools(runId: string, ctx: RunCtx, wanted: readonly string[]):
         : n === "propose_policy" ? proposePolicyTool(defineTool, { check: checkProposals, added: (q) => runPolicies(runId).find((r) => r.consumer === q.consumer && r.source === q.source && r.effect === q.effect)?.label })
         : n === "task" ? taskTool(defineTool, { act: (a) => taskAction(runId, a) })
         : n === "propose_manifest" ? proposeManifestTool(defineTool, { outcome: (a) => isLibraryDraft(a) ? libraryOutcome(runId, a) : proposalOutcome(runId, a) })
+        : n === "propose_files_rule" ? proposeFilesRuleTool(defineTool, { outcome: (a) => filesRuleOutcome(runId, a) })
         : n === "python_install" ? pythonInstallTool(defineTool, { outcome: (a) => installOutcome(runId, a) })
         : n === "change_setting" ? changeSettingTool(defineTool, { write: (a) => changeSettingApproved(runId, a) })
         : null)).filter((t): t is MlTool => !!t);

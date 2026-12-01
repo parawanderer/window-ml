@@ -6,7 +6,7 @@
 // about.
 const { test } = require("node:test");
 const assert = require("node:assert");
-const { loadDomWorld, loadPageWorld } = require("./helpers");
+const { loadDomWorld, loadPageWorld, ownRepo } = require("./helpers");
 const { AnswerSet } = require("../src/pointers/answer-set.ts");
 const { PAGE_CONTEXT_HEAD } = require("../src/agent/output-clip.ts");
 
@@ -1278,10 +1278,10 @@ test("answer(selector) ≡ ml.queryAll(selector): the designated nodes are EXACT
 });
 
 test("autoApproveSelfSource: an uncredentialed read of the OWN repo source auto-approves; an issue / OFF gates", async () => {
-    // The repo is BUILD_INFO.repoUrl (parawanderer/window-ml). A raw committed file auto-approves when the flag
+    // The repo is BUILD_INFO.repoUrl (`ownRepo()`). A raw committed file auto-approves when the flag
     // is on; a user-prose endpoint (an issue) always gates; and the flag OFF gates even the source read.
-    const SELF = "https://raw.githubusercontent.com/parawanderer/window-ml/main/injected.ts";
-    const ISSUE = "https://api.github.com/repos/parawanderer/window-ml/issues/1";
+    const SELF = `https://raw.githubusercontent.com/${ownRepo()}/main/injected.ts`;
+    const ISSUE = `https://api.github.com/repos/${ownRepo()}/issues/1`;
     const gateCount = async (url, selfSource) => {
         const model = scriptedModel([toolCall("fetch_url", { url }, "c1"), reply("done")]);
         let gates = 0;
@@ -2317,8 +2317,8 @@ test("_rebuildToolset rebuilds every builtin a run can delegate to the page, enu
     const base = { model: "m", driverSees: false, visionModel: "vm", groundingModel: null, groundingRange: 1000, pierceClosed: false };
     for (const d of builtinTools()) {
         const names = ml._rebuildToolset({ ...base, toolNames: [d.name] }).map(t => t.name);
-        // propose_policy, propose_manifest, python_install, change_setting, task and read_pages (a worker chat's tool) are built in the worker alone (worker-tools.ts) and never offered by a page's run: the page has no factory for them.
-        assert.deepEqual(names, d.realm === "loop" || d.name === "propose_policy" || d.name === "propose_manifest" || d.name === "python_install" || d.name === "change_setting" || d.name === "task" || d.name === "read_pages" ? [] : [d.name], `${d.name} (realm ${d.realm})`);
+        // propose_policy, propose_manifest, propose_files_rule, python_install, change_setting, task and read_pages (a worker chat's tool) are built in the worker alone (worker-tools.ts) and never offered by a page's run: the page has no factory for them.
+        assert.deepEqual(names, d.realm === "loop" || d.name === "propose_policy" || d.name === "propose_manifest" || d.name === "propose_files_rule" || d.name === "python_install" || d.name === "change_setting" || d.name === "task" || d.name === "read_pages" ? [] : [d.name], `${d.name} (realm ${d.realm})`);
     }
     // A name the registry does not declare is the site's own tool: never conjured on the new page.
     assert.equal(isBuiltinTool("my_site_tool"), false);

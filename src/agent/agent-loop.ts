@@ -339,7 +339,7 @@ export interface AgentLoopOptions { tools: ToolMeta[]; maxSteps?: number | (() =
     /** Called once at run start with a resolver for this run's `@tool:` pointers. The host binds it into the
      *  ToolContext so `ml.dereference` inside an approved exec reads THIS run's outputs — and only while a
      *  tool of this run is executing. The loop owns the store, so it is the only place that can hand this out. */
-    tokenSink?: (resolve: (ref: string, pipe?: string | string[], limits?: PipeLimits) => DerefRead) => void;
+    tokenSink?: (resolve: (ref: string, pipe?: string | string[], limits?: PipeLimits, mask?: (v: TokenValue) => TokenValue) => DerefRead) => void;
     /** Called once at run start with a way to SNAPSHOT this run's context, for `ml.current` in a read-only `exec`
      *  (docs/spec/CURRENT_CONTEXT.md). The same arrangement as `tokenSink`, for the same reason: the loop is the only
      *  thing holding the messages and what it recorded about each, so it hands out the reader. The host adds what
@@ -787,7 +787,9 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
     };
     // Hand the resolver to the host (see tokenSink). Throws exactly what the tool would return, so a failed
     // read inside exec surfaces the same MemoryFault / pipe error the model sees from the tool itself.
-    opts.tokenSink?.((ref: string, pipe?: string | string[], limits?: PipeLimits): DerefRead => {
+    // `mask` is code's (worker-readonly-ml.ts `derefWhole`, ruling 133): the value faked before any pipe reads it, so
+    // the pipe, the meta and the answer all read the fake.
+    opts.tokenSink?.((ref: string, pipe?: string | string[], limits?: PipeLimits, mask?: (v: TokenValue) => TokenValue): DerefRead => {
         // An attached file: what it is, and the key of what code reads, never the text: a text file's bytes as
         // attached (`data`, which derefWhole masks), a PDF's read document. The read is the worker's (derefWhole),
         // which can wait on the store; a caller that cannot is refused there (preReadsFor).
@@ -798,8 +800,9 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
             const file = { name: f.name, type: f.type, bytes: f.bytes, turn: f.turn, ...(isTextFile(f) ? { lines: f.lines } : { pages: f.pages }) };
             return { value: `${fileRef(f)} ${quoteName(f.name)}: attached by the person. ${fileKindSaid(f)}.`, meta: { id: f.id, tool: "attached", kind: "text", step: 0, value: isTextFile(f) ? f.data : f.doc, file } };
         }
-        const { value: v, matched, score } = tokenStore.resolveRef(ref, opts.labelMatch);
-        if (!v) throw new Error(memoryFault(ref, tokenStore.nearest(ref), seq));
+        const { value: found, matched, score } = tokenStore.resolveRef(ref, opts.labelMatch);
+        if (!found) throw new Error(memoryFault(ref, tokenStore.nearest(ref), seq));
+        const v = mask ? mask(found) : found;
         // A soft label match travels BESIDE the value, never inside it: the caller here is a script that will
         // parse/split/pipe what it gets back, so a note appended to the value would corrupt the data.
         const warning = matched
@@ -1038,7 +1041,12 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
             // output arrives; how long a TOOL sits pending is about the tool, and a python call pays a
             // multi-second cold start before a line of it runs either way. So it is asked for whenever the
             // host can answer (the gated path also does this via approve; this covers auto-approved calls).
-            const preIn = deps.renderFor ? await preRender(deps.renderFor, call.name, args) : undefined;
+            let preIn = deps.renderFor ? await preRender(deps.renderFor, call.name, args) : undefined;
+            // The In a page-side render drew (an element's label, its text) is stored and exported like the Out.
+            if (preIn && deps.scrubStored) {
+                try { preIn = await deps.scrubStored(preIn); }
+                catch { preIn = undefined; }
+            }
             deps.emit?.({ step, seq: s, pending: true, tool: call.name, arguments: args, renderIn: preIn });   // in-flight START
             // Live tool-output fan for THIS call (opt-in `stream`): a delta emit carries only { step, seq,
             // streamOutput } so the reducer patches the pending row additively; the DONE below supersedes it.
@@ -1192,6 +1200,10 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
             if (tr?.renderOut && deps.scrubStored) {
                 try { tr = { ...tr, renderOut: await deps.scrubStored(tr.renderOut) }; }
                 catch { tr = { ...tr, renderOut: undefined }; }
+            }
+            if (tr?.renderIn && deps.scrubStored) {
+                try { tr = { ...tr, renderIn: await deps.scrubStored(tr.renderIn) }; }
+                catch { tr = { ...tr, renderIn: undefined }; }
             }
             // The step's ml.sh spans (argv, held file names) are stored and exported too.
             if (tr?.shCalls && deps.scrubStored) {

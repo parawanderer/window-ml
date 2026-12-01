@@ -84,6 +84,6 @@ the store and shows a query to read it directly.
 
 ## Where this is heading
 
-These rules are a small case of the agent canvas, [issue #320](https://github.com/parawanderer/window-ml/issues/320):
+These rules are a small case of the agent canvas, [issue #320](https://github.com/wanderdev0/window-ml/issues/320):
 a surface an agent always has to render into, which a person watches and can act on, where both are working on one
 record of what happened.

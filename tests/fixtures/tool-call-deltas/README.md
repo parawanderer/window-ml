@@ -1,6 +1,6 @@
 # Tool-call fragments: raw streams from the patched Ollama
 
-Raw streams of a tool call being written, captured on mlbox on 2026-10-21 from `parawanderer/ollama` branch
+Raw streams of a tool call being written, captured on mlbox on 2026-10-21 from `wanderdev0/ollama` branch
 `slop-stream-tool-args` (67882976 plumbing, 6374360c the qwen3-coder parser), deployed as `ollama-slop:streamargs`.
 Each file is the response body exactly as the server sent it. `tests/background-stream-calls.test.js` replays them
 through the worker. Settings for all four: `think: false` (`reasoning_effort: "none"` on `/v1`), `temperature: 0`,

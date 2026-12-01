@@ -33,8 +33,8 @@ function overlap(a: Placed, b: Placed): boolean {
 }
 
 /**
- * The `files` rows of one session's view, the four defaults first (asked for only when the session or the global list holds a
- * `files` rule, as every consumer's default row is), then the global entries and the session's (POLICIES.md,
+ * The `files` rows of one session's view, the four defaults first (shown in every session, with or without a stored rule,
+ * unlike every other consumer's default row: they hold files whether or not anyone wrote a rule), then the global entries and the session's (POLICIES.md,
  * "The read, for the view"). Unlike the script consumers, two rules here compete only where their patterns can match one
  * path, so `overrides` and `overriddenBy` name only overlapping rows of the OTHER effect, ordered by the hide rule's own
  * `beats` (session over global over default, then the more specific, then `hide`). Removing a `hide` widens and names the

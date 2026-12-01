@@ -253,6 +253,11 @@ export interface StartRunPayload {
      *  sw-run-start.ts), so no page-side caller exists to emit its lifecycle events, and its remote tools run in the
      *  worker. Absent: a page built it (a console `ml.agent()`), as before. */
     builtBy?: "worker";
+    /** "person": the worker minted this run's id for the person (sw-run-start.ts `startMinted`), the one place it is
+     *  written. A hand-over, resume or restore keeps it as stored and never writes it; a page's START_RUN cannot set it
+     *  (`PAGE_STRIPPED_KEYS`). Absent: a page's run, a hand-over from one, or a run stored before this field existed.
+     *  Read by `runStartedBy` (sw-runs.ts), never `builtBy`, which a hand-over rewrites. */
+    startedBy?: "person";
 }
 
 /** The serializable state a fresh document needs to rebuild a background-hosted run's BUILTIN toolset after

@@ -717,6 +717,10 @@ export interface FileListEntry {
     /** A hidden entry's way out, beside `hiddenBy`: `remove` that rule when it is a session `hide` on exactly this path,
      *  else `show` (a session `show` on this path wins over it). */
     unhide?: "remove" | "show";
+    /** On a `dir` listed directly under `attached/` (a handle folder) that holds exactly one entry, a file: that file,
+     *  gated as any entry (over the hub its shown `name` alone), never with an `only` of its own. A client draws the pair
+     *  as ONE row, the file's. Absent: the folder is drawn as a folder. Only `files.list` sets it, never a listing code reads. */
+    only?: Omit<FileListEntry, "only">;
 }
 
 /** The answer to `files.list`: at most 500 entries and 256 KiB of JSON a page. */

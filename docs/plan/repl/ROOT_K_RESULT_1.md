@@ -5,7 +5,7 @@ R5. Written by the `[window-ml root-k]` session, 2026-10-23.
 
 ## What landed
 
-- **Host, parawanderer/window-ml-host#28** (`ae7284e6`, host 0.7.0). `register { pgid, owner, … }` makes a process
+- **Host, wanderdev0/window-ml-host#28** (`ae7284e6`, host 0.7.0). `register { pgid, owner, … }` makes a process
   group a session started a row of the one owner table (`kind: "registered"`), bound to the registering connection, so
   the port closing is its owner going under the same `onOwnerLoss` as a spawn. The host samples it every 100 ms, holds
   it to its memory bound (`killed: "oom"`), answers `cancel`, and signals it only through `kill_if_ours`. Refused with

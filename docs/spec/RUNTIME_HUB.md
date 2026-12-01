@@ -1,6 +1,6 @@
 # Spec: the runtime hub, driving agents from anywhere
 
-**Status: built** (agreed 2026-09-15). The hub is `parawanderer/window-ml-hub`, pinned in
+**Status: built** (agreed 2026-09-15). The hub is `wanderdev0/window-ml-hub`, pinned in
 `tests/fixtures/hub-harness.mjs`; the extension's half is `src/hub/` and `src/pairing/` (the index over a hub #182, a
 session's stream #187, pairing #212, #215 and #227; exec output reaching a hub client, #407). Security comes first in
 this document because it is the whole design: everything after it is plumbing that must not weaken it.

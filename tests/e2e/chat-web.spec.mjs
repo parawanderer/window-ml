@@ -4083,16 +4083,15 @@ test("files panel, desktop: closed until opened, a folder lists on opening, and 
     await button.click();
     await expect(page.locator(".fp")).toBeVisible();
     await page.locator(".fp-row", { hasText: "attached" }).first().click();
-    await page.locator(".fp-row", { hasText: "3fa91c2" }).click();
-    await expect(page.locator(".fp-row", { hasText: "report.pdf" })).toBeVisible();
-    await page.locator(".fp-row", { hasText: "c41d7a0" }).click();
+    // Each handle folder holds one file, so it is drawn as that file with its handle after the name (`only`), and opening attached/ lists nothing more.
+    await expect(page.locator(".fp-row", { hasText: "report.pdf" }).first().locator(".fp-handle")).toHaveText("3fa91c2");
     await expect(page.locator(".fp-row", { hasText: "keys.env" }).locator(".fp-hidden")).toBeVisible();
-    await page.locator(".fp-row", { hasText: "9b20e11" }).click();
+    await expect(page.locator(".fp-row", { hasText: "keys.env" }).locator(".fp-handle")).toHaveText("c41d7a0");
     await expect(page.locator(".fp-row", { hasText: "quarterly report.txt" }).locator(".fp-sees")).toBeVisible();
     await expect(page.locator(".fp-ro"), "only attached/ itself differs from the writable root; nothing under it says so again").toHaveCount(1);
     await expect(page.locator(".fp-row", { hasText: "attached" }).first().locator(".fp-ro")).toHaveCount(1);
     const listed = (await page.evaluate(() => globalThis.__chatFake.commands)).filter((c) => c.type === "files.list" && c.limit !== 1).map((c) => c.path);
-    expect(listed).toEqual(["", "attached", "attached/3fa91c2", "attached/c41d7a0", "attached/9b20e11"]);
+    expect(listed).toEqual(["", "attached"]);
     await page.reload();
     await page.locator(".chat").waitFor();
     await expect(page.locator(".fp")).toBeVisible();
@@ -4121,7 +4120,6 @@ test("files panel menu: Hide marks the row at once, Show asks first and then cle
     await expect(page.locator(".chat-dialog")).toHaveCount(0);
     await expect(out.locator(".fp-hidden")).toHaveCount(0);
     await page.locator(".fp-row", { hasText: "attached" }).first().click();
-    await page.locator(".fp-row", { hasText: "c41d7a0" }).click();
     const keys = page.locator(".fp-row-wrap", { hasText: "keys.env" });
     await keys.hover();
     await keys.locator(".fp-more-btn").click();

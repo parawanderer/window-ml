@@ -49,11 +49,13 @@ const OFFSCREEN = { url: "chrome-extension://test/offscreen.html" };
 
 // --- the upgrade: today's store, with no files rows, read by the new code ---
 
-test("UPGRADE: a store with no files rows judges as before, and the view holds no files row until a rule exists", () => {
+test("UPGRADE: a store with no files rows judges as before, and the view shows the four defaults with no rule stored", () => {
     assert.deepEqual(P.globalPolicies(), OLD_STORE.ml_policies_global, "no field added, none dropped");
     assert.equal(P.judgeCall("h-old", "fetch", P.fetchFacts("https://a.example/x")).decision, "allow");
     assert.equal(P.judgeCall("h-old", "fetch", P.fetchFacts("https://blocked.example/")).decision, "deny");
-    assert.deepEqual(filesRows("h-old"), [], "a consumer's default rows come with its first rule, as for every consumer");
+    assert.deepEqual(filesRows("h-old").map((r) => [r.layer, r.entry.id]),
+        [["default", "default:dotenv"], ["default", "default:credential-files"], ["default", "default:link-target"], ["default", "default:linked-template"]],
+        "the four defaults hold files with no rule written, so every session's view shows them");
     assert.ok(P.sessionPolicies("h-old").rows.some((r) => r.consumer === "fetch" && r.entry.id === "pol-old-r1"), "the other consumers' rows are still there");
     assert.deepEqual(P.filesHideEntries("h-old"), []);
 });

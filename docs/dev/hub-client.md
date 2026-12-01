@@ -1,6 +1,6 @@
 # The hub client (`src/hub/`)
 
-The browser side of [window-ml-hub](https://github.com/parawanderer/window-ml-hub): the cryptography a device needs to
+The browser side of [window-ml-hub](https://github.com/wanderdev0/window-ml-hub): the cryptography a device needs to
 talk to a hub, over WebCrypto. The hub relays ciphertext and routing metadata and can read none of it, so everything
 that makes that true lives here.
 
