@@ -293,6 +293,11 @@ export interface DebugAgentStep extends DebugBase {
      *  `[start, name]`, `start` in UTF-16 code units of `result`. Only the worker writes it; a page's event has it removed
      *  (event-admission.ts). A view draws a pill only here (SECRET_HANDLES.md, "Where the scrub cut"). */
     redactions?: import("../secret-registry").RedactionCut[];
+    /** How many registered values the worker's scrub took out of what crossed into the step's SCRIPT (an `ml.sh` stream's
+     *  head, an `ml.sh.read`), per name: no position, since the script decided what reached `result`. The view draws one
+     *  line of names beside the output, never in its text. Same trust as `redactions` (SECRET_HANDLES.md, "Where no
+     *  position can be carried"). */
+    strippedInside?: Record<string, number>;
     /** LIVE partial output streamed by the tool as it runs (`ctx.stream` — console.log / print), for the
      *  in-flight Jupyter-style Out. A delta emit carries ONLY `{ step, seq, streamOutput }` (no `tool`) so the
      *  reducer patches it additively onto the pending row; the DONE (with `result`) supersedes it. */

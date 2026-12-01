@@ -18,6 +18,7 @@ import type { CurrentSnapshot } from "../agent/current-context";
 import { bgRuns, isWorkerRun, onSessionRelease, runControllers, runInboxes, startingControllers } from "./sw-runs";
 import { recordRunLog } from "./sw-run-log";
 import { forModel } from "./sw-scrub";
+import { carryCuts, REGISTRY_NAME, shiftCuts, type RedactionCut } from "../secret-registry";
 import { storeText } from "./sw-values";
 import { capMinutes, clampDetachedMs } from "../python/py-lease";
 
@@ -41,6 +42,9 @@ export interface TaskOutcome {
     whole?: string;
     /** A figure the result drew (a data URL): it reaches the model with the result, as the call's own return would. */
     image?: string;
+    /** Where the executor's own scrub already cut in `text` (an `ml.sh` task's streams, `taskOutcomeOf`); after the end
+     *  is recorded, where every scrub cut in the text the model reads. */
+    cuts?: RedactionCut[];
 }
 
 /** How a finished task is announced to the run's surfaces beside its text, so a short line never parses the text. */
@@ -94,6 +98,8 @@ export interface StoredTask {
     v: 1; id: string; tool: string; startedMs: number; leaseMs: number; expectMs: number | null; status: TaskStatus;
     result: string | null; text: string | null; delivered: boolean; endedMs?: number; code: number | null;
     value?: string; chars?: number; image?: string; ref?: TaskRef;
+    /** Where the scrubs cut in `text` (Task.cuts). Absent on a row stored before they were kept: its text draws no pill. */
+    cuts?: RedactionCut[];
     /** Set when a release (the closed tab's deadline, the person's Stop) kept this ended row and cleared its `result` pointer. */
     releasedAt?: number;
 }
@@ -112,6 +118,9 @@ interface Task extends Omit<TaskSpec, "exec"> {
     value?: string;
     chars?: number;
     image?: string;
+    /** Where the scrubs cut a registered value out of `text`, offsets in it: what the `task` tool's answer carries for the
+     *  step's pills (SECRET_HANDLES.md, "Cuts made inside a tool"). */
+    cuts?: RedactionCut[];
     /** When a release kept this row and dropped the value its `result` pointer named (`endTasks` with `keepUndelivered`). */
     releasedAt?: number;
     /** An await waiting on it now: answered instead of the inbox, by its end or by a page change's cancel (which can
@@ -326,7 +335,7 @@ function rowOf(t: Task): StoredTask {
         v: 1, id: t.id, tool: t.tool, startedMs: t.startedMs, leaseMs: t.leaseMs, expectMs: t.expectMs, status: t.status,
         result: t.result, text: t.text, delivered: t.delivered, ...(t.endedMs !== undefined ? { endedMs: t.endedMs } : {}), code: t.code,
         ...(t.value ? { value: t.value } : {}), ...(t.chars !== undefined ? { chars: t.chars } : {}), ...(t.image ? { image: t.image } : {}),
-        ...(t.ref ? { ref: t.ref } : {}), ...(t.releasedAt !== undefined ? { releasedAt: t.releasedAt } : {}),
+        ...(t.ref ? { ref: t.ref } : {}), ...(t.releasedAt !== undefined ? { releasedAt: t.releasedAt } : {}), ...(t.cuts?.length ? { cuts: t.cuts } : {}),
     };
 }
 
@@ -400,6 +409,16 @@ export function hydrateTasks(runId: string): Promise<void> {
     return p;
 }
 
+/**
+ * A stored row's cuts, each an offset and a name the registry allows; anything else is dropped (the view checks each
+ * against its marker in the text as well).
+ * @param x the row's `cuts`
+ */
+function storedCuts(x: unknown): RedactionCut[] {
+    if (!Array.isArray(x)) return [];
+    return x.filter((c): c is RedactionCut => Array.isArray(c) && c.length === 2 && Number.isInteger(c[0]) && c[0] >= 0 && typeof c[1] === "string" && REGISTRY_NAME.test(c[1]));
+}
+
 async function readBack(runId: string): Promise<void> {
     let stored: unknown;
     try { stored = (await chrome.storage.session.get(KEY(runId)))?.[KEY(runId)]; } catch { stored = undefined; }
@@ -425,7 +444,7 @@ async function readBack(runId: string): Promise<void> {
         const base = { id: r.id, tool: r.tool, startedMs: Number(r.startedMs) || now, leaseMs: Number(r.leaseMs) || 0, expectMs: r.expectMs ?? null, status: r.status, result: r.result ?? null, text: r.text ?? null,
             delivered: r.delivered === true, ...(r.endedMs !== undefined ? { endedMs: r.endedMs } : {}), code: r.code ?? null,
             ...(r.value ? { value: r.value } : {}), ...(r.chars !== undefined ? { chars: r.chars } : {}), ...(r.image ? { image: r.image } : {}), ...(r.ref ? { ref: r.ref } : {}),
-            ...(typeof r.releasedAt === "number" ? { releasedAt: r.releasedAt } : {}) };
+            ...(typeof r.releasedAt === "number" ? { releasedAt: r.releasedAt } : {}), ...(storedCuts(r.cuts).length ? { cuts: storedCuts(r.cuts) } : {}) };
         if (r.status !== "running") {
             // Ended: as it was. Its executor has nothing left to do.
             mine.set(r.id, { ...base, exec: { cancel: async () => ({ confirmed: true, text: "it had already ended." }), tail: () => null, tailAbsent: "", settled: new Promise<TaskOutcome>(() => { /* ended: never settles */ }) } });
@@ -494,7 +513,10 @@ async function finish(runId: string, t: Task, o: TaskOutcome): Promise<void> {
     if (t.status !== "running") { recordRunLog(runId, { subsystem: "task", kind: "dropped", reason: "late-result", detail: { id: t.id, tool: t.tool } }); return; }
     t.ending = true;
     const endedMs = Date.now();
-    const text = (await forModel(o.text)).text;
+    const scrubbed = await forModel(o.text);
+    const text = scrubbed.text;
+    // The executor's own scrub cut first (an `ml.sh` task's streams): its cuts are carried through this one's.
+    const cuts = carryCuts(o.cuts, o.text, text, scrubbed.cuts);
     // Only a whole longer than the text is kept: one the cap did not cut is already all there in the text.
     const whole = o.whole && o.whole.length > o.text.length ? (await forModel(o.whole)).text : undefined;
     const value = whole ? await storeText(whole, `task ${t.id}`).catch(() => undefined) : undefined;
@@ -506,12 +528,13 @@ async function finish(runId: string, t: Task, o: TaskOutcome): Promise<void> {
     t.endedMs = endedMs;
     t.code = o.code ?? null;
     t.text = text;
+    if (cuts.length) t.cuts = cuts;
     if (value) { t.value = value; t.chars = whole!.length; }
     if (o.image) t.image = o.image;
     recordRunLog(runId, { ...(o.status === "done" ? {} : { level: "warn" as const }), subsystem: "task", kind: "ended", reason: o.status, ms: Date.now() - t.startedMs, detail: { id: t.id, tool: t.tool } });
     // The run ended first (release, archive, delete): no task is left to finish, and nothing starts.
     if (tasks.get(runId)?.get(t.id) !== t) { recordRunLog(runId, { subsystem: "task", kind: "dropped", reason: "run-ended", detail: { id: t.id, tool: t.tool } }); return; }
-    if (t.waiter) { const w = t.waiter; t.waiter = undefined; t.delivered = true; persist(runId); w({ ...o, text: t.text }); return; }
+    if (t.waiter) { const w = t.waiter; t.waiter = undefined; t.delivered = true; persist(runId); w({ ...o, text: t.text, cuts: t.cuts }); return; }
     persist(runId);
     const inbox = runInboxes.get(runId);
     if (t.delivered) return;
@@ -536,17 +559,23 @@ function carried(t: Task): { value?: string; chars?: number; images?: string[] }
     return { ...(t.value ? { value: t.value, chars: t.chars } : {}), ...(t.image ? { images: [t.image] } : {}) };
 }
 
-/** An await's answer: the result's text, with its stored whole (the step mints the pointer) and its figure. */
-export interface TaskAnswer { content: string; textValue?: string; textChars?: number; image?: string }
+/** An await's answer: the result's text, with its stored whole (the step mints the pointer), its figure and where the
+ *  scrubs cut in it (ToolResult.redactions). */
+export interface TaskAnswer { content: string; textValue?: string; textChars?: number; image?: string; redactions?: RedactionCut[] }
 
 /**
  * An await's answer for a task that ended: its text alone, or with what the result carries beside it.
  * @param t the task
- * @param content the text the model reads
+ * @param head the line before the task's text
+ * @param tail what follows it
+ * @param text the task's text, when not `t.text` (an await answered as the task ended)
+ * @param cuts where the scrubs cut in `text`
  */
-function answered(t: Task, content: string): string | TaskAnswer {
-    if (!t.value && !t.image) return content;
-    return { content, ...(t.value ? { textValue: t.value, textChars: t.chars } : {}), ...(t.image ? { image: t.image } : {}) };
+function answered(t: Task, head: string, tail = "", text = t.text ?? "", cuts = t.cuts): string | TaskAnswer {
+    const content = head + text + tail;
+    const redactions = shiftCuts(cuts, head.length);
+    if (!t.value && !t.image && !redactions.length) return content;
+    return { content, ...(t.value ? { textValue: t.value, textChars: t.chars } : {}), ...(t.image ? { image: t.image } : {}), ...(redactions.length ? { redactions } : {}) };
 }
 
 /**
@@ -637,6 +666,18 @@ export async function cancelPageTasks(runId: string): Promise<void> {
     }));
 }
 
+/**
+ * A line around a task's text, with where the scrubs cut in that text moved into the line.
+ * @param head what comes before the text
+ * @param text the task's text
+ * @param tail what follows it
+ * @param cuts where the scrubs cut in `text`
+ */
+function withCuts(head: string, text: string, tail: string, cuts: readonly RedactionCut[] | undefined): string | TaskAnswer {
+    const redactions = shiftCuts(cuts, head.length);
+    return redactions.length ? { content: head + text + tail, redactions } : head + text + tail;
+}
+
 /** Whole seconds, for the model's text. */
 const secs = (ms: number): string => `${Math.round(ms / 1000)} s`;
 
@@ -657,19 +698,22 @@ export async function taskAction(runId: string, args: Record<string, unknown>): 
     const op = args.op;
     if (op === "tail") {
         const n = Math.max(1, Math.min(TASK_TAIL_MAX_LINES, Math.floor(Number(args.lines) || 20)));
-        if (t.status !== "running") return `task ${t.id} ${t.status}: ${t.text ?? ""}${releasedNote(t)}`;
+        if (t.status !== "running") return withCuts(`task ${t.id} ${t.status}: `, t.text ?? "", releasedNote(t), t.cuts);
         const tail = await t.exec.tail(n, true);
         if (tail === null) return `task ${t.id} running for ${secs(Date.now() - t.startedMs)}. ${t.exec.tailAbsent}`;
-        if (typeof tail === "string") return (await forModel(tail)).text;
-        return { content: (await forModel(tail.text)).text, textValue: tail.value, textChars: tail.chars };
+        // The scrubbed tail is the whole answer, so its cuts stand as they are.
+        const s = await forModel(typeof tail === "string" ? tail : tail.text);
+        const cut = s.cuts.length ? { redactions: s.cuts } : {};
+        if (typeof tail === "string") return s.cuts.length ? { content: s.text, ...cut } : s.text;
+        return { content: s.text, textValue: tail.value, textChars: tail.chars, ...cut };
     }
     if (op === "cancel") {
-        if (t.status !== "running") return `task ${t.id} already ${t.status}: ${t.text ?? ""}`;
+        if (t.status !== "running") return withCuts(`task ${t.id} already ${t.status}: `, t.text ?? "", "", t.cuts);
         const c = await t.exec.cancel();
         return `task ${t.id}: ${c.text}`;
     }
     if (op === "await") {
-        if (t.status !== "running") { t.delivered = true; persist(runId); return answered(t, `task ${t.id} ${t.status}: ${t.text ?? ""}${releasedNote(t)}`); }
+        if (t.status !== "running") { t.delivered = true; persist(runId); return answered(t, `task ${t.id} ${t.status}: `, releasedNote(t)); }
         if (t.waiter) return `task ${t.id}: another await is already waiting on it.`;
         const given = Number(args.timeout_ms);
         const expect = Number.isFinite(given) && given > 0 ? Math.min(Math.floor(given), TASK_AWAIT_MAX_MS) : null;
@@ -681,7 +725,7 @@ export async function taskAction(runId: string, args: Record<string, unknown>): 
             signal?.addEventListener("abort", onAbort, { once: true });
             t.waiter = (x) => { clearTimeout(timer); signal?.removeEventListener("abort", onAbort); resolve(x); };
         });
-        if (o) return answered(t, `task ${t.id} ${o.status} after ${secs(Date.now() - t.startedMs)}: ${o.text}`);
+        if (o) return answered(t, `task ${t.id} ${o.status} after ${secs(Date.now() - t.startedMs)}: `, "", o.text, o.cuts);
         return `task ${t.id} is still running after ${secs(Date.now() - t.startedMs)}; ` + (expect !== null
             ? `you expected it within ${secs(expect)} more. Investigate the stall, or await, tail or cancel it.`
             : `no timeout_ms was given, so the ${secs(wait)} default applied. Estimate (timeout_ms) or investigate.`);
