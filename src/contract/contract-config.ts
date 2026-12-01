@@ -554,7 +554,7 @@ export function publicConfig(config: MlConfig, pageApprovalAllowed: boolean): Ml
  * `MlConfig.agentStartPage` overrides it, and a client naming its own URL overrides them both — this is only the
  * answer when nobody gave one. The page is published from `dist-app/` by CI and is linked from nowhere.
  */
-export const AGENT_START_PAGE = "https://parawanderer.github.io/window-ml/agent-start.html";
+export const AGENT_START_PAGE = "https://wanderdev0.github.io/window-ml/agent-start.html";
 
 /** What `ml.requestAccess` resolves to. A refusal names why; nothing is ever thrown. */
 export type AccessAnswer =

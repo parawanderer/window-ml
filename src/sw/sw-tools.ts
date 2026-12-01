@@ -6,7 +6,7 @@
 // tool-protocol.ts owns those, shared with every other source — so this module is the transport and
 // nothing else.
 //
-// Contract: docs/spec/REMOTE_TOOL_EXECUTION.md. Endpoint: parawanderer/open-webui, ml/tool-execute-api.
+// Contract: docs/spec/REMOTE_TOOL_EXECUTION.md. Endpoint: wanderdev0/open-webui, ml/tool-execute-api.
 import { getConfig, authHeaders } from "./sw-llm";
 import { clipClear, secretsOf } from "../secret-scrub";
 import { createToolStream, type ToolFrame, type ToolStreamEnd } from "../tool-protocol";

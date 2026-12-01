@@ -121,10 +121,10 @@ test("$schema pins the COMMIT, so a document says exactly what described it", ()
     // Not `main`: main drifts away from what this file actually is, and a URL that describes a later
     // format is worse than no URL. raw.githubusercontent, not the github.com blob page, so it is
     // fetchable JSON.
-    const url = schemaUrl({ repoUrl: "https://github.com/parawanderer/window-ml", commit: "a".repeat(40) });
-    assert.equal(url, `https://raw.githubusercontent.com/parawanderer/window-ml/${"a".repeat(40)}/docs/spec/export.schema.json`);
+    const url = schemaUrl({ repoUrl: "https://github.com/wanderdev0/window-ml", commit: "a".repeat(40) });
+    assert.equal(url, `https://raw.githubusercontent.com/wanderdev0/window-ml/${"a".repeat(40)}/docs/spec/export.schema.json`);
 
-    const doc = sessionToJson(agentSession(), { build: { repoUrl: "https://github.com/parawanderer/window-ml", commit: "b".repeat(40) } });
+    const doc = sessionToJson(agentSession(), { build: { repoUrl: "https://github.com/wanderdev0/window-ml", commit: "b".repeat(40) } });
     assert.ok(doc.$schema.includes("b".repeat(40)));
     assert.equal(Object.keys(doc)[0], "$schema", "it goes first — an editor looks at the head of the file");
 });

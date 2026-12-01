@@ -157,15 +157,23 @@ export function makeWorkerRun(runId: string): void {
 
 /**
  * Whether a run is one the worker started for the person, with an id the worker minted (sw-run-start.ts `shortHash`):
- * built by the worker and never handed to it from a page. A run a page started, or handed over from one, keeps the id
- * the page chose. Read after the restore (`hydrationDone`), so an evicted worker does not read a hand-over as absent.
+ * its stored payload's `startedBy`, written once where the id was minted and carried as stored by every hand-over,
+ * resume, adoption and restore. Neither `builtBy` (a hand-over rewrites it) nor the hand-over list (a resume adds to it,
+ * and an entry can be lost) says who started a run. Read after the restore (`hydrationDone`), so an evicted worker's
+ * runs are back in `bgRuns` first.
  * @param runId the run
- * @returns `"person"` for such a run, `"page"` for every other id, a run this worker does not know included
+ * @returns `"person"` for such a run, `"page"` for every other id: a page's run, a run stored before `startedBy`
+ *   existed, a run still starting, and a run this worker does not hold
  */
 export async function runStartedBy(runId: string): Promise<"person" | "page"> {
     await hydrationDone;
-    return isWorkerRun(runId) && !handedToWorker.has(runId) ? "person" : "page";
+    return isWorkerRun(runId) && bgRuns.get(runId)?.p.startedBy === "person" ? "person" : "page";
 }
+defineState({
+    id: "run.started-by", scope: "run", realm: "worker", audience: "human", lostOn: [],
+    describe: "Who started the run: \"person\" when the worker minted its id for the person, written once then; absent for a page's run, a hand-over from one, and a run stored before the field existed. Kept on the run's snapshot and the saved session's payload.",
+    read: ({ runId }) => (runId ? bgRuns.get(runId)?.p.startedBy : undefined),
+});
 
 /** TEST-ONLY (`__mlEvictForTest`): forget the hand-overs held in memory, as an eviction does; storage keeps them. */
 export function dropHandedMemoryForTest(): void { handedToWorker.clear(); }
@@ -557,7 +565,7 @@ export const releaseRunTab = (tabId: number, runId: string): void => {
 
 // Pointer resolvers for background-hosted runs, keyed by runId — handed over by the loop at start (tokenSink)
 // so a page-side tool's `ml.dereference` can read THIS run's captured outputs. Deleted when the run ends.
-export const derefByRun = new Map<string, (ref: string, pipe?: string | string[], limits?: import("../pointers/text-pipe").PipeLimits) => DerefRead>();
+export const derefByRun = new Map<string, import("./worker-readonly-ml").RunDeref>();
 /** The pointer reads sent with a run's in-flight approved `exec` (named-reads.ts): a stored table's columns are read
  *  for that call only when its key is among them (VALUE_COLUMNS). Set and cleared around the one call. */
 export const execReads = new Map<string, import("../pointers/named-reads").PreRead[]>();   // state: plumbing

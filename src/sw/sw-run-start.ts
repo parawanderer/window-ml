@@ -168,6 +168,8 @@ async function startMinted(tabId: number, tab: chrome.tabs.Tab | undefined, url:
         ...(recipe.display ? { display: recipe.display } : {}),
         ...(shelf.size ? { files: shelf.all() } : {}),
         ...(shellOn ? { shell: true } : {}),
+        // The one write of who started the run: here, where the worker minted its id (`runStartedBy` reads it).
+        startedBy: "person",
     };
     if (opts.keep) keepSession(runId);
     // The run's result reaches every surface through its own lifecycle events (`builtBy: "worker"`), so nobody

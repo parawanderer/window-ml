@@ -20,7 +20,7 @@ node scripts/fetch-pyodide-wheels.mjs --core <work>/pyodide-restricted-<pyodide>
 npm run build && node scripts/test.mjs python && npx playwright test tests/e2e/python-stream.spec.mjs
 
 # 3. publish on the fork, then put the sha256 (and tag/url) in tools/pyodide-dist.json
-gh release create <tag> <tarball> -R parawanderer/cpython --target <fork commit> --notes "<fork commit, Pyodide, emscripten, sha256>"
+gh release create <tag> <tarball> -R wanderdev0/cpython --target <fork commit> --notes "<fork commit, Pyodide, emscripten, sha256>"
 
 # 4. After a bump, IN THE SAME PR: rerun the package oracle, or tests/pkg-verdict.test.mjs stays red on its pin test.
 #    About 3 h of queued probes plus ~15 min unqueued; the packages lane reviews the new data. Fresh directories for both:

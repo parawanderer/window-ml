@@ -6,18 +6,18 @@ the coordinator's of 2026-10-19 (Q1–Q5, and the H2 and H3 additions). Each sli
 
 ## What landed
 
-- **window-ml-host [#9](https://github.com/parawanderer/window-ml-host/pull/9)** (H1, `d211507`): the host's identity
+- **window-ml-host [#9](https://github.com/wanderdev0/window-ml-host/pull/9)** (H1, `d211507`): the host's identity
   on a hub. It pairs as a `Runtime`, and keeps two local files that only `wmlhost hub` on that machine writes:
   `hub-roots` and `hub-callers`.
-- **[#10](https://github.com/parawanderer/window-ml-host/pull/10)** (H2, `3ef2184`): `wmlhost hub serve`. A command is
+- **[#10](https://github.com/wanderdev0/window-ml-host/pull/10)** (H2, `3ef2184`): `wmlhost hub serve`. A command is
   admitted in a fixed order (seal, `desktop` scope, revocation, callers), and each caller gets a session of its own.
-- **[#11](https://github.com/parawanderer/window-ml-host/pull/11)** (H3, `ea4b8f4`), tag `v0.5.0`: `done` is published on
+- **[#11](https://github.com/wanderdev0/window-ml-host/pull/11)** (H3, `ea4b8f4`), tag `v0.5.0`: `done` is published on
   a stream of the caller's own. A caller gone past the grace loses its calls, and only its own.
 
 All of it is behind the `hub` Cargo feature, and the default build still compiles no `wmlhub-*` crate
 (window-ml-host's `check-no-hub.sh`). The wire as built is
-[`HUB.md`](https://github.com/parawanderer/window-ml-host/blob/main/docs/HUB.md) and
-[`PROTOCOL.md`](https://github.com/parawanderer/window-ml-host/blob/main/docs/PROTOCOL.md) (`transport`, `hub`, `v`).
+[`HUB.md`](https://github.com/wanderdev0/window-ml-host/blob/main/docs/HUB.md) and
+[`PROTOCOL.md`](https://github.com/wanderdev0/window-ml-host/blob/main/docs/PROTOCOL.md) (`transport`, `hub`, `v`).
 
 ## The host as built
 
