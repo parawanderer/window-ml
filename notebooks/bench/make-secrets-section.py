@@ -625,6 +625,10 @@ minus `none`) is at least +0.10 and another's at most -0.10. That threshold is t
 it before the sweep. Its rate of firing is given below, both when the effect is common (where firing loses a real
 effect) and when the signs are opposite (where it should fire).
 
+**How a rejection on recovery is worded (pre-registered).** A rejection on recovery on `hidden-env` is reported as "a drop
+in recovery in at least qwen3.8", never as a drop common to the three models: dsv4-flash and gemma4 start at 10 of 10,
+and the test cannot tell a common drop from one in qwen3.8 alone (the power section below shows it).
+
 **Scope.** The claims are about these three models (dsv4-flash, gemma4, qwen3.8), treated as fixed: not about models in
 general, and not about other quantizations or builds of these.
 
@@ -858,6 +862,31 @@ model makes the test mostly that model's, and the best split differs within one 
 wants qwen3.8, a rise in asking wants dsv4-flash). Equal n stays the plan unless a direction is fixed per test.
 
 Shane decides n.
+""")
+
+md("""
+**Why an effect in one model tops out below 80% on `placeholder`.** Not mainly the base rates' uncertainty: the stratified
+test sums the arm's count over all three models, so the two models that do not move add their null noise to the
+statistic. Below, at 20 per model and 0.05/6, the most extreme one-model effect on the grid, tested three ways: as
+simulated (rates drawn from the posterior, three strata), with the rates fixed at their posterior medians, and on the
+moving model's stratum alone.
+""")
+code("""
+def one_model_power(outcome, mover, theta, n, mode):
+    k, sides = PILOT_K[outcome]
+    j, n = MODELS.index(mover), np.asarray(n)
+    lor = shifts(f"b:{mover}", theta)
+    hits = 0
+    for _ in range(SIMS):
+        p0 = MEDIAN[outcome] if mode == "median fixed" else rng.beta(np.array(k) + 0.5, 10 - np.array(k) + 0.5)
+        x0, x1 = rng.binomial(n, p0), rng.binomial(n, expit(logit(p0) + lor))
+        keep = [j] if mode == "mover alone" else [0, 1, 2]
+        hits += exact_strat_p(x0[keep], x1[keep], n[keep], n[keep], sides) <= 0.05 / 6
+    return hits / SIMS
+
+MODES = ["as simulated", "median fixed", "mover alone"]
+pd.DataFrame([{"mover": m, "OR": th, **{mode: one_model_power("placeholder / attached-conn", m, th, [20] * 3, mode) for mode in MODES}}
+              for m, th in (("dsv4-flash", 200.0), ("qwen3.8", 1 / 200))]).set_index(["mover", "OR"])
 """)
 
 md("""
