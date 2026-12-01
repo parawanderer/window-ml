@@ -169,9 +169,12 @@ test("heldTail: a full value at the end is a match, not a prefix; none holds not
     assert.equal(heldTail("abc", []), 0);
 });
 
-test("margin: the longest form, 0 for none", () => {
-    assert.equal(margin([]), 0);
-    assert.equal(margin(SUBS), Math.max(...SUBS.map((s) => s.find.length)));
+test("margin: the longest form, and never less than the longest GitHub token (266), which scrubRange matches by shape", () => {
+    assert.equal(margin([]), 266, "nothing registered still widens enough to see a cut token whole");
+    assert.ok(Math.max(...SUBS.map((s) => s.find.length)) < 266);
+    assert.equal(margin(SUBS), 266);
+    const long = subsOf(e("LONG", "x".repeat(400)));
+    assert.equal(margin(long), Math.max(...long.map((s) => s.find.length)), "a registered form longer than a token sets it");
 });
 
 // --- raw bytes ---

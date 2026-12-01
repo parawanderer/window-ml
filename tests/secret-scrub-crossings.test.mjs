@@ -149,6 +149,24 @@ test("a binary read range comes back as scrubbed bytes with scrubbed: n", T, asy
     assert.equal(x.ok.scrubbed, 1);
 });
 
+test("a binary read range holding an unregistered GitHub token reads [a GitHub token] in its bytes, and counts it in scrubbed", T, async () => {
+    const pad = "\u0000\u0001\u0002".repeat(SH_HEAD_BYTES / 3 + 50);
+    const gh = `ghp_${"Ab3dEf6hIj".repeat(4).slice(0, 36)}`;
+    hostPrinting(`${pad}${gh}\u0000\u0000${"\u0003".repeat(64)}`);
+    const ctx = ctxFor("run-bin-token");
+    const r = await shRun(ctx, [["ls"], { expectMs: 5000 }]);
+    const x = await shRead(ctx, [r.ok.stdout.token, { offset: Buffer.byteLength(pad) - 4, length: gh.length + 8 }]);
+    assert.ok("ok" in x && x.ok.bytes, JSON.stringify(x).slice(0, 200));
+    const got = Buffer.from(x.ok.bytes.$bytes, "base64").toString("latin1");
+    assert.equal(got, `${pad.slice(-4)}[a GitHub token]\u0000\u0000\u0003\u0003`, "the token's bytes become the marker's, the rest as read");
+    assert.equal(x.ok.scrubbed, 1, "the bytes were changed, so the answer says so");
+    assert.equal(x.ok.length, gh.length + 8, "length stays the raw range's byte count");
+    // A binary range with no match is the bytes as read, and says nothing.
+    const clean = await shRead(ctx, [r.ok.stdout.token, { offset: 0, length: 12 }]);
+    assert.equal(Buffer.from(clean.ok.bytes.$bytes, "base64").toString("latin1"), pad.slice(0, 12));
+    assert.equal(clean.ok.scrubbed, undefined);
+});
+
 // --- a live output's view (streamOutput), per delta ---
 
 test("forLive scrubs the text so far and holds back a tail that begins a value, at every delta", () => {

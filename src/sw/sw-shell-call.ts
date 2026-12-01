@@ -719,9 +719,9 @@ export async function shRead(ctx: ShCallContext, args: readonly unknown[]): Prom
         if (h.client !== x.client) { forgetClient(x.client); return refuse("Refused", `${ref}: the process host restarted, and the output went with it`); }
         await registryReady();
         const subs = registrySubsNow();
-        // Widened by the longest registered form on each side, so a value the range cuts is still seen whole and
-        // replaced where it overlaps (SECRET_HANDLES.md, "A cut never lets a prefix through"); the range shrinks to keep
-        // the widened read inside the host's cap.
+        // Widened by the longest registered form or GitHub token on each side, so a value the range cuts is still seen
+        // whole and replaced where it overlaps (SECRET_HANDLES.md, "A cut never lets a prefix through"); the range
+        // shrinks to keep the widened read inside the host's cap.
         const m = margin(subs), want = Math.min(length, SH_READ_MAX - 2 * m);
         const lo = Math.max(0, offset - m);
         const r = await h.client.read(x.ptr, lo, want + (offset - lo) + m);
@@ -730,10 +730,9 @@ export async function shRead(ctx: ShCallContext, args: readonly unknown[]): Prom
         const eof = r.eof && offset - lo + want >= win.length;
         const base = { offset, length: bytes.length, size: r.size, eof };
         if (binaryKind(bytes)) {
-            if (!m) return { ok: { ...base, bytes: r.data } };
             const sc = scrubRange(latin1(win), offset - lo, offset - lo + bytes.length, bytewise(subs));
             noteInnerCuts(ctx, sc.counts);
-            const n = Object.values(sc.counts).reduce((a, b) => a + b, 0);
+            const n = Object.values(sc.counts).reduce((a, b) => a + b, 0) + sc.tokens;
             const out = Uint8Array.from(sc.text, (c) => c.charCodeAt(0));
             return { ok: { ...base, bytes: { $bytes: base64Of(out) }, ...(n ? { scrubbed: n } : {}) } };
         }
@@ -748,7 +747,7 @@ export async function shRead(ctx: ShCallContext, args: readonly unknown[]): Prom
         while (cont(b)) b++;
         const from = dec(win.subarray(0, a)).length, to = dec(win.subarray(0, b)).length;
         const sc = scrubRange(dec(win), from, to, subs);
-        const n = Object.values(sc.counts).reduce((a, b) => a + b, 0);
+        const n = Object.values(sc.counts).reduce((a, b) => a + b, 0) + sc.tokens;
         const m2 = await forModel(sc.text);
         noteInnerCuts(ctx, addCounts(sc.counts, m2.counts));
         return { ok: { ...base, text: m2.text, ...(n ? { scrubbed: n } : {}) } };

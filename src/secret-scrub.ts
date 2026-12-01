@@ -25,6 +25,9 @@ export const GITHUB_TOKEN = /\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za
 /** What stands in for one. */
 export const GITHUB_TOKEN_PUT = "[a GitHub token]";
 
+/** The longest text `GITHUB_TOKEN` matches: `github_pat_` and 255 characters. */
+export const GITHUB_TOKEN_MAX = 266;
+
 /** Shorter than this, an API key is a placeholder (`ollama`, `EMPTY`, `sk-1234`) and also an ordinary word. */
 const MIN_KEY = 12;
 
