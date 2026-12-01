@@ -14,7 +14,7 @@ import { recordRunLog } from "./sw-run-log";
 import { toPageUi } from "./sw-side-panel";
 import { relayDebugEvent } from "./sw-debug";
 import { defineState } from "../state-registry";
-import { isNoTab, offNoTab } from "./no-tab";
+import { isNoTab, noteUrl, offNoTab } from "./no-tab";
 import { refreshTaskRow } from "./sw-task-rows";
 
 /** The replay ring's cap, as `bufferReplay` keeps it (sw-runs.ts). */
@@ -59,22 +59,23 @@ defineState({
 
 /**
  * The note the model reads at the start of a moved run's next turn: the tab it left and the one it is on now. A system
- * message, the worker's and never the person's words, sent to the model only: no page is sent it.
- * @param from the tab it left: its title and URL as the run last stored them
- * @param to the tab the person chose: its title and URL as the browser reports them
+ * message, the worker's and never the person's words, sent to the model only: no page is sent it. It names each tab by
+ * its URL ({@link noteUrl}), never its title, which is the page's own words inside ours.
+ * @param from the tab it left: its URL as the run last stored it
+ * @param to the tab the person chose: its URL as the browser reports it
  * @returns the note
  */
-export const movedNote = (from: { title?: string; url?: string }, to: { title: string; url: string }): string =>
-    `[the person moved this run from tab "${from.title || from.url || "unknown"}"${from.url ? ` (${from.url})` : ""} to tab "${to.title}" (${to.url}); the previous page's state is not carried]`;
+export const movedNote = (from: { url?: string }, to: { url: string }): string =>
+    `[the person moved this run from ${from.url ? `the tab at ${noteUrl(from.url)}` : "a tab"} to the tab at ${noteUrl(to.url)}; the previous page's state is not carried]`;
 
 /**
  * The note the model reads once the tab its `navigate` opened from no tab holds the run (TABLESS_RUN.md, "`navigate`
- * from the detached state"). A system message, the worker's words.
- * @param to the tab it opened: its title and URL as the browser reports them
+ * from the detached state"). A system message, the worker's words; the tab is named by its URL ({@link noteUrl}).
+ * @param to the tab it opened: its URL as the browser reports it
  * @returns the note
  */
-export const navigatedNote = (to: { title: string; url: string }): string =>
-    `[this run had no tab; its navigate opened tab "${to.title}" (${to.url}), and the run is on it now]`;
+export const navigatedNote = (to: { url: string }): string =>
+    `[this run had no tab; its navigate opened the tab at ${noteUrl(to.url)}, and the run is on it now]`;
 
 /**
  * The note the model reads when the tab its `navigate` opened from no tab could not take the run.
@@ -113,7 +114,7 @@ export async function moveRun(runId: string, toTabId: number, opts: { nav?: NavM
     const from = snap.tabId;
     if (from === toTabId) return { moved: true };
     const tab = await Promise.resolve(chrome.tabs.get(toTabId)).catch(() => undefined);
-    // The URL and title are the browser's, never something a page said about itself.
+    // The URL is the browser's; the title is the page's own words, kept for the person's surfaces and never put in the model's note.
     const url = tab?.url || "";
     if (!tab || !/^https?:/i.test(url)) return { refused: "A session can only move to an ordinary web page (http or https)." };
     // A turn may have started during the await: it takes the move at its first step boundary instead.
@@ -121,14 +122,14 @@ export async function moveRun(runId: string, toTabId: number, opts: { nav?: NavM
     if (runControllers.has(runId) || bgRuns.get(runId) !== snap) return queueLiveMove(runId, toTabId);
     // A page-built run is the worker's from here on, as at a navigation onto a site that may not use window.ml.
     if (!isWorkerRun(runId)) makeWorkerRun(runId);
-    const left = { title: snap.p.pageTitle, url: snap.p.pageUrl };
+    const left = { url: snap.p.pageUrl };
     snap.tabId = toTabId;
     const origin = new URL(url).origin;
     snap.p = { ...offNoTab(snap.p), pageOrigin: origin, pageUrl: url, pageTitle: tab.title || undefined };
     // The person choosing the tab is the consent the cross-domain gate asks for (agent-tools.md, "Variant B"). A tab the
     // run's navigate opened is no one's choice: its card granted the page it named, and the page it landed on gets nothing.
     if (!opts.nav) grantRunOrigin(runId, origin);
-    snap.moved = opts.nav ? navigatedNote({ title: tab.title || url, url }) : movedNote(left, { title: tab.title || url, url });
+    snap.moved = opts.nav ? navigatedNote({ url }) : movedNote(left, { url });
     // Brought back to a tab it left, that tab is its own again.
     // From no tab there is no tab it left (no-tab.ts).
     snap.leftTabs = [...(snap.leftTabs ?? []).filter((t) => t !== toTabId), ...(isNoTab(from) ? [] : [from])];
@@ -298,7 +299,7 @@ export async function applyLiveMove(runId: string, turn: LiveTurn): Promise<{ no
     recordRunLog(runId, { subsystem: "tab", kind: "moved", ...(nav ? { reason: "navigate" } : {}), detail: { from, to, live: true } });
     // A run that had no tab has one now: its session row stops saying so.
     if (isNoTab(from)) void refreshTaskRow(runId);
-    const dest = { title: tab.title || url, url };
+    const dest = { url };
     return { note: nav ? navigatedNote(dest) : movedNote(left, dest), ...(pageInfo ? { pageInfo } : {}) };
 }
 

@@ -608,7 +608,7 @@ test("navigate from no tab asks, opens the tab once approved, and the next step 
     assert.ok(r.bg.tabMessages.some(([t, m]) => t === opened && m?.type === "ADOPT_RUN_NOW"), "the opened tab was given the run's tools");
     // news.example may not use window.ml, so the exec runs in an isolated world: its precheck is the page message.
     assert.ok(r.bg.tabMessages.some(([t, m]) => t === opened && m?.type === "RUN_TOOL_IN_PAGE" && m.payload?.name === "exec"), "the next step's exec went to the opened tab");
-    assert.match(readText(r.bodies().at(-1)), /this run had no tab; its navigate opened tab "news\.example" \(https:\/\/news\.example\/today\), and the run is on it now/);
+    assert.match(readText(r.bodies().at(-1)), /this run had no tab; its navigate opened the tab at https:\/\/news\.example\/today, and the run is on it now/);
     assert.ok(!toolResults(r.bodies().at(-1)).some((t) => /needs a page/.test(t)), "the exec was not answered as having no page");
     const moved = (await tabLog(r)).filter((e) => e.kind === "moved");
     assert.deepEqual(moved.map((e) => [e.detail.from, e.detail.to, e.reason]), [[-1, opened, "navigate"]]);
@@ -690,7 +690,7 @@ test("navigate as the turn's last step: the run moves onto the opened tab after 
     r.script.push(exec);
     assert.deepEqual(await send(r, "go on", 2), { ok: true, data: { mode: "turn" } });
     assert.ok(r.bg.tabMessages.some(([t, m]) => t === 4243 && m?.type === "RUN_TOOL_IN_PAGE" && m.payload?.name === "exec"), "the next turn runs on the opened tab");
-    assert.match(readText(r.bodies().at(-1)), /its navigate opened tab "news\.example"/);
+    assert.match(readText(r.bodies().at(-1)), /its navigate opened the tab at https:\/\/news\.example\/today/);
 });
 
 // --- navigate from no tab: the page its tab lands on is judged before the move, and granted only what the judge grants ---
@@ -724,7 +724,7 @@ test("a navigate from no tab whose tab lands on another site no policy covers: t
     await answerCard(r, "navigate", "approve");
     assert.ok(await until(() => !r.live()), "the turn ends");
     assert.ok(adopted(r), "control: no policy holds it, so the run moved onto the tab");
-    assert.match(readText(r.bodies().at(-1)), /its navigate opened tab "landed\.example" \(https:\/\/landed\.example\/home\)/);
+    assert.match(readText(r.bodies().at(-1)), /its navigate opened the tab at https:\/\/landed\.example\/home,/);
     landed = "https://third.example/";
     r.bg.commit?.(4243, { documentId: "doc-third", url: landed });
     r.script.push(credFetch("https://landed.example/data"), credFetch("https://news.example/data"));
@@ -851,7 +851,7 @@ test("a running turn with no tab, brought to a tab: it moves at its next step, n
     assert.equal(r.bg.tabMessages.filter(([t]) => t === -1).length, 0, "nothing was sent to the sentinel: no leave note, no finish");
     const moved = (await tabLog(r)).filter((e) => e.kind === "moved");
     assert.deepEqual(moved.map((e) => [e.detail.from, e.detail.to, e.detail.live]), [[-1, 8, true]]);
-    assert.match(readText(r.bodies().at(-1)), /the person moved this run from tab "unknown" to tab "Other"/);
+    assert.match(readText(r.bodies().at(-1)), /the person moved this run from a tab to the tab at https:\/\/other\.example\/doc;/);
     assert.ok(await until(() => r.rows().get(r.hash)?.background === undefined), "the row no longer says no tab");
 });
 
