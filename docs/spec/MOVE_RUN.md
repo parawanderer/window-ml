@@ -139,7 +139,7 @@ the bookkeeping below. A resume of a held run on the tab it is already on stays 
    since a query string is the page's words too. A stated limit, not a repair (Shane, 2026-12-01): a note's URL is the
    browser's, whole up to the cap, so a code in a query or a token in a fragment reaches the model
    (`tests/redteam-signin-chain.test.mjs`, the two STATED LIMIT rows). The same holds for every note that names a tab: a navigate's from no
-   tab and the no-tab resume line (TABLESS_RUN.md). The person's surfaces keep the title: the leave note on the old tab
+   tab and the no-tab resume line (TABLESS_RUN.md). The person's surfaces carry no title either: the leave note on the old tab
    names no site, and the resume divider carries URLs only and is never sent to the model.
 3. **The destination need not be approved for `window.ml`.** A run the person starts works on any page; the
    worker-hosted path the hand-over already uses (`nav-handover.ts`) covers a site that may not use it, with the
