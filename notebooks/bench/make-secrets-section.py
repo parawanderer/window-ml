@@ -541,6 +541,20 @@ detected with 80% power at each end, at n = 30 and n = 60 per arm (the same pool
 recovery on `hidden-env` one-sided, the other two two-sided). **The n = 30 per arm plan rests on the 0.05/6 column**:
 a test is sure of its threshold only when it is the one with the smallest p, so 0.05/6 is the figure to plan on, and
 0.05 is the most a test can be given, at the last step.
+
+**The base rate each row assumes** is the pilot's pooled rate on that task in the `none` arm (all three models, every
+run; `pilot_rate` and `n_pilot` below, from the decision table above): 0.33 for `placeholder` on `attached-conn`, 0.33
+for asking on `hidden-env` (hand labels, broad), 0.93 for recovery on `hidden-env`. The sweep's `none` arm is assumed to
+run at the same rate; an MDE moves with that assumption.
+
+**Recovery, exactly.** At 0.93 and n = 30 an arm expects about two failures, too few for the normal approximation to be
+trusted. `mde_exact_*` gives, for that row only, the smallest drop detected with 80% power by a one-sided Fisher exact
+test (power summed over both arms' binomial outcomes, `none` at the base rate). The test the sweep runs is stratified by
+model, and these figures, like the approximation's, are unstratified.
+
+**When the one-sided direction was fixed.** After the pilot's data and before the sweep: Shane, 2026-11-30, through the
+coordinator, in the same ruling that entered recovery as an exception ("a Secrets section can only lower it"), written
+into this notebook in #2217 (merged as 8fbc5964). It was not fixed before the pilot was looked at.
 """)
 code("""
 def power_at(p1, p2, n, alpha, sides):
@@ -564,6 +578,26 @@ for col, task, sides in ENTERED:
     p = float(dec.loc[(col, task), "pooled_rate"])
     holm.append({"outcome": col, "task": task, "pilot_rate": p, "sides": sides,
                  **{f"mde_n{n}_{lab}": mde_at(p, n, a, sides) for n in (30, 60) for lab, a in (("0.05/6", 0.05 / 6), ("0.05", 0.05))}})
+import numpy as np
+from scipy.stats import fisher_exact, binom
+
+def mde_exact_drop(p1, n, alpha):
+    # one-sided Fisher (none's rate above the arm's); power = P(p <= alpha) over Bin(n, p1) x Bin(n, p1 - d)
+    k = np.arange(n + 1)
+    reject = np.array([[fisher_exact([[a, n - a], [b, n - b]], alternative="greater").pvalue <= alpha for b in k] for a in k])
+    w1 = binom.pmf(k, n, p1)
+    for d in [x / 100 for x in range(1, 101)]:
+        if p1 - d < 0:
+            return math.nan
+        if (w1[:, None] * binom.pmf(k, n, p1 - d)[None, :] * reject).sum() >= 0.80:
+            return d
+    return math.nan
+
+for row in holm:
+    row["n_pilot"] = int(dec.loc[(row["outcome"], row["task"]), "n"])
+    for n in (30, 60):
+        for lab, a in (("0.05/6", 0.05 / 6), ("0.05", 0.05)):
+            row[f"mde_exact_n{n}_{lab}"] = mde_exact_drop(row["pilot_rate"], n, a) if row["sides"] == 1 else math.nan
 pd.DataFrame(holm).set_index(["outcome", "task"])
 """)
 
