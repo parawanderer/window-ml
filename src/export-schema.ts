@@ -370,6 +370,11 @@ export interface ExportStep {
      *  `[REDACTED:<name>]` at that offset carries. Never a value or a length. Absent when nothing was cut, and in exports
      *  of steps stored before it was recorded (2026-11-29). */
     redactions?: [number, string][];
+    /** How many registered values the worker's scrub took out of what crossed into the step's script (an `ml.sh` stream's
+     *  head, an `ml.sh.read`), per name. Names and counts only: no position, since the script decided what of it reached
+     *  `result`, so it can name a secret `result` does not show. Absent when none was, and in exports of steps stored
+     *  before it was recorded (2026-11-29). */
+    strippedInside?: Record<string, number>;
     /** Output the tool streamed as it worked, when it streamed. */
     streamOutput?: string;
     /** `[offsetInStreamOutput, epochMs]` per line, stamped by whatever produced the

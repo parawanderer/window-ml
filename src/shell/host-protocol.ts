@@ -50,6 +50,10 @@ export interface HostHello {
     /** That `spawn` takes `hideList` and binds the call by it (window-ml-host PROTOCOL.md, "The hide list"). Absent from
      *  an older host, which would ignore the field: the worker then refuses a call with a `hide` to apply. */
     hideList?: boolean;
+    /** That `mount` takes `create` and makes the session's own folder under `window-ml-files/`, answering `Exists` and
+     *  `FolderGone` (FILE_ATTACHMENTS.md H16, "One folder per session"): true on a native connection, false over the hub.
+     *  Absent from an older host. Only `true` counts (session-folder.ts `hostMakesSessionFolders`). */
+    sessionFolders?: boolean;
 }
 
 /** Whether this host binds a spawn by its `hideList`: `hello.hideList` is exactly `true`. */
@@ -343,7 +347,7 @@ export type HostErrorCode = "BadRequest" | "NotConfigured" | "BadRoot" | "Progra
     | "SecretUnavailable" | "Unsupported" | "UnknownId" | "UnknownPtr" | "SandboxFailed" | "SpawnFailed" | "Busy" | "Failed"
     | "TooLarge" | "Disconnected" | "Refused" | "NoParent" | "OutsideRoots" | "IsSymlink" | "IsDirectory" | "Protected" | "Exists"
     | "MountRefused" | "UnknownMount" | "MountReplaced" | "ChangedSinceJudged" | "EROFS" | "EFBIG" | "InAttached"
-    | "HardLinked" | "NotADirectory" | "NotFound" | "EXDEV";
+    | "HardLinked" | "NotADirectory" | "NotFound" | "EXDEV" | "FolderGone";
 
 /** A call the host answered with an error, or the port closing under it (`Disconnected`). `detail` holds what the
  *  error carries beside its code and message: `EFBIG`'s `size` and `cap`. */
@@ -525,9 +529,12 @@ export class HostClient {
     /**
      * Hold a folder for one chat session (host `mount`), refused (`MountRefused`) at, under or above what it must not
      * reach, or outside every root.
-     * @param a the session, the folder's absolute path, the mode, and the uploads folder inside it, relative
+     * With `create` (a host with `hello.sessionFolders`), the uploads folder is made and an existing one is `Exists`;
+     * without it, a missing one is `FolderGone`.
+     * @param a the session, the folder's absolute path, the mode, the uploads folder inside it (relative), and whether
+     *  to make it
      */
-    mount(a: { session: string; path: string; mode: "rw" | "ro"; uploads?: string }): Promise<HostMount> { return this.call("mount", a); }
+    mount(a: { session: string; path: string; mode: "rw" | "ro"; uploads?: string; create?: true }): Promise<HostMount> { return this.call("mount", a); }
     unmount(session: string, mount: string): Promise<Record<string, never>> { return this.call("unmount", { session, mount }); }
     /**
      * The facts and the basis of one path in a mount; reads no bytes into the answer.

@@ -317,8 +317,8 @@ export const buildPythonTool = (ml: MlApi): MlTool => {
             } : undefined;
             const r = await ml.pythonExec(code, { image: image || null, margin: typeof margin === "number" ? margin : 0, ...(_tablePointers ? { _pointers: _tablePointers } : {}), ...(keep === true ? { keep: true } : {}), onStdout: ctx?.stream,
                 ...(late ? { late, ...(typeof expect_ms === "number" ? { expectMs: expect_ms } : {}) } : {}) } as Parameters<MlApi["pythonExec"]>[1]);
-            const detached = (r as { detached?: { text: string } }).detached;
-            if (detached) return detached.text;
+            const detached = (r as { detached?: { text: string; redactions?: import("../secret-registry").RedactionCut[] } }).detached;
+            if (detached) return detached.redactions?.length ? { content: detached.text, redactions: detached.redactions } : detached.text;
             return format(r, verify);
         },
     });
