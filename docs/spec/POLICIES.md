@@ -186,7 +186,7 @@ card shows the call's resolved facts, not the script.
 
 ## A condition about the outside world is a pinned script
 
-(Ruled 2026-10-20: Shane's suggestion after the classifier refused a merge of parawanderer/cpython#4; lane 3's
+(Ruled 2026-10-20: Shane's suggestion after the classifier refused a merge of wanderdev0/cpython#4; lane 3's
 analysis; #853, #859.)
 
 A policy cannot ask whether CI is green or whether anyone has commented: it sees only the call's resolved facts and

@@ -422,7 +422,7 @@ placeholders (not registered secrets).
   each of which the ruled section answers or states as a limit. The sandbox keeps a hidden file (a dotenv file, a
   credential file, and a path a `hide` policy
   holds once the host applies those entries) unreadable, but a program the person runs can still load it and print
-  a value, and the registry scrub ([#1948](https://github.com/parawanderer/window-ml/pull/1948)) catches only values
+  a value, and the registry scrub ([#1948](https://github.com/wanderdev0/window-ml/pull/1948)) catches only values
   the person registered. The idea: the host parses a hidden file when the call is spawned and sends its STRING LEAVES
   to the worker, which adds them to the session's registry, so an echoed value is scrubbed like a registered one. What
   it would take, and what stands against it:
@@ -464,7 +464,7 @@ placeholders (not registered secrets).
 
 ## Amendments after the scrub (2026-11-18)
 
-Four rulings of Shane's that build on the registry scrub ([#1948](https://github.com/parawanderer/window-ml/pull/1948),
+Four rulings of Shane's that build on the registry scrub ([#1948](https://github.com/wanderdev0/window-ml/pull/1948),
 "The scrub as built"). The coordinator's calls under each are marked as such and were surfaced to Shane. Of this
 section, ruling 39's scrub by registered value and ruling 61 are built; the rest is not (the list under the table at
 the top). Ruling 30's value scrub lands after scrub PR 2, its channel mask with handles; ruling 32 lands before
@@ -657,7 +657,7 @@ calls, each surfaced to Shane:
 reason is the accident: a token pasted with the text around it, a selection that held one, an attached file with a
 key in it. This lifts the known limit "the person's own turn and the page context the run is started with" of "The
 scrub as built" once it is built. The calls below are the coordinator's (plan PR
-[#1966](https://github.com/parawanderer/window-ml/pull/1966)), each surfaced to Shane and theirs to override; the ones
+[#1966](https://github.com/wanderdev0/window-ml/pull/1966)), each surfaced to Shane and theirs to override; the ones
 marked "recommended" are this spec's, still open.
 
 **Two detectors.**

@@ -5,7 +5,7 @@
   "python": "3.14.2",
   "pythonArchiveSha256": "c609e078adab90e2c6bacb6afafacd5eaf60cd94cf670f1e159565725fcd448d",
   "cpython": {
-    "repo": "https://github.com/parawanderer/cpython",
+    "repo": "https://github.com/wanderdev0/cpython",
     "base": "v3.14.2",
     "branch": "ml/restricted-mode",
     "commit": "35bd1d69510546a78db769fd67079297042cef4a",
@@ -19,10 +19,10 @@
     "count": 27
   },
   "artefact": {
-    "host": "github release on the fork (parawanderer/cpython), Shane's decision 2026-10-19; the consumer pins tag and sha256 and verifies before unpacking",
+    "host": "github release on the fork (wanderdev0/cpython), Shane's decision 2026-10-19; the consumer pins tag and sha256 and verifies before unpacking",
     "tag": "pyodide-314.0.3-ml-35bd1d69",
     "name": "pyodide-restricted-314.0.3-35bd1d69",
-    "url": "https://github.com/parawanderer/cpython/releases/download/pyodide-314.0.3-ml-35bd1d69/pyodide-restricted-314.0.3-35bd1d69.tar.gz",
+    "url": "https://github.com/wanderdev0/cpython/releases/download/pyodide-314.0.3-ml-35bd1d69/pyodide-restricted-314.0.3-35bd1d69.tar.gz",
     "sha256": "93eda2433fa4f650ba395f9df09f6e5c8d4398446d3b295c1075599b52873751"
   }
 }

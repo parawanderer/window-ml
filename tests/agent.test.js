@@ -6,7 +6,7 @@
 // about.
 const { test } = require("node:test");
 const assert = require("node:assert");
-const { loadDomWorld, loadPageWorld } = require("./helpers");
+const { loadDomWorld, loadPageWorld, ownRepo } = require("./helpers");
 const { AnswerSet } = require("../src/pointers/answer-set.ts");
 const { PAGE_CONTEXT_HEAD } = require("../src/agent/output-clip.ts");
 
@@ -1278,10 +1278,10 @@ test("answer(selector) ≡ ml.queryAll(selector): the designated nodes are EXACT
 });
 
 test("autoApproveSelfSource: an uncredentialed read of the OWN repo source auto-approves; an issue / OFF gates", async () => {
-    // The repo is BUILD_INFO.repoUrl (parawanderer/window-ml). A raw committed file auto-approves when the flag
+    // The repo is BUILD_INFO.repoUrl (`ownRepo()`). A raw committed file auto-approves when the flag
     // is on; a user-prose endpoint (an issue) always gates; and the flag OFF gates even the source read.
-    const SELF = "https://raw.githubusercontent.com/parawanderer/window-ml/main/injected.ts";
-    const ISSUE = "https://api.github.com/repos/parawanderer/window-ml/issues/1";
+    const SELF = `https://raw.githubusercontent.com/${ownRepo()}/main/injected.ts`;
+    const ISSUE = `https://api.github.com/repos/${ownRepo()}/issues/1`;
     const gateCount = async (url, selfSource) => {
         const model = scriptedModel([toolCall("fetch_url", { url }, "c1"), reply("done")]);
         let gates = 0;

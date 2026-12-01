@@ -559,7 +559,7 @@ export function buildSchema(key = "export") {
     const file = spec.source.replace(/^src\//, "");
     const doc = {
         $schema: "https://json-schema.org/draft/2020-12/schema",
-        $id: `https://raw.githubusercontent.com/parawanderer/window-ml/main/${spec.out}`,
+        $id: `https://raw.githubusercontent.com/wanderdev0/window-ml/main/${spec.out}`,
         title: spec.title,
         description: spec.closed
             ? `${spec.blurb}. GENERATED from ${file} by scripts/gen-export-schema.mjs — do not edit by hand. The TypeScript file is normative for the fields and the validator in it is the authority for what is accepted; this schema is the editor's view of both (hints, and the rules JSON Schema can state).`

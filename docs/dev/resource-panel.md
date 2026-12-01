@@ -522,8 +522,8 @@ per device, in bytes.
   `prompt_eval_cached_count`, and the protobuf `End.cached_tokens` — `optional` on the wire, because proto3 has
   no presence and an encoder skips a zero, which would turn every cold prefill into "not reported". `0` is cold,
   absent is unreported, and the two are never collapsed. **OpenWebUI's `/api/chat/completions` drops it** (its
-  `convert_ollama_usage_to_openai` built a fixed dict); fixed in `parawanderer/open-webui@72ddabd1e`, deployment
-  pending (it needs the OpenWebUI container recreated). The schema pin moved to `parawanderer/ollama@2f5706f`
+  `convert_ollama_usage_to_openai` built a fixed dict); fixed in `wanderdev0/open-webui@72ddabd1e`, deployment
+  pending (it needs the OpenWebUI container recreated). The schema pin moved to `wanderdev0/ollama@2f5706f`
   for it; the decoder was regenerated, not edited.
 - **TOPOLOGY: A PAIR LIST, BUILT AGAINST MOCKS** (`topologyFrom`, `linkBetween`, `bridgeOrder`, `bridgeWalls`,
   `linkPhrase`). The server's shape (agreed with mlbox, `handover-interconnect-topology.md` §4): `status` /
