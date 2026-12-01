@@ -21,7 +21,8 @@ import { createHash } from "node:crypto";
  *   resolves, so the facts carry the expansion, and lists them as `tilde: [{ index, from, to, reason? }]` (always, `[]` when
  *   none). With it, `inRoot` is computed from the configured roots (else every path is in the root) and an absolute
  *   path argument is its own path. The calls it recorded keep the argv and cwd as the worker sent them (`args`), the expanded ones on `expanded`. Absent: no
- *   `tilde` key anywhere, nothing else changes
+ *   `tilde` key anywhere, nothing else changes. `glob(args)`: the `glob` answer ({ matches, truncated }); absent, the
+ *   paths of `fs` under `cwd` the pattern matches (`*`, `?`, `[...]`, `\x`; no `**`), relative to `cwd`, none without `fs`
  */
 export function fakeNativeHost(opts = {}) {
     const calls = [];
@@ -111,10 +112,35 @@ export function fakeNativeHost(opts = {}) {
                     if (r.error) return reply({ seq, error: r.error });
                     return reply({ seq, value: { id: args.id, ...r } });
                 }
+                if (call === "glob") {
+                    if (opts.glob) return reply({ seq, value: opts.glob(args) });
+                    const re = new RegExp(`^${globSource(args.pattern)}$`), base = `${args.cwd.replace(/\/$/, "")}/`;
+                    const all = Object.keys(opts.fs ?? {}).filter((f) => f.startsWith(base)).map((f) => f.slice(base.length)).filter((f) => re.test(f)).sort();
+                    const limit = args.limit ?? 10000;
+                    return reply({ seq, value: { matches: all.slice(0, limit), truncated: all.length > limit } });
+                }
                 if (call === "discard" || call === "release") return reply({ seq, value: {} });
                 return reply({ seq, error: { code: "BadRequest", message: `unknown call ${call}` } });
             };
         },
     };
     return host;
+}
+
+/** The host's glob syntax as a regex source: `*` and `?` within one component, `[...]` and `[!...]` classes, `\x` literal. */
+function globSource(pattern) {
+    let out = "";
+    for (let i = 0; i < pattern.length; i++) {
+        const c = pattern[i];
+        if (c === "\\" && i + 1 < pattern.length) out += pattern[++i].replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+        else if (c === "*") out += "[^/]*";
+        else if (c === "?") out += "[^/]";
+        else if (c === "[" && pattern.indexOf("]", i + 2) > 0) {
+            const end = pattern.indexOf("]", i + 2);
+            const body = pattern.slice(i + 1, end);
+            out += body.startsWith("!") ? `[^${body.slice(1)}]` : `[${body}]`;
+            i = end;
+        } else out += c.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    }
+    return out;
 }

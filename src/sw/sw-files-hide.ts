@@ -107,11 +107,12 @@ export function signalFilesHideChanges(hint: (hash: string) => void = () => {}):
 /**
  * Add one hiding rule, from the `policy.files` command (POLICIES.md, "One command to change it"). A pattern the rule
  * refuses, and a scope already holding {@link HIDE_ENTRIES_MAX} rules, are refused with the reason; the same rule added
- * twice to a session is the one already there. A global rule is the person's (`origin: "person"`), as every global is.
+ * twice to a session is the one already there. A rule is the person's (`origin: "person"`), at either scope, unless it is
+ * one they approved on the model's card (`proposed`, `propose_files_rule`).
  * @param hash the session the command names
- * @param r the effect, the pattern and the scope
+ * @param r the effect, the pattern, the scope and, for an approved proposal, its origin
  */
-export function addFilesRule(hash: string, r: { effect: HideEffect; source: string; scope: "session" | "global" }): { id: string } | { refused: string } {
+export function addFilesRule(hash: string, r: { effect: HideEffect; source: string; scope: "session" | "global"; origin?: "person" | "proposed" }): { id: string } | { refused: string } {
     const why = patternRefusal(r.source, r.effect);
     if (why) return { refused: why };
     const held = (r.scope === "global" ? globalPolicies() : runPolicies(hash)).filter((p) => p.consumer === "files");
@@ -119,7 +120,8 @@ export function addFilesRule(hash: string, r: { effect: HideEffect; source: stri
     if (same) return { id: same.id };
     if (held.length >= HIDE_ENTRIES_MAX) return { refused: `this scope already holds ${HIDE_ENTRIES_MAX} hiding rules` };
     const p = { consumer: "files" as const, effect: r.effect, source: r.source, label: `${r.effect} ${r.source}` };
-    return { id: (r.scope === "global" ? addGlobalPolicy(p) : addRunPolicy(hash, { ...p, origin: "person" })).id };
+    const origin = r.origin ?? "person";
+    return { id: (r.scope === "global" ? addGlobalPolicy({ ...p, origin }) : addRunPolicy(hash, { ...p, origin })).id };
 }
 
 /**

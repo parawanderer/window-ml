@@ -42,6 +42,8 @@ import { settingBeforeCard, settingCard, settingFacts, settingMeasureDeps, holdS
 import { ASK_POLICY_CAUSE, BROKEN_POLICY_CAUSE, navOnlyWhy, startLeftWhy, judgeCall, fetchFacts, navigateFacts, actFacts, noteAct, dropActs, actsOf, rememberFetchUrls, withPolicies, addRunPolicy, askWhyOf, askedByPolicy, withoutAsked, takeArchiveNotice } from "./sw-policies";
 import { checkProposals, recordedFetches, measureBreadth, breadthNote, measureActBreadth, actBreadthNote, measureSettingBreadth, measureSettingRows, settingBreadthNote, recordedSettingKeys, type PolicyProposal, type SettingBreadth } from "./policy-proposal";
 import { approveManifest, checkManifestProposal, draftCardNote, type CheckedManifest } from "./sw-manifest-proposal";
+import { approveFilesRule, checkFilesRuleProposal, filesRuleCardFor } from "./sw-files-proposal";
+import type { FilesProposal } from "./files-rule-proposal";
 import { approveLibrary, checkLibraryProposal, isLibraryDraft, precheckLibrary, type CheckedLibrary } from "./sw-library-proposal";
 import { isExtensionSender, senderSelfApproves } from "./sw-site-access";
 import { relayDebugEvent } from "./sw-debug";
@@ -414,8 +416,8 @@ export function pageStartPayload(payload: unknown, sender: chrome.runtime.Messag
     rest.autoApproveSelfSource = !!rest.autoApproveSelfSource && !!cfg.autoApproveSelfSource;
     // Absent is on, for the page's payload as for the config (an older stored config).
     rest.selfIntrospection = rest.selfIntrospection !== false && cfg.selfIntrospection !== false;
-    // propose_policy and propose_manifest are the worker's to offer: a page naming one would turn its own run into a way to
-    // ask for policies or manifests.
+    // propose_policy, propose_manifest and propose_files_rule are the worker's to offer: a page naming one would turn its
+    // own run into a way to ask for policies, manifests or hiding rules.
     if (Array.isArray(rest.tools)) rest.tools = rest.tools.filter((t) => !(t && typeof t === "object" && WORKER_ONLY_TOOLS.has(t.name)));
     if (Array.isArray(rest.tools)) rest.tools = rest.tools.map((t) => (t && typeof t === "object" && (GATED_TOOL_NAMES.has(t.name) || t.remote) ? { ...t, requiresApproval: true } : t));
     const url = sender.url ?? sender.tab?.url;
@@ -621,6 +623,9 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
     /** Whether this run may ask the person to store a program manifest (`propose_manifest`): one the worker built, whose
      *  tools offer it (the settings turned ml.sh on when it started). Whether the host answers is the check's. */
     const offersManifests = (): boolean => p.builtBy === "worker" && byWorker() && runsInWorker(p, "propose_manifest");
+    /** Whether this run may ask the person to hide or show files (`propose_files_rule`): one the worker built, whose tools
+     *  offer it (the settings turned ml.sh on when it started). */
+    const offersFilesRules = (): boolean => p.builtBy === "worker" && byWorker() && runsInWorker(p, "propose_files_rule");
     /** Whether this run may ask the person to install a Python package (`python_install`): one the worker built, whose
      *  tools offer it (`OFFER_PYTHON_INSTALL`, sw-run-start.ts). */
     const offersInstall = (): boolean => p.builtBy === "worker" && byWorker() && runsInWorker(p, "python_install");
@@ -1959,6 +1964,12 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                         const c = await checkManifestProposal({ runId, seq: seqBase }, args);
                         return "error" in c ? c.error : null;
                     }
+                    // A files rule is checked as the worker would add it: what it would not add is told to the model with no card.
+                    if (name === "propose_files_rule") {
+                        if (!offersFilesRules()) return `Error: propose_files_rule is not offered in this run.`;
+                        const c = await checkFilesRuleProposal(runId, args);
+                        return "error" in c ? c.error : null;
+                    }
                     // A package request is checked in the worker; a refusal is still a card (it says why), so only bad
                     // arguments and a run that does not offer the tool are told to the model without one.
                     if (name === "python_install") {
@@ -2044,6 +2055,13 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                             manifest = c;
                             renderIn = { type: "code", text: JSON.stringify(c.request.manifest, null, 2), lang: "json", note: await draftCardNote(owner, c) };
                         } else renderIn = { type: "code", text: "", lang: "json", note: c ? `This manifest cannot be stored: ${c.error.replace(/^Error: /, "")}` : "This manifest cannot be stored: the run does not offer propose_manifest, or ml.sh is not set up." };
+                    }
+                    // propose_files_rule's card: checked again against the store as it is now, then frozen; what the person
+                    // approves is `filesRule`, and only that is stored, at the scope they picked (the resolve below).
+                    let filesRule: { p: FilesProposal; card: import("../contract").FilesRuleCard } | undefined;
+                    if (tool === "propose_files_rule" && offersFilesRules()) {
+                        const c = await checkFilesRuleProposal(runId, args);
+                        if (!("error" in c)) { filesRule = { p: c, card: await filesRuleCardFor(runId, c, async (t) => (await forModel(t)).text) }; renderIn = filesRule.card; }
                     }
                     // python_install's card: the verdict frozen here, its rows what the person approves (the resolve below).
                     let pkg: PkgCheck | undefined;
@@ -2172,6 +2190,10 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                                         approveManifest({ runId, seq: gateSeq ?? seqBase, signal: abortCtl.signal }, manifest);
                                     // A proposed library: loaded under the gate, and stored only if that load agrees.
                                     if (ok && tool === "propose_manifest" && library && offersManifests()) approveLibrary(runId, library);
+                                    // A files rule: only the rule the card showed, and "Always" only where the card offered it.
+                                    // An answer a policy gave stores nothing: only a person's does.
+                                    if (ok && tool === "propose_files_rule" && filesRule && offersFilesRules() && (typeof decision !== "object" || decision.source !== "policy"))
+                                        approveFilesRule(runId, filesRule.card, filesRule.p, typeof decision === "object" && !!decision.persist);
                                     if (ok && tool === "propose_policy" && proposal && offersProposals()) {
                                         const group = proposal.length > 1 ? `prop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` : undefined;
                                         for (const q of proposal) {

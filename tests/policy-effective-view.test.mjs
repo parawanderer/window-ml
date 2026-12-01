@@ -53,7 +53,7 @@ test("for every pair of layers and effects, the rows that win are exactly the on
 // --- the default has its own assertions ---
 
 test("the default row: present for a consumer with a policy, never overriding, beaten by an ask or a deny and not by an allow", () => {
-    assert.deepEqual(P.sessionPolicies("h-def-0").rows, [], "no policy of any consumer: no row, the default's words come in `builtin`");
+    assert.deepEqual(P.sessionPolicies("h-def-0").rows.filter((r) => r.consumer !== "files"), [], "no policy of any consumer: no row but the files defaults, the default's words come in `builtin`");
     assert.equal(P.sessionPolicies("h-def-0").builtin.label, P.BUILTIN_POLICY.label);
     assert.equal(P.judgeCall("h-def-0", "fetch", pure).by, "builtin", "and judgeCall answers with the default on a free call");
     for (const effect of EFFECTS) {
@@ -239,7 +239,7 @@ test("a consumer the read has never heard of is placed and classed by the same r
 test("a row carries a policy's words and verdict and nothing else: no value, no call, no result", () => {
     const hash = "h-shape";
     const p = put("session", hash, "allow", "a label");
-    const [d, row] = P.sessionPolicies(hash).rows;
+    const [d, row] = P.sessionPolicies(hash).rows.filter((r) => r.consumer !== "files");
     const allowed = ["id", "label", "source", "effect", "origin", "created", "broken"];
     for (const r of [d, row]) for (const k of Object.keys(r.entry)) assert.ok(allowed.includes(k), `entry field ${k}`);
     assert.deepEqual(Object.keys(row).sort(), ["consumer", "entry", "layer", "overriddenBy", "overrides", "removal", "wins"]);
