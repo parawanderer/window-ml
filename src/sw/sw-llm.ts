@@ -8,7 +8,7 @@ import { spendForCall } from "./sw-prices";
 import type { JsonSchema } from "../contract";
 import { clipClear, secretsOf } from "../secret-scrub";   // a quoted body is cut clear of the config's secrets
 import type { MlConfig, ApiFormat, ProtoMode } from "../contract/contract-config";
-import type { NeutralMessage, ToolCall, LlmResult, TokenUsage, GenPhase } from "../contract/contract-chat";
+import type { NeutralMessage, ToolCall, LlmResult, TokenUsage, GenPhase, Sampling } from "../contract/contract-chat";
 import type { LoadedModel, ServerTool } from "../contract/contract-server";
 import type { LiveToolCall } from "../contract/contract-debug";
 import type { FetchLlmPayload } from "../contract/contract-messages";
@@ -18,6 +18,25 @@ import { generatesText, producesEmbeddings } from "../contract/contract-server";
 import { loadedFrom } from "../resource/resource-events";
 import { createFrameReader } from "../protostream";
 import { Frame } from "../proto/chat.gen";
+
+/** The sampling settings that are usable: a finite number in range per key, `seed` an integer. Anything else (a
+ *  string, NaN, an object, a value out of range) is dropped without a word, so a bad value costs that one setting and
+ *  never the call.
+ *  @param raw what the caller passed as `sampling`
+ *  @returns the kept keys, or null when none is left */
+export function validSampling(raw: unknown): Sampling | null {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const r = raw as Record<string, unknown>;
+    const out: Sampling = {};
+    const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+    if (num(r.temperature) && r.temperature >= 0) out.temperature = r.temperature;
+    if (num(r.topK) && Number.isInteger(r.topK) && r.topK >= 0) out.topK = r.topK;
+    if (num(r.topP) && r.topP >= 0 && r.topP <= 1) out.topP = r.topP;
+    if (num(r.minP) && r.minP >= 0 && r.minP <= 1) out.minP = r.minP;
+    if (num(r.seed) && Number.isInteger(r.seed)) out.seed = r.seed;
+    if (num(r.repeatPenalty) && r.repeatPenalty > 0) out.repeatPenalty = r.repeatPenalty;
+    return Object.keys(out).length ? out : null;
+}
 
 // The wire body we assemble for a chat request (grows per format/options).
 interface ChatBody {
@@ -94,6 +113,8 @@ interface ApiFormatHandler {
     // OpenAI route reads it from `params` (same channel as num_ctx) — a top-level
     // `think` there is dropped, so `think:false` silently fails to disable it.
     applyThink(body: ChatBody, think: boolean): void;
+    /** Place the validated sampling settings (only the keys that are set). */
+    applySampling(body: ChatBody, s: Sampling): void;
     /** One streamed line. `tokens` is the ENGINE's running count of generated tokens up to and including this
      *  chunk (see `withLiveCount`) — a running total, not a delta, and absent unless the request asked. */
     streamChunk(line: string): { delta: string; reasoning?: string; toolCall: boolean; toolCallDelta?: unknown[] | null; toolCallPreview?: unknown[] | null; sources?: unknown[] | null; usage?: TokenUsage | null; tokens?: number; error?: string } | null;
@@ -288,6 +309,20 @@ const API_FORMATS: Record<ApiFormat, ApiFormatHandler> = {
         },
         // OpenWebUI reads `think` from params (same channel as num_ctx); top-level is dropped.
         applyThink(body, think) { body.params = { ...body.params, think }; },
+        // Every sampling key goes in `params`, the channel num_ctx and think use. OpenWebUI's apply_params_to_form_data
+        // moves `params` into `options` for a model it serves from Ollama, and convert_payload_openai_to_ollama keeps
+        // only `options` (a top-level temperature, top_p or seed is dropped there); for any other connection it copies
+        // each `params` key to the top level of the request.
+        applySampling(body, s) {
+            const p: Record<string, unknown> = {};
+            if (s.temperature !== undefined) p.temperature = s.temperature;
+            if (s.topK !== undefined) p.top_k = s.topK;
+            if (s.topP !== undefined) p.top_p = s.topP;
+            if (s.minP !== undefined) p.min_p = s.minP;
+            if (s.seed !== undefined) p.seed = s.seed;
+            if (s.repeatPenalty !== undefined) p.repeat_penalty = s.repeatPenalty;
+            if (Object.keys(p).length) body.params = { ...body.params, ...p };
+        },
         // Parse one line of a streamed SSE response into { delta, toolCall }, or
         // null to skip (comments, blanks, the [DONE] sentinel, non-JSON).
         streamChunk(line) {
@@ -357,6 +392,17 @@ const API_FORMATS: Record<ApiFormat, ApiFormatHandler> = {
         },
         // Ollama's native route reads a top-level `think`.
         applyThink(body, think) { body.think = think; },
+        // Ollama's native route reads every sampling key from `options`.
+        applySampling(body, s) {
+            const o: Record<string, unknown> = {};
+            if (s.temperature !== undefined) o.temperature = s.temperature;
+            if (s.topK !== undefined) o.top_k = s.topK;
+            if (s.topP !== undefined) o.top_p = s.topP;
+            if (s.minP !== undefined) o.min_p = s.minP;
+            if (s.seed !== undefined) o.seed = s.seed;
+            if (s.repeatPenalty !== undefined) o.repeat_penalty = s.repeatPenalty;
+            if (Object.keys(o).length) body.options = { ...body.options, ...o };
+        },
         // Ollama streams newline-delimited JSON objects ({ message.content,
         // done }); each whole line is a chunk.
         streamChunk(line) {
@@ -699,6 +745,10 @@ export async function prepareRequest(payload: FetchLlmPayload, signal?: AbortSig
         // An agent step names no cap of its own; the setting is the one bound on a thinking loop (contract-config.ts).
         format.applyMaxTokens(body, config.agentStepMaxTokens);
     }
+
+    // Sampling: only the keys that survive validation, placed per format (applySampling).
+    const sampling = validSampling(payload.sampling);
+    if (sampling) format.applySampling(body, sampling);
 
     // Ollama runtime options: context window (num_ctx) + GPU layers (num_gpu, 0 =
     // force CPU). extend:"utility" fills these from the utility-model config;

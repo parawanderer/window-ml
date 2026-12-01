@@ -7,7 +7,7 @@
 // imports from.
 // Type-only, so the cycle with contract.ts (which re-exports this file) erases at build entirely.
 import type { JsonSchema } from "../contract";
-import type { ExtendProfile, NeutralMessage, TokenUsage, GenPhase } from "./contract-chat";
+import type { ExtendProfile, NeutralMessage, TokenUsage, GenPhase, Sampling } from "./contract-chat";
 import type { RemoteToolTarget, RemoteTiming, ShCallSpan, PersistGrant, ReusedGrant, StartAsk } from "./contract-agent";
 import type { RenderDescriptor, ToolFeedback, AnswerMedia } from "./contract-render";
 import type { CellFacts } from "../agent/cell-facts";
@@ -35,6 +35,8 @@ export interface DebugChatRequest {
     schema: boolean;
     think: boolean | null;
     maxTokens: number | null;
+    /** the sampling settings sent with the call; absent when none were */
+    sampling?: Sampling | null;
 }
 
 /** The session's creation config — the options passed to createChat (à la
@@ -51,6 +53,8 @@ export interface DebugSessionConfig {
     schema: boolean;
     toolIds: string[] | null;
     maxTokens: number | null;
+    /** the sampling settings the chat was created with; absent when none were */
+    sampling?: Sampling | null;
     save: boolean;
 }
 
@@ -111,6 +115,8 @@ export interface DebugAgentConfig {
     tools: { name: string; requiresApproval: boolean; vision?: boolean; description?: string; parameters?: JsonSchema; summary?: string; remote?: RemoteToolTarget }[];
     maxSteps: number;
     think: boolean | null;
+    /** the sampling settings sent with every step; absent when none were */
+    sampling?: Sampling | null;
     env: boolean;
     /** the `vision` option AS PASSED (true=forced native · false=off · string=forced reader · null=auto) */
     vision: boolean | string | null;

@@ -224,6 +224,24 @@ export interface LlmResult {
  *  Explicit options always override the profile ({ ...profile, ...explicit }). */
 export type ExtendProfile = "default" | "utility";
 
+/** How the model picks each next token. Every field is optional and an absent one leaves the server's own default,
+ *  so `{ temperature: 0, seed: 1 }` is a repeatable run. A value of the wrong type or out of range is dropped by the
+ *  worker, never an error. */
+export interface Sampling {
+    /** randomness of each pick, >= 0; 0 is greedy, higher is more varied */
+    temperature?: number;
+    /** pick only among the K most likely tokens, an integer >= 0; 0 turns the limit off */
+    topK?: number;
+    /** pick only among the smallest set of tokens whose probabilities sum to P, in [0, 1] */
+    topP?: number;
+    /** drop tokens less likely than this fraction of the most likely one, in [0, 1] */
+    minP?: number;
+    /** integer random seed; the same seed with the same prompt and settings repeats the reply (on a server that honours it) */
+    seed?: number;
+    /** penalty on repeating tokens already in the text, > 0; 1 is none, above 1 discourages repeats */
+    repeatPenalty?: number;
+}
+
 /** Everything a chat call can be asked for: which model, how much context, whether to stream, what shape to
  *  answer in, which server tools to allow. Every field is optional and the defaults come from the saved
  *  config, so `ml.chat("hi")` and a fully specified call go down the same path. */
@@ -243,6 +261,8 @@ export interface ChatOptions {
     schema?: JsonSchema | null;
     toolIds?: string[] | null;
     maxTokens?: number | null;
+    /** Sampling settings for this call ({@link Sampling}); null or absent sends none, so the server's defaults apply. */
+    sampling?: Sampling | null;
     save?: boolean;
     /** STREAM the reply: passing this is what turns streaming on (there is no separate flag). Called as each piece
      *  arrives with `delta`, the new text (a chunk, not necessarily one token), and `full`, the reply so far. The
@@ -271,6 +291,7 @@ export interface MlHistory {
     schema: JsonSchema | null;
     toolIds: string[] | null;
     maxTokens: number | null;
+    sampling: Sampling | null;
     save: boolean;
     chat(this: MlHistory, prompt: string, opts?: ChatOptions): Promise<string | Record<string, unknown>>;
     fork(this: MlHistory): MlHistory;

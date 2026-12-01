@@ -10,7 +10,7 @@
 import type { JsonSchema } from "../contract";
 import type { PromptOrigin, RequestHint } from "./contract-run";
 import type { LexicalMetric } from "./contract-config";
-import type { NeutralMessage, ExtendProfile } from "./contract-chat";
+import type { NeutralMessage, ExtendProfile, Sampling } from "./contract-chat";
 import type { RemoteToolTarget, RemoteTiming, ReusedGrant, VerifyRequest } from "./contract-agent";
 import type { AnswerMedia, RenderDescriptor, ToolFeedback } from "./contract-render";
 import type { FetchFormat } from "./contract-fetch";
@@ -157,6 +157,8 @@ export interface StartRunPayload {
     tools: { name: string; description: string; parameters: JsonSchema; requiresApproval: boolean; capabilities: string[]; precheck?: boolean; summary?: string; remote?: RemoteToolTarget }[];
     model: string | null;
     think: boolean | null;
+    /** sampling settings for every step of the run ({@link Sampling}); absent sends none */
+    sampling?: Sampling | null;
     maxSteps: number;
     /** opt-in: STREAM the model's thinking/reply live (emits `agent-stream` deltas) so a long reasoning phase
      *  shows its text instead of a frozen token count. Default false — the loop uses a single non-streamed call. */
@@ -471,6 +473,8 @@ export interface StoredSession {
     schema: JsonSchema | null;
     toolIds: string[] | null;
     maxTokens: number | null;
+    /** absent in a record written before sampling existed: none */
+    sampling?: Sampling | null;
     save: boolean;
     /** A worker-hosted chat's PDFs, held so their pages can be read again after the message. Absent in a record
      *  written before 2026-11-17 and in every other chat's: none held. */
@@ -512,6 +516,8 @@ export interface FetchLlmPayload {
     schema?: JsonSchema | null;
     toolIds?: string[] | null;
     maxTokens?: number | null;
+    /** sampling settings ({@link Sampling}); validated by the worker, anything invalid dropped */
+    sampling?: Sampling | null;
     tools?: unknown[];
     raw?: boolean;
     ocr?: boolean;

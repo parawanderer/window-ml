@@ -250,6 +250,10 @@
             "null"
           ]
         },
+        "sampling": {
+          "description": "the sampling settings the chat was created with; absent when none were",
+          "$ref": "#/$defs/Sampling"
+        },
         "save": {
           "type": "boolean"
         }
@@ -263,6 +267,37 @@
         "maxTokens",
         "save"
       ],
+      "additionalProperties": true
+    },
+    "Sampling": {
+      "type": "object",
+      "description": "How the model picks each next token. Every field is optional and an absent one leaves the server's own default, so `{ temperature: 0, seed: 1 }` is a repeatable run. A value of the wrong type or out of range is dropped by the worker, never an error.",
+      "properties": {
+        "temperature": {
+          "description": "randomness of each pick, >= 0; 0 is greedy, higher is more varied",
+          "type": "number"
+        },
+        "topK": {
+          "description": "pick only among the K most likely tokens, an integer >= 0; 0 turns the limit off",
+          "type": "number"
+        },
+        "topP": {
+          "description": "pick only among the smallest set of tokens whose probabilities sum to P, in [0, 1]",
+          "type": "number"
+        },
+        "minP": {
+          "description": "drop tokens less likely than this fraction of the most likely one, in [0, 1]",
+          "type": "number"
+        },
+        "seed": {
+          "description": "integer random seed; the same seed with the same prompt and settings repeats the reply (on a server that honours it)",
+          "type": "number"
+        },
+        "repeatPenalty": {
+          "description": "penalty on repeating tokens already in the text, > 0; 1 is none, above 1 discourages repeats",
+          "type": "number"
+        }
+      },
       "additionalProperties": true
     },
     "DebugAgentConfig": {
@@ -321,6 +356,10 @@
             "boolean",
             "null"
           ]
+        },
+        "sampling": {
+          "description": "the sampling settings sent with every step; absent when none were",
+          "$ref": "#/$defs/Sampling"
         },
         "env": {
           "type": "boolean"

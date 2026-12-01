@@ -5198,3 +5198,77 @@ test("USER_FOCUS says where the user is relative to the sender's tab, never name
     const off = loadBackground({ config: { ...baseConfig(), agentSeesFocus: false }, focusedWindow: () => win });
     assert.equal((await off.send({ type: "USER_FOCUS", payload: { hash: "abc12345" } }, { tab: { id: 7 } })).data, null);
 });
+
+// --- sampling: temperature, topK, topP, minP, seed, repeatPenalty placed per API format ---
+
+const ALL_SAMPLING = { temperature: 0.2, topK: 40, topP: 0.9, minP: 0.05, seed: 7, repeatPenalty: 1.1 };
+const sendSampling = async (cfg, sampling) => {
+    let sawBody;
+    const bg = loadBackground({
+        config: baseConfig(cfg),
+        onFetch: (call) => { sawBody = call.body; return jsonResponse({ choices: [{ message: { content: "ok" } }], message: { content: "ok" } }); }
+    });
+    await bg.send({ type: "FETCH_LLM", payload: { messages: [{ role: "user", content: "hi" }], ...(sampling === undefined ? {} : { sampling }) } });
+    return sawBody;
+};
+/** A request body without its per-request id (`hint.request` is fresh on every call), for comparing two bodies. */
+const withoutRequestId = (body) => ({ ...body, hint: { ...body.hint, request: undefined } });
+const ollamaCfg ={ apiFormat: "ollama", chatUrl: "http://host/ollama/api/chat" };
+
+test("sampling: the ollama format puts all six keys in options", async () => {
+    const body = await sendSampling(ollamaCfg, ALL_SAMPLING);
+    assert.deepEqual(body.options, { temperature: 0.2, top_k: 40, top_p: 0.9, min_p: 0.05, seed: 7, repeat_penalty: 1.1 });
+});
+
+test("sampling: the openai format puts all six keys in params, none top-level (OpenWebUI drops a top-level one for an Ollama model)", async () => {
+    const body = await sendSampling({}, ALL_SAMPLING);
+    assert.deepEqual(body.params, { temperature: 0.2, top_k: 40, top_p: 0.9, min_p: 0.05, seed: 7, repeat_penalty: 1.1 });
+    for (const k of ["temperature", "top_k", "top_p", "min_p", "seed", "repeat_penalty"]) assert.ok(!(k in body), `${k} not top-level`);
+});
+
+test("sampling: only the keys that are set are sent, and temperature 0 and seed 0 count as set", async () => {
+    const o = await sendSampling(ollamaCfg, { temperature: 0, seed: 0 });
+    assert.deepEqual(o.options, { temperature: 0, seed: 0 });
+    const b = await sendSampling({}, { temperature: 0, seed: 0 });
+    assert.deepEqual(b.params, { temperature: 0, seed: 0 });
+});
+
+test("sampling: wrong types and out-of-range values are dropped, never thrown", async () => {
+    const bad = { temperature: -1, topK: 1.5, topP: 1.5, minP: -0.1, seed: 1.5, repeatPenalty: 0 };
+    for (const cfg of [{}, ollamaCfg]) {
+        const body = await sendSampling(cfg, bad);
+        for (const k of ["temperature", "top_p", "top_k", "min_p", "seed", "repeat_penalty", "params", "options"]) assert.ok(!(k in body), `${k} dropped`);
+    }
+    const junk = { temperature: "hot", topK: NaN, topP: Infinity, minP: {}, seed: "1", repeatPenalty: null };
+    assert.ok(!("options" in await sendSampling(ollamaCfg, junk)));
+    for (const s of ["x", 5, [1], true]) assert.ok(!("params" in await sendSampling({}, s)));
+    const mixed = await sendSampling(ollamaCfg, { temperature: 0.5, topP: 2, topK: 0, minP: 1 });
+    assert.deepEqual(mixed.options, { temperature: 0.5, top_k: 0, min_p: 1 });
+});
+
+test("sampling: absent or null sampling leaves the request body identical to one without it", async () => {
+    for (const cfg of [{}, ollamaCfg]) {
+        const plain = withoutRequestId(await sendSampling(cfg, undefined));
+        assert.deepEqual(withoutRequestId(await sendSampling(cfg, null)), plain);
+        assert.deepEqual(withoutRequestId(await sendSampling(cfg, {})), plain);
+    }
+});
+
+test("sampling: it merges with num_ctx/num_gpu and think rather than replacing them", async () => {
+    let sawBody;
+    const bg = loadBackground({
+        config: baseConfig(ollamaCfg),
+        onFetch: (call) => { sawBody = call.body; return jsonResponse({ message: { content: "ok" } }); }
+    });
+    await bg.send({ type: "FETCH_LLM", payload: { messages: [{ role: "user", content: "hi" }], numCtx: 4096, maxTokens: 9, sampling: { topK: 5 } } });
+    assert.equal(sawBody.options.num_ctx, 4096);
+    assert.equal(sawBody.options.num_predict, 9);
+    assert.equal(sawBody.options.top_k, 5);
+});
+
+test("sampling: on the openai format it shares params with num_ctx and think", async () => {
+    let sawBody;
+    const bg = loadBackground({ config: baseConfig(), onFetch: (call) => { sawBody = call.body; return jsonResponse({ choices: [{ message: { content: "ok" } }] }); } });
+    await bg.send({ type: "FETCH_LLM", payload: { messages: [{ role: "user", content: "hi" }], numCtx: 4096, think: false, sampling: { temperature: 0.3 } } });
+    assert.deepEqual(sawBody.params, { temperature: 0.3, num_ctx: 4096, think: false });
+});

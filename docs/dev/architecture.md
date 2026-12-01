@@ -210,6 +210,14 @@ Learned against real servers.
 - Cross-origin `<img>` without CORS **taints the canvas**, so pixel readback
   fails even for already-rendered images — hence image fetching goes through the
   background worker, not a canvas.
+- `sampling` placement (`applySampling`, values vetted by `validSampling`, which drops what is not a finite number in
+  range): the ollama route puts all six in `options` (`temperature`, `top_k`, `top_p`, `min_p`, `seed`,
+  `repeat_penalty`). The openai route puts all six in `params`, the channel `num_ctx` and `think` use: OpenWebUI's
+  `apply_params_to_form_data` moves `params` into `options` for a model it serves from Ollama (where a top-level
+  `temperature`, `top_p` or `seed` is dropped by `convert_payload_openai_to_ollama`), and copies each to the top level
+  for any other connection. Checked on the box (2026-12-01, gemma4:31b): temperature 0 and seed 42 in `params` gave
+  the same reply twice; the same two top-level gave two different replies. It travels `ml.chat`/`createChat`/`ml.step`/`ml.agent` -> the payload's
+  `sampling` (absent when none, so a request without it is byte-identical to before) -> `prepareRequest`.
 - `think` placement: Like `num_ctx`, OpenWebUI's OpenAI route reads `think` from the request-body **`params`**
   object, not top-level — a top-level `think:false` is silently dropped (reasoning keeps coming). `applyThink`
   places it per format: `params.think` (openai) vs a top-level `think` (ollama native).

@@ -26,7 +26,7 @@ import { makeBackgroundTaskPromise } from "../bridge";
 import { BUILD_INFO } from "../build-info.gen";
 import { setCdpEnabled } from "../tools/builtin-tools";
 import { agentRegistry, resetSubcallUsage, handleRegistry, emitDebug, enterAgentRun, exitAgentRun, subcallUsage } from "../bus";
-import { type MlApi, type MlTool, type ApprovalRequest, type ApprovalDecision, type AgentResult, shortHash, type MlAgentHandle, type NeutralMessage, type RenderDescriptor, type ToolFeedback, type TokenUsage, hintSession, type DerefRead, type ToolRenderInput, outputCapEscalated } from "../contract";
+import { type MlApi, type MlTool, type ApprovalRequest, type ApprovalDecision, type AgentResult, shortHash, type MlAgentHandle, type NeutralMessage, type RenderDescriptor, type ToolFeedback, type TokenUsage, hintSession, type DerefRead, type ToolRenderInput, outputCapEscalated, type Sampling } from "../contract";
 import { pageWorldRefusal } from "../tools/tool-details";
 import { setPierceClosedShadow, externalSheetIds, isCurrentPage, elLine, errText } from "../dom/dom";
 import { type AgentControl, sameOriginNav, sameOriginFetch } from "./ml-agent";
@@ -69,6 +69,7 @@ import type { StoredReadPlan } from "../table/table-plan";
  * @param {number} [opts.maxSteps=10] Hard cap on tool-executing turns.
  * @param {string} [opts.model] Model override, forwarded to each {@link module:ml.step}.
  * @param {boolean} [opts.think] Thinking flag, forwarded to each {@link module:ml.step}.
+ * @param {{temperature?: number, topK?: number, topP?: number, minP?: number, seed?: number, repeatPenalty?: number}} [opts.sampling] Sampling settings for every step, as in ml.chat; null sends none.
  * @param {(req: {tool: string, arguments: Object}) => (boolean|{approved: boolean, feedback?: string, arguments?: Object}|Promise<boolean|{approved: boolean, feedback?: string, arguments?: Object}>)} [opts.approve]
  *   Gate called before each model-driven call to a `requiresApproval` tool;
  *   defaults to a blocking `confirm()`. Return a boolean, or the richer
@@ -107,7 +108,7 @@ import type { StoredReadPlan } from "../table/table-plan";
  *   `elements` is the live DOM node(s) the model designated via an
  *   `answer`-capable tool: pass `answer: true` for the default kit to include one (empty otherwise).
  */
-export const agent = async function(this: MlApi, task: string, { host = null, tools = null, extraTools = [], serverTools = [], commanderTools = false, system = null, systemAppend = null, maxSteps = 10, model = null, think = null, approve = defaultApprove, onStep = null, env = true, vision = null, logDebug = false, signal = null, resume = null, silent = false, unattended = false, navigate = true, crossOrigin = false, approvalRouting = "ui", stream = false, toolTokens = false, answer = false, images = [], origin = null, _control = null, _display = null, _onSession = null }: {
+export const agent = async function(this: MlApi, task: string, { host = null, tools = null, extraTools = [], serverTools = [], commanderTools = false, system = null, systemAppend = null, maxSteps = 10, model = null, think = null, sampling = null, approve = defaultApprove, onStep = null, env = true, vision = null, logDebug = false, signal = null, resume = null, silent = false, unattended = false, navigate = true, crossOrigin = false, approvalRouting = "ui", stream = false, toolTokens = false, answer = false, images = [], origin = null, _control = null, _display = null, _onSession = null }: {
     tools?: MlTool[] | null;
     extraTools?: MlTool[];
     serverTools?: string[];
@@ -119,6 +120,7 @@ export const agent = async function(this: MlApi, task: string, { host = null, to
     maxSteps?: number;
     model?: string | null;
     think?: boolean | null;
+    sampling?: Sampling | null;   // sampling settings for every step (temperature, topK, topP, minP, seed, repeatPenalty); null sends none
     approve?: (req: ApprovalRequest) => boolean | ApprovalDecision | Promise<boolean | ApprovalDecision>;
     onStep?: ((ev: { step: number; thought?: string; tool?: string; arguments?: Record<string, unknown>; result?: string; elements?: Node[] }) => void) | null;
     env?: boolean;
@@ -224,7 +226,7 @@ export const agent = async function(this: MlApi, task: string, { host = null, to
     if (firstTurn) emitDebug({ kind: "agent", id: runHash, ts: Date.now(), save: false, session: { hash: runHash, turn: 0, ...(control.forkOf ? { forkOf: control.forkOf } : {}) }, task: firstUserTurn(task, pageCtx), images: turnImages.length ? turnImages : undefined, ...(shownDisplay ? { display: shownDisplay } : {}), model: runModel, maxSteps, pageUrl: location.href, pageTitle: document.title || undefined, config: {
         system: systemPrompt, customSystem: !!system,
         tools: toolset.map(t => ({ name: t.name, requiresApproval: !!t.requiresApproval, vision: !!(t.capabilities && t.capabilities.includes("vision")), description: t.description, parameters: t.parameters, summary: t.summary, ...(t.remote ? { remote: t.remote } : {}) })),
-        maxSteps, think: (think === true || think === false) ? think : null, env, vision: vision ?? null,
+        maxSteps, think: (think === true || think === false) ? think : null, ...(sampling ? { sampling } : {}), env, vision: vision ?? null,
         driverSees, visionModel: runVisionModel, systemAppend: systemAppend || null, silent: silent || undefined, unattended: unattended || undefined,
         navigate, crossOrigin: crossOrigin || undefined, approvalRouting: approvalRouting !== "ui" ? approvalRouting : undefined,
         stream: stream || undefined,
@@ -294,7 +296,7 @@ export const agent = async function(this: MlApi, task: string, { host = null, to
         try {
             const res = await makeBackgroundTaskPromise<AgentResult>("START_RUN_REQUEST", "START_RUN_RESPONSE", {
                 ...startPayload(asm, {
-                    runId: runHash, systemPrompt, think: (think === true || think === false) ? think : null,
+                    runId: runHash, systemPrompt, think: (think === true || think === false) ? think : null, sampling,
                     // `control.maxSteps`, not the destructured option: the handle's setter is what a raised cap goes
                     // through, and a handle whose run is hosted in the BACKGROUND would otherwise send the cap it was
                     // created with and quietly ignore the new one.
@@ -435,7 +437,7 @@ export const agent = async function(this: MlApi, task: string, { host = null, to
 
     const deps: AgentLoopDeps = {
         // WHAT THIS REQUEST IS FOR: an agent step, in this run's session (see RequestHint).
-        callModel: (messages, o) => this.step(messages as NeutralMessage[], { tools: toolDefs, model, think, signal,
+        callModel: (messages, o) => this.step(messages as NeutralMessage[], { tools: toolDefs, model, think, ...(sampling ? { sampling } : {}), signal,
             hint: { use: "agent", session: hintSession(runHash), ...(o.after ? { after: o.after } : {}) } }),
         runTool: runToolDep,
         // The pending step's pretty In. Page-side the tool object is right here, so this is

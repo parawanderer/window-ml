@@ -992,3 +992,27 @@ test("ml.execServerTool: passing onOutput asks the server to stream", async () =
     await world.ml.execServerTool("srv1", "x", {}, { onOutput: () => {} });
     assert.equal(payload.stream, true, "streaming is opt-in: a caller with nowhere to put frames doesn't ask for them");
 });
+
+// --- sampling travels with the request payload ---
+
+test("ml.chat, createChat and ml.step forward sampling, and send no key when it is absent", async () => {
+    const payloads = [];
+    const world = loadPageWorld({ onRuntimeMessage: (msg) => { if (msg.payload && msg.payload.messages) payloads.push(msg.payload); return { data: "ok" }; } });
+    const s = { temperature: 0, seed: 3, topK: 10 };
+    await world.ml.chat("hi", { sampling: s });
+    assert.deepEqual(payloads.at(-1).sampling, s);
+    const h = world.ml.createChat({ sampling: s });
+    await h.chat("a");
+    await h.chat("b");
+    assert.deepEqual(payloads.at(-2).sampling, s, "stored on the history, sent each turn");
+    assert.deepEqual(payloads.at(-1).sampling, s);
+    await h.chat("c", { sampling: { temperature: 1 } });
+    assert.deepEqual(payloads.at(-1).sampling, { temperature: 1 }, "a per-turn value overrides");
+    assert.deepEqual(h.fork().sampling, s, "a fork keeps it");
+    await world.ml.step([{ role: "user", content: "x" }], { sampling: s });
+    assert.deepEqual(payloads.at(-1).sampling, s);
+    await world.ml.chat("plain");
+    assert.ok(!("sampling" in payloads.at(-1)));
+    await world.ml.step([{ role: "user", content: "x" }]);
+    assert.ok(!("sampling" in payloads.at(-1)));
+});

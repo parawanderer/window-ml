@@ -4454,3 +4454,23 @@ test("ml.fetch: a CSV whose text is a prefix of a body the worker read whole rep
     const cut = await world.ml.fetch("https://x.test/cut.csv");
     assert.deepEqual(cut.table.shape, [2, 2], "no whole body read: the prefix is all that is known");
 });
+
+// --- sampling reaches every step of ml.agent ---
+
+test("ml.agent passes sampling to each step (page-hosted) and to START_RUN (worker-hosted); absent sends none", async () => {
+    const s = { temperature: 0, seed: 11 };
+    const page = loadPageWorld({ config: { pageApprovalAllowed: false }, onRuntimeMessage: scriptedModel([toolCall("ping", {}, "c1"), reply("done")]) });
+    const ping = page.ml.defineTool({ name: "ping", run: () => "pong" });
+    await page.ml.agent("x", { host: "page", tools: [ping], vision: false, sampling: s });
+    const llm = page.runtimeCalls.filter(c => c.type === "FETCH_LLM");
+    assert.equal(llm.length, 2);
+    for (const c of llm) assert.deepEqual(c.payload.sampling, s);
+
+    const none = loadPageWorld({ config: { pageApprovalAllowed: false }, onRuntimeMessage: scriptedModel([reply("done")]) });
+    await none.ml.agent("x", { host: "page", tools: [none.ml.defineTool({ name: "ping", run: () => "pong" })], vision: false });
+    assert.ok(none.runtimeCalls.filter(c => c.type === "FETCH_LLM").every(c => !("sampling" in c.payload)));
+
+    const worker = loadPageWorld({ config: { pageApprovalAllowed: false }, onRuntimeMessage: scriptedModel([reply("done")]) });
+    await worker.ml.agent("x", { tools: [worker.ml.defineTool({ name: "ping", run: () => "pong" })], vision: false, sampling: s }).catch(() => null);
+    assert.deepEqual(worker.runtimeCalls.find(c => c.type === "START_RUN").payload.sampling, s);
+});

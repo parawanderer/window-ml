@@ -591,6 +591,7 @@ export interface RunHosting {
     pageContext?: string;
     maxSteps: number;
     think: boolean | null;
+    sampling?: import("../contract/contract-chat").Sampling | null;
     surface: StartRunPayload["surface"];
     stream?: boolean;
     toolTokens?: boolean;
@@ -619,7 +620,7 @@ export function startPayload(asm: AssembledRun, h: RunHosting): StartRunPayload 
     return {
         runId: h.runId, task: asm.task, systemPrompt: h.systemPrompt, ...(h.pageContext ? { pageContext: h.pageContext } : {}),
         tools: toolDescriptors(asm.toolset),
-        model: asm.runModel, think: h.think, maxSteps: h.maxSteps,
+        model: asm.runModel, think: h.think, ...(h.sampling ? { sampling: h.sampling } : {}), maxSteps: h.maxSteps,
         autoApprovePython: asm.autoPy, autoApproveReadonly: asm.autoRO, autoApproveSelfSource: asm.autoSelfSrc, selfIntrospection: asm.selfIntro,
         labelMatch: asm.labelMatch, surface: h.surface,
         stream: h.stream || undefined, toolTokens: h.toolTokens || undefined, origin: h.origin || undefined,

@@ -11,7 +11,7 @@
 
 import { makeStreamingTaskPromise, makeChatRequest, makeBackgroundTaskPromise } from "../bridge";
 import { debugId, emitDebug, sessionRegistry } from "../bus";
-import { type MlApi, type ChatOptions, type MlHistory, shortHash, type RequestUse, type ExtendProfile, type JsonSchema, type NeutralMessage, type RequestHint, hintSession, type FetchLlmPayload, type SessionRef, type DebugSessionConfig, type StoredSession, type ToolCall, type TokenUsage } from "../contract";
+import { type MlApi, type ChatOptions, type MlHistory, shortHash, type RequestUse, type ExtendProfile, type JsonSchema, type NeutralMessage, type RequestHint, hintSession, type FetchLlmPayload, type SessionRef, type DebugSessionConfig, type StoredSession, type ToolCall, type TokenUsage, type Sampling } from "../contract";
 import { currentRunSession } from "../tools/tool-exec";
 import { validateExtend } from "../tools/validate";
 
@@ -47,10 +47,11 @@ const forkParents = new WeakMap<object, string>(); // state: plumbing
  * @param {Object} [options.schema] JSON Schema to constrain reply to matching JSON (returns parsed object).
  * @param {string[]} [options.toolIds] OpenWebUI server-side tool ids (e.g. `["web_search"]`). OpenWebUI only.
  * @param {number} [options.maxTokens] Hard cap on generated tokens; null omits it.
+ * @param {{temperature?: number, topK?: number, topP?: number, minP?: number, seed?: number, repeatPenalty?: number}} [options.sampling] How the model picks tokens: temperature >= 0 (0 = greedy), topK integer >= 0, topP and minP in [0, 1], integer seed (repeatable replies), repeatPenalty > 0 (above 1 discourages repeats). Absent keys keep the server's defaults; a bad value is dropped; null sends none.
  * @param {boolean} [options.save=false] Persist across reloads when debug sidebar is on.
  * @returns {{messages: Array<{role: string, content: string, images?: Array, sources?: Array}>, hash: string, model: string|null, think: boolean, schema: Object|null, toolIds: string[]|null, maxTokens: number|null, save: boolean, chat: Function, fork: Function}} Chat session object.
  */
-export const createChat = function(this: MlApi, { system = null, model = null, extend = null, numCtx = null, numGpu = null, think = false, schema = null, toolIds = null, maxTokens = null, save = false, use = undefined }: Pick<ChatOptions, "system" | "model" | "extend" | "numCtx" | "numGpu" | "think" | "schema" | "toolIds" | "maxTokens" | "use"> & { save?: boolean } = {}): MlHistory {
+export const createChat = function(this: MlApi, { system = null, model = null, extend = null, numCtx = null, numGpu = null, think = false, schema = null, toolIds = null, maxTokens = null, sampling = null, save = false, use = undefined }: Pick<ChatOptions, "system" | "model" | "extend" | "numCtx" | "numGpu" | "think" | "schema" | "toolIds" | "maxTokens" | "sampling" | "use"> & { save?: boolean } = {}): MlHistory {
     validateExtend(extend);
     const ml = this;
     const chatUse = use;   // who waits for this conversation's replies, if the caller said (RequestHint)
@@ -67,6 +68,7 @@ export const createChat = function(this: MlApi, { system = null, model = null, e
         schema,
         toolIds,
         maxTokens,
+        sampling,
         save,
         /**
          * Send a turn in this chat session.
@@ -79,11 +81,12 @@ export const createChat = function(this: MlApi, { system = null, model = null, e
          * @param {Object} [options.schema=this.schema] JSON Schema for structured output.
          * @param {string[]} [options.toolIds=this.toolIds] OpenWebUI server-side tool ids.
          * @param {number} [options.maxTokens=this.maxTokens] Token limit for this turn.
+         * @param {Object} [options.sampling=this.sampling] Sampling settings for this turn, as in createChat.
          * @param {boolean} [options.save=this.save] Persist this turn when sidebar is on.
          * @param {(delta: string, full: string) => void} [options.onToken=null] Streaming callback.
          * @returns {Promise<string|Object>} The model's reply (parsed if schema set).
          */
-        chat: async function(this: MlHistory, prompt: string, { images = [], model = this.model, extend = this.extend, numCtx = this.numCtx, numGpu = this.numGpu, think = this.think, schema = this.schema, toolIds = this.toolIds, maxTokens = this.maxTokens, save = this.save, onToken, signal = null, use = chatUse }: {
+        chat: async function(this: MlHistory, prompt: string, { images = [], model = this.model, extend = this.extend, numCtx = this.numCtx, numGpu = this.numGpu, think = this.think, schema = this.schema, toolIds = this.toolIds, maxTokens = this.maxTokens, sampling = this.sampling, save = this.save, onToken, signal = null, use = chatUse }: {
             use?: RequestUse;
             images?: (string | HTMLImageElement)[];
             model?: string | null;
@@ -94,6 +97,7 @@ export const createChat = function(this: MlApi, { system = null, model = null, e
             schema?: JsonSchema | null;
             toolIds?: string[] | null;
             maxTokens?: number | null;
+            sampling?: Sampling | null;
             save?: boolean;
             onToken?: (delta: string, full: string) => void;
             signal?: AbortSignal | null;
@@ -113,7 +117,7 @@ export const createChat = function(this: MlApi, { system = null, model = null, e
             const runSession = currentRunSession();
             const hint: RequestHint = runSession ? { use: "agent", session: runSession }
                 : { ...(use ? { use } : {}), ...(oneShotChats.has(this) ? {} : { session: hintSession(this.hash) }) };
-            const requestPayload = chatRequest([...this.messages, userMessage], { think, model, extend, numCtx, numGpu, schema, toolIds, maxTokens }, hint);
+            const requestPayload = chatRequest([...this.messages, userMessage], { think, model, extend, numCtx, numGpu, schema, toolIds, maxTokens, sampling }, hint);
             // Debug sidebar: announce the request (no-op unless the sidebar is on).
             const debug = debugId();
             // Group turns of THIS conversation by the session hash; `turn` is
@@ -133,6 +137,7 @@ export const createChat = function(this: MlApi, { system = null, model = null, e
                 schema: !!this.schema,
                 toolIds: this.toolIds || null,
                 maxTokens: this.maxTokens ?? null,
+                ...(this.sampling ? { sampling: this.sampling } : {}),
                 save: this.save
             };
             emitDebug({ kind: "chat", id: debug, ts: Date.now(), save, session, streaming: typeof onToken === "function" && !schema, config, request: {
@@ -143,7 +148,8 @@ export const createChat = function(this: MlApi, { system = null, model = null, e
                 toolIds: toolIds || null,
                 schema: !!schema,
                 think: (think === true || think === false) ? think : null,
-                maxTokens: maxTokens ?? null
+                maxTokens: maxTokens ?? null,
+                ...(sampling ? { sampling } : {})
             } });
             let content, sources, resolvedModel, reasoning, usage;
             try {
@@ -165,7 +171,7 @@ export const createChat = function(this: MlApi, { system = null, model = null, e
                 session: {
                     hash: this.hash, messages: this.messages, model: this.model, extend: this.extend,
                     numCtx: this.numCtx, numGpu: this.numGpu, think: this.think, schema: this.schema,
-                    toolIds: this.toolIds, maxTokens: this.maxTokens, save: true,
+                    toolIds: this.toolIds, maxTokens: this.maxTokens, sampling: this.sampling, save: true,
                 },
             }).catch(() => { /* storage full / unavailable — resume just won't have this turn */ });
             emitDebug({ kind: "chat-result", id: debug, ts: Date.now(), save, session, content: reply, sources: (sources && sources.length) ? sources : null, structured: !!schema, model: resolvedModel || model || null, extend: extend || null, reasoning: reasoning || null, usage: usage || null });
@@ -177,7 +183,7 @@ export const createChat = function(this: MlApi, { system = null, model = null, e
          * @returns {{messages: Array, hash: string, model: string|null, think: boolean, schema: Object|null, toolIds: string[]|null, maxTokens: number|null, save: boolean, chat: Function, fork: Function}} A new chat session with cloned messages.
          */
         fork: function(this: MlHistory): MlHistory {
-            const copy = ml.createChat({ model: this.model, extend: this.extend, numCtx: this.numCtx, numGpu: this.numGpu, think: this.think, schema: this.schema, toolIds: this.toolIds, maxTokens: this.maxTokens, save: this.save });
+            const copy = ml.createChat({ model: this.model, extend: this.extend, numCtx: this.numCtx, numGpu: this.numGpu, think: this.think, schema: this.schema, toolIds: this.toolIds, maxTokens: this.maxTokens, sampling: this.sampling, save: this.save });
             copy.messages = structuredClone(this.messages);
             forkParents.set(copy, this.hash);
             return copy;
@@ -195,8 +201,8 @@ export const createChat = function(this: MlApi, { system = null, model = null, e
  * @param hint what the request is for (RequestHint)
  * @returns the FETCH_LLM payload
  */
-export function chatRequest(messages: NeutralMessage[], o: { think: boolean | null; model: string | null; extend: ExtendProfile | null; numCtx: number | null; numGpu: number | null; schema: JsonSchema | null; toolIds: string[] | null; maxTokens: number | null }, hint: RequestHint): FetchLlmPayload {
-    return { "messages": messages, "think": o.think, "model": o.model, "extend": o.extend, "numCtx": o.numCtx, "numGpu": o.numGpu, "schema": o.schema, "toolIds": o.toolIds, "maxTokens": o.maxTokens, "hint": hint };
+export function chatRequest(messages: NeutralMessage[], o: { think: boolean | null; model: string | null; extend: ExtendProfile | null; numCtx: number | null; numGpu: number | null; schema: JsonSchema | null; toolIds: string[] | null; maxTokens: number | null; sampling?: Sampling | null }, hint: RequestHint): FetchLlmPayload {
+    return { "messages": messages, "think": o.think, "model": o.model, "extend": o.extend, "numCtx": o.numCtx, "numGpu": o.numGpu, "schema": o.schema, "toolIds": o.toolIds, "maxTokens": o.maxTokens, ...(o.sampling ? { "sampling": o.sampling } : {}), "hint": hint };
 }
 
 /**
@@ -236,7 +242,7 @@ export const resumeChat = async function(this: MlApi, hash: string): Promise<MlH
     );
     const h = this.createChat({
         model: stored.model, extend: stored.extend, numCtx: stored.numCtx, numGpu: stored.numGpu,
-        think: stored.think, schema: stored.schema, toolIds: stored.toolIds, maxTokens: stored.maxTokens, save: stored.save,
+        think: stored.think, schema: stored.schema, toolIds: stored.toolIds, maxTokens: stored.maxTokens, sampling: stored.sampling ?? null, save: stored.save,
     });
     h.messages = stored.messages || [];
     h.hash = hash;                  // keep the original hash (createChat minted a fresh one)
@@ -274,14 +280,16 @@ export const chat = async function(this: MlApi, prompt: string, options: ChatOpt
  * @param {number} [options.numCtx=null] Context window to load the model with (Ollama `num_ctx`), as in ml.chat; a model
  *   already resident at a bigger window keeps it.
  * @param {number} [options.maxTokens=null] Hard cap on generated tokens, as in ml.chat; null omits it.
+ * @param {Object} [options.sampling=null] Sampling settings, as in ml.chat; null sends none.
  * @returns {Promise<{content: string, tool_calls: Array<{id?: string, name: string, arguments: Object}>}>} The assistant message with tool calls.
  */
-export const step = async function(messages: NeutralMessage[], { tools = [], model = null, think = null, numCtx = null, maxTokens = null, signal = null, hint = null }: {
+export const step = async function(messages: NeutralMessage[], { tools = [], model = null, think = null, numCtx = null, maxTokens = null, sampling = null, signal = null, hint = null }: {
     tools?: unknown[];
     model?: string | null;
     think?: boolean | null;
     numCtx?: number | null;
     maxTokens?: number | null;
+    sampling?: Sampling | null;
     signal?: AbortSignal | null;
     /** What this request is for (RequestHint). Default: an agent step — a program that acts on the reply —
      *  in the session of the run whose tool is executing, if any. */
@@ -293,6 +301,7 @@ export const step = async function(messages: NeutralMessage[], { tools = [], mod
         "LLM_RESPONSE",
         { "messages": messages, "tools": tools, "model": model, "think": think, "raw": true,
           ...(numCtx != null ? { "numCtx": numCtx } : {}), ...(maxTokens != null ? { "maxTokens": maxTokens } : {}),
+          ...(sampling ? { "sampling": sampling } : {}),
           "hint": hint ?? { use: "agent", ...(runSession ? { session: runSession } : {}) } },
         undefined,
         signal,   // abort kills the in-flight fetch AND rejects here (the agent loop converts it to a clean cancel)

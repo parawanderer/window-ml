@@ -12,7 +12,7 @@ import type { AnswerSet } from "../pointers/answer-set";
 import type { JsonSchema } from "../contract";
 import type { RequestHint } from "./contract-run";
 import type { DerefRead } from "./contract-pointers";
-import type { NeutralMessage } from "./contract-chat";
+import type { NeutralMessage, Sampling } from "./contract-chat";
 import type { AnswerMedia, RenderDescriptor, ToolFeedback, ToolRenderInput, TokenRender } from "./contract-render";
 
 /** What ONE tool call returns. `content` is the string the MODEL sees and is the only required field; every
@@ -407,6 +407,8 @@ export interface StepOptions {
     tools?: unknown[];
     model?: string | null;
     think?: boolean | null;
+    /** Sampling settings ({@link Sampling}) for this turn; null or absent sends none. */
+    sampling?: Sampling | null;
     /** abort kills the in-flight model fetch and rejects the call */
     signal?: AbortSignal | null;
     /** What this request is for ({@link RequestHint}). Default: an agent step (a program acts on the reply), in the
@@ -443,6 +445,8 @@ export interface AgentOptions {
     /** Toggle the model's separate reasoning pass: true = think before each step, false = don't;
      *  null = omit the param (Ollama-only — some cloud models reject it). */
     think?: boolean | null;
+    /** Sampling settings ({@link Sampling}) for every model step of the run; null or absent sends none. */
+    sampling?: Sampling | null;
     approve?: (req: ApprovalRequest) => boolean | ApprovalDecision | Promise<boolean | ApprovalDecision>;
     onStep?: ((ev: AgentStepEvent) => void) | null;
     /** prepend page-context note to the system prompt */
