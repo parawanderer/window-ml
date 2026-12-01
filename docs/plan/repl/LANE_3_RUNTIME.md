@@ -42,7 +42,7 @@ a new `notebooks/python-dialect/` topic folder, a new `tests/fixtures/dialect-ve
 ## Root H: the restricted mode in CPython (the big one; several PRs in the fork, one in this repo)
 
 Target the CPython version the current `dist/pyodide/` carries (its `pyodide-lock.json` names it), so the patch applies
-to the Pyodide build later. Fork under `parawanderer/` (ask Shane for the repository name before creating it). Land it
+to the Pyodide build later. Fork under `wanderdev0/` (ask Shane for the repository name before creating it). Land it
 in this order, each piece with its vectors passing under `pytest` against the patched binary:
 
 1. `CO_RESTRICTED` on code objects (set by a `compile(…, flags=…)` extension or a `_restricted.compile` helper after the

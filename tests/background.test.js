@@ -1,7 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert");
 const vm = require("node:vm");
-const { jsonResponse, htmlResponse, streamResponse, binaryStreamResponse, loadBackground } = require("./helpers");
+const { jsonResponse, htmlResponse, streamResponse, binaryStreamResponse, loadBackground, ownRepo } = require("./helpers");
 
 const IMG = "data:image/png;base64,AAA";
 
@@ -3072,9 +3072,9 @@ test("SECURITY (FETCH_URL): an as-you GET of the sender's OWN origin needs no gr
 test("SECURITY (FETCH_URL): self-source is enforced BACKGROUND-side — own-repo SOURCE is free from an untrusted page; an issue / non-self / rendered / flag-off still gate", async () => {
     // The bug this pins: the client autoApprove skipped the PROMPT, but the background still refused (no per-URL
     // grant). The background is the authority — it must allow an uncredentialed self-source read itself. repoUrl
-    // is BUILD_INFO's (parawanderer/window-ml). The untrusted sender is a hostile cross-origin page.
-    const REPO = "https://raw.githubusercontent.com/parawanderer/window-ml/main/README.md";
-    const ISSUE = "https://api.github.com/repos/parawanderer/window-ml/issues/1";   // user prose → NOT self-source
+    // is BUILD_INFO's (`ownRepo()`). The untrusted sender is a hostile cross-origin page.
+    const REPO = `https://raw.githubusercontent.com/${ownRepo()}/main/README.md`;
+    const ISSUE = `https://api.github.com/repos/${ownRepo()}/issues/1`;   // user prose → NOT self-source
     const OTHER = "https://public.example/data.json";
     const untrusted = { tab: { id: 9, url: "https://evil.example/" } };
 

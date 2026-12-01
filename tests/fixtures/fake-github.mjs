@@ -6,7 +6,7 @@
 //
 //   node tests/fixtures/fake-github.mjs [--port 8787] [--behind 5]   # main is 5 commits past the APK's build
 //
-// and build the app against it: WML_UPDATE_REPO=parawanderer/window-ml WML_UPDATE_API=http://10.0.2.2:8787 \
+// and build the app against it: WML_UPDATE_REPO=wanderdev0/window-ml WML_UPDATE_API=http://10.0.2.2:8787 \
 //   node scripts/android.mjs install
 
 import { createServer } from "node:http";
@@ -27,7 +27,7 @@ export const shaOf = (name) => createHash("sha1").update(String(name)).digest("h
  * `calls` lists every path asked for, in order.
  */
 export async function startFakeGitHub(o = {}) {
-    const repo = o.repo ?? "parawanderer/window-ml";
+    const repo = o.repo ?? "wanderdev0/window-ml";
     const tag = o.tag ?? "android-latest";
     const state = {
         history: o.history ?? [],

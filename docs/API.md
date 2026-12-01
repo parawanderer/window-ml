@@ -30,8 +30,8 @@ and 0.10.2) — unknown routes return the frontend HTML page.
 
 Everything on this page runs against a **stock** Ollama behind a **stock** OpenWebUI. The resource panel's
 capacity, placement and event stream (and `ml.info()`) need a patched Ollama,
-[`parawanderer/ollama`](https://github.com/parawanderer/ollama) branch `slop`; OpenWebUI's tool execute route needs
-[`parawanderer/open-webui`](https://github.com/parawanderer/open-webui) branch `ml/tool-execute-api`. Without them
+[`wanderdev0/ollama`](https://github.com/wanderdev0/ollama) branch `slop`; OpenWebUI's tool execute route needs
+[`wanderdev0/open-webui`](https://github.com/wanderdev0/open-webui) branch `ml/tool-execute-api`. Without them
 those features say "not reported" rather than break. What each field feeds: [FORKED-BACKENDS.md](FORKED-BACKENDS.md).
 
 ### Feature support by API format

@@ -4,17 +4,17 @@ Work slug `repl-lane4`, session `b9bc1868-816e-4f91-86bc-4fc2e0f3047e`, model `c
 
 ## What landed
 
-- **Repository [parawanderer/window-ml-host](https://github.com/parawanderer/window-ml-host)** (public, MIT), first tag
+- **Repository [wanderdev0/window-ml-host](https://github.com/wanderdev0/window-ml-host)** (public, MIT), first tag
   `v0.1.0` (after PR #1). PR #2 added the rulings below (repository config, recursive readers, `env.free`), PR #3 the
   manifest reader. One crate, binary `wmlhost`. CI runs on Linux and macOS: fmt, clippy, tests, the Node client, and the
   no-hub check.
 - **Decision 4 holds in code.** The default build compiles no crate from window-ml-hub; `check-no-hub.sh` fails
   CI if one appears. `--features hub` pulls `wmlhub-client`, `wmlhub-seal` and `wmlhub-keys` (tag `v0.4.3`) and compiles
   a stub `src/hub.rs`. No hub crate was changed or added, so there is no `@hub-compat` PR.
-- **The protocol**: [`PROTOCOL.md`](https://github.com/parawanderer/window-ml-host/blob/main/docs/PROTOCOL.md) in
+- **The protocol**: [`PROTOCOL.md`](https://github.com/wanderdev0/window-ml-host/blob/main/docs/PROTOCOL.md) in
   the host repository, the wire as built, for whoever binds it on the extension side (below).
 - **The sandbox as built**, with what each test showed:
-  [`SANDBOX.md`](https://github.com/parawanderer/window-ml-host/blob/main/docs/SANDBOX.md).
+  [`SANDBOX.md`](https://github.com/wanderdev0/window-ml-host/blob/main/docs/SANDBOX.md).
 - **`clients/node/`**: a dependency-free client whose call layer is separate from its stdio framing, so the same layer
   runs over a `chrome.runtime.connectNative` port; and a smoke check.
 - **Install**: `wmlhost install --extension-id <id> [--browser chrome|chrome-beta|chromium|brave|edge|all]` writes the
