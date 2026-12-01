@@ -370,6 +370,16 @@ test("cellKey: every axis of a cell changes its identity", () => {
     assert.notEqual(cellKey({ ...base, task: { ...base.task, incognito: true } }, "c"), k);
 });
 
+test("cellKey: a task-level display is part of the identity, and a cell without one keeps the key it had before", () => {
+    const base = { combo: { fmt: "hex" }, task: { id: "a", task: "t" }, repeat: 0, effects: {} };
+    // Pinned from the code before display entered the key: a cache written without display stays valid.
+    assert.equal(cellKey(base, "c"), "aefeb7a03a9131ec");
+    const at = (display) => cellKey({ ...base, task: { ...base.task, display } }, "c");
+    assert.notEqual(at({ width: 1280, height: 720 }), cellKey(base, "c"));
+    assert.notEqual(at({ width: 1280, height: 720, dpr: 2 }), at({ width: 1280, height: 720 }));
+    assert.notEqual(at({ width: 640, height: 720 }), at({ width: 1280, height: 720 }));
+});
+
 test("runConfig: a task's incognito reaches the launch, and a cell's effect overrides it", () => {
     const cell = (task, effects = {}) => ({ task: { id: "a", task: "t", ...task }, effects, combo: {}, repeat: 0 });
     assert.equal(runConfig(cell({}), {}, "/d").incognito, false);

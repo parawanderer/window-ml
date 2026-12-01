@@ -106,7 +106,10 @@ export interface BenchTask {
      * registered value reads masked. Needs a UI `surface`. Part of the task's hash (paths and the texts' sha).
      */
     agentFiles?: Record<string, string>;
-    /** The page's viewport and device pixel ratio (Playwright's 1280 x 720 at 1 otherwise). Also an `apply` effect. */
+    /**
+     * The page's viewport and device pixel ratio (Playwright's 1280 x 720 at 1 otherwise). Also an `apply` effect. Part of
+     * the task's hash when set.
+     */
     display?: { width: number; height: number; dpr?: number };
     /** a SECOND measured turn in the same session */
     followup?: string;
