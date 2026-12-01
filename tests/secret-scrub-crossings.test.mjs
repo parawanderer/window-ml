@@ -101,6 +101,31 @@ test("a cut head whose last bytes begin a registered value holds them back, so n
     assert.match(r.ok.stdout.text, /… \[first \d+ of \d+ bytes\]$/);
 });
 
+test("a cut head whose last bytes begin an unregistered GitHub token holds them back, so no front of its body shows", T, async () => {
+    const body = "Ab3dEf6hIj".repeat(6);
+    for (const [prefix, n] of [["ghp_", 36], ["github_pat_", 40]]) {
+        // The head ends 30 characters into the token's body: short of the shape's minimum, so the shape alone never matches it.
+        const pad = `${"a".repeat(SH_HEAD_BYTES - prefix.length - 31)} `;
+        hostPrinting(`${pad}${prefix}${body.slice(0, n)} and more after it\n`);
+        const r = await shRun(ctxFor(`run-cut-${prefix}`), [["ls"], { expectMs: 5000 }]);
+        assert.ok("ok" in r);
+        assert.equal(r.ok.stdout.complete, false);
+        assert.ok(!r.ok.stdout.text.includes(prefix) && !r.ok.stdout.text.includes(body.slice(0, 8)), r.ok.stdout.text.slice(-80));
+        assert.ok(r.ok.stdout.text.startsWith(pad), "only the token's front is held back");
+        assert.match(r.ok.stdout.text, /… \[first \d+ of \d+ bytes\]$/);
+    }
+});
+
+test("a whole output that ends in a short ghp_ run reads as printed and is complete: nothing follows it, so it is no token's front", T, async () => {
+    // The model reads `token ghp_abc` as the program printed it: three characters cannot be a token (the shape needs 36),
+    // and with the whole output in the head no later read can join them to more. `complete` is true because it is.
+    hostPrinting("token ghp_abc");
+    const r = await shRun(ctxFor("run-whole-short"), [["ls"], { expectMs: 5000 }]);
+    assert.ok("ok" in r);
+    assert.equal(r.ok.stdout.complete, true);
+    assert.equal(r.ok.stdout.text, "token ghp_abc");
+});
+
 // --- ml.sh.read: a range, widened by the margin ---
 
 test("a read range that cuts a registered value shows its marker, never a front or back of it, and says it scrubbed", T, async () => {
@@ -147,6 +172,24 @@ test("a binary read range comes back as scrubbed bytes with scrubbed: n", T, asy
     const got = Buffer.from(x.ok.bytes.$bytes, "base64").toString("latin1");
     assert.ok(!got.includes(VALUE.slice(0, 6)) && got.includes(MARK), JSON.stringify(got));
     assert.equal(x.ok.scrubbed, 1);
+});
+
+test("a binary read range holding an unregistered GitHub token reads [a GitHub token] in its bytes, and counts it in scrubbed", T, async () => {
+    const pad = "\u0000\u0001\u0002".repeat(SH_HEAD_BYTES / 3 + 50);
+    const gh = `ghp_${"Ab3dEf6hIj".repeat(4).slice(0, 36)}`;
+    hostPrinting(`${pad}${gh}\u0000\u0000${"\u0003".repeat(64)}`);
+    const ctx = ctxFor("run-bin-token");
+    const r = await shRun(ctx, [["ls"], { expectMs: 5000 }]);
+    const x = await shRead(ctx, [r.ok.stdout.token, { offset: Buffer.byteLength(pad) - 4, length: gh.length + 8 }]);
+    assert.ok("ok" in x && x.ok.bytes, JSON.stringify(x).slice(0, 200));
+    const got = Buffer.from(x.ok.bytes.$bytes, "base64").toString("latin1");
+    assert.equal(got, `${pad.slice(-4)}[a GitHub token]\u0000\u0000\u0003\u0003`, "the token's bytes become the marker's, the rest as read");
+    assert.equal(x.ok.scrubbed, 1, "the bytes were changed, so the answer says so");
+    assert.equal(x.ok.length, gh.length + 8, "length stays the raw range's byte count");
+    // A binary range with no match is the bytes as read, and says nothing.
+    const clean = await shRead(ctx, [r.ok.stdout.token, { offset: 0, length: 12 }]);
+    assert.equal(Buffer.from(clean.ok.bytes.$bytes, "base64").toString("latin1"), pad.slice(0, 12));
+    assert.equal(clean.ok.scrubbed, undefined);
 });
 
 // --- a live output's view (streamOutput), per delta ---
