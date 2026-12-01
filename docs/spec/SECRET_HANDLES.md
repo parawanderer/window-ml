@@ -1815,8 +1815,9 @@ withheld.", and no value crosses, as for an attached file.
 
 **Dependencies.** None new: `hyparquet` and `apache-arrow` are already dependencies. Each is imported where a table is
 read, but esbuild without code splitting puts both into `dist/offscreen.js`, as it does into `background.js`. That
-bundle is 995 KB at this branch's head, against about 263 KB before (measured 2026-11-29). The code is evaluated only
-when a stored table is read, but the bytes are part of the offscreen document's load.
+bundle is 997 KB at this branch, against 270 KB on main at f750ae30 (measured 2026-11-30). The code is evaluated only
+when a stored table is read, but the bytes are part of the offscreen document's load: it starts about 20 to 30 ms
+later, read from the medians of six alternating runs on a shared machine (the PR's body has the figures).
 
 **The cost** (measured 2026-11-30, Node on this laptop; 300,000 rows × 3 string columns and 1 integer column; F, the
 session's form count, is 2):
@@ -1848,11 +1849,20 @@ reasons:
 - A value under 8 bytes, and any match that is not an occurrence, reads as `*` at its length. So two distinct short
   values of one length compare equal in code, and a join, a group or a `set` on them merges them.
 - A fake in code's output draws no pill and has no count line. Ruling 101 gives a fake no marker, so the person sees
-  `RDCT…` in a result with nothing marking it. Marking it for the person is an open design, owner small-fixes. Finding a
+  `RDCT…` in a result with nothing marking it. Marking it for the person is an open design, owner to be assigned by the coordinator. Finding a
   fake by matching text would break the pill's rule (a pill only at a recorded cut), since code that learned a session's
   fake can print it and forge a pill.
 - A Parquet or Arrow table that holds a value and has a column of a type listed above, or a column name that holds a
   value, cannot be read by code at all.
+- A page with an approved origin can test a list of strings against the registered values in one call. Its own
+  `ml.pythonExec` hoists a table of candidates and prints it; each candidate that equals a registered form comes back
+  as a fake, and one under 8 bytes as `*` at its length. The page learns that the candidate is registered, never under
+  which name: a fake is `RDCT` and characters drawn from an HMAC, with nothing of the name in it. Two candidates that
+  are different forms of one value get different fakes, so the page does not learn that they belong together. Each
+  call's fakes are its own (`page:<handle>`, a new handle per cell), so a fake is not compared across calls. Attempts
+  are not bounded. The scrub's known limits state the one-guess form (a page's own text quoted back in an error); this
+  form tests a whole list per call, with no model in the loop. Whether it stays a limit, or a page's own hoisted rows
+  are served unfaked, is Shane's decision; e4's oracle row pins today's behaviour.
 
 **Known limits.** This replaces, for code, "an approved script that reads it and transforms it before printing" (the
 scrub's known limits above). Code reads every worker-served input faked, so a value it transforms is the fake. What
