@@ -14,7 +14,8 @@ type Cell = string | number | boolean | null;
  *  data as rows, as a page's HTML table, as a stored value's key, or as a `/files/` path. `preview` and `rowCount` are
  *  for the run's log (a stored table's first rows and its size), and never cross to the cell. */
 export interface TableAnswer {
-    source: TableSource | { kind: "file"; label: string };
+    /** `offersFilesRule`: the run offers `propose_files_rule`, so the reader's hidden-file sentence names it. */
+    source: TableSource | { kind: "file"; label: string; offersFilesRule?: true };
     data:
         | { kind: "rows"; columns: string[]; rows: Cell[][] }
         | { kind: "html"; html: string }
@@ -80,13 +81,14 @@ export async function tableAnswerBytes(answer: unknown, deps: TableAnswerDeps): 
     // The source as the caller wrote it (`@file:<id>`, or the /files path): the path read may hold a stored name a
     // listing masks, so no sentence here prints it (FILE_ATTACHMENTS.md, "Names under `/files`", rule 5).
     const label = (a.value?.source as { label?: unknown } | undefined)?.label;
+    const offersFilesRule = (a.value?.source as { offersFilesRule?: unknown } | undefined)?.offersFilesRule === true;
     const src = JSON.stringify(typeof label === "string" ? label : path);
     let buffer: ArrayBuffer;
     try { buffer = await deps.file(path.replace(/^\/files\//, "")); }
     catch (e) {
         const err = e as { code?: unknown };
         const code = typeof err?.code === "string" ? err.code : "Failed";
-        return fail(code, `ml.table(${src}): ${fileReadSaid(code, e)}`);
+        return fail(code, `ml.table(${src}): ${fileReadSaid(code, e, offersFilesRule)}`);
     }
     const bytes = new Uint8Array(buffer);
     const { path: _path, kind: _kind, ...opts } = data;
@@ -110,9 +112,10 @@ export async function tableAnswerBytes(answer: unknown, deps: TableAnswerDeps): 
  * which may hold a stored name, so it is never passed on: a code with no sentence here gets the default one.
  * @param code the reader's errno, or `Failed`
  * @param e the reader's error: EFBIG's `size` and `max`, and EACCES's message shape (hidden, or a shown name shared)
+ * @param offersFilesRule whether the run offers `propose_files_rule`: only then does a hidden file's sentence name it
  * @returns the sentence, with no path in it
  */
-export function fileReadSaid(code: string, e: unknown): string {
+export function fileReadSaid(code: string, e: unknown, offersFilesRule = false): string {
     const err = e as { size?: unknown; max?: unknown; message?: unknown } | null;
     switch (code) {
         case "EFBIG": return typeof err?.size === "number" && typeof err?.max === "number" ? `the file is ${err.size} bytes, past the ${err.max} a table read takes.` : "the file is past the size a table read takes.";
@@ -123,7 +126,7 @@ export function fileReadSaid(code: string, e: unknown): string {
         case "EACCES": {
             const shared = /is ambiguous, (\d+) files/.exec(String(err?.message ?? ""));
             if (shared) return `that name is shared by ${shared[1]} files.`;
-            if (/is hidden/.test(String(err?.message ?? ""))) return "that file is hidden.";
+            if (/is hidden/.test(String(err?.message ?? ""))) return offersFilesRule ? "that file is hidden; where the propose_files_rule tool is offered, its effect \"show\" asks the person to release it." : "that file is hidden.";
             return `the file could not be read (${code}).`;
         }
         default: return `the file could not be read (${code}).`;

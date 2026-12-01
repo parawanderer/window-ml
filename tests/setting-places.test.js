@@ -56,6 +56,8 @@ const NOT_SETTINGS = [
     /^hostaccess: Filter sites, or type a hostname to add/,
     /^whitelist: https:\/\/example\.com$/,
     /^policies: (Label)?$/,
+    // The policy page's form for a hiding rule: a pattern, written to the policy store, not the config.
+    /^policies: \/Users\/me\/proj\/secrets\/key-\* or \/files\//,
 ];
 
 // --- the setting-place table against DEFAULT_CONFIG and the rendered panel ---

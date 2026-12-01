@@ -10,7 +10,7 @@
 //   worker checked them (sw-python.ts), and the member answers from those. Any other source raises at the call.
 
 import { WireError, type WireClient, type WireMember } from "./ml-wire-serve";
-import { derefByRun, isWorkerRun, sessionTokens } from "./sw-runs";
+import { derefByRun, isWorkerRun, runOffersTool, sessionTokens } from "./sw-runs";
 import { valueHolders } from "./sw-values";
 import { raiseAsk } from "./sw-asks";
 import { tableCtxOf, workerTableRead } from "./worker-tools";
@@ -37,6 +37,7 @@ export function tableMemberFor(client: WireClient): WireMember | undefined {
                 file: (ref) => sessionTokens(run).files.resolve(ref),
                 holds: async (key) => (await valueHolders(key))?.includes(run) ?? false,
                 sheet: (id, url) => sheetAsk(client, run, id, url),
+                offersFilesRule: runOffersTool(run, "propose_files_rule"),
             });
             ctx.pyCall?.read?.push({ src: String(src), answer });
             return crossing(answer);

@@ -1,6 +1,6 @@
 // secret-registry.ts — the values the person registered as secret (a name and a value each) and the pure matching over them: the forms a value is written in, the scrub of a text, of bytes and of a read range, and how much of a cut text's end to hold back.
 
-import type { SecretSub } from "./secret-scrub";
+import { GITHUB_TOKEN, GITHUB_TOKEN_MAX, GITHUB_TOKEN_PUT, type SecretSub } from "./secret-scrub";
 
 /** One registered secret: the NAME written into model-facing text in its place, and the value that is never shown. */
 export interface RegistryEntry { name: string; value: string }
@@ -259,12 +259,24 @@ export function heldTail(text: string, subs: readonly RegistrySub[]): number {
 }
 
 /**
- * How far a read range must be widened on each side to see every match that overlaps it.
+ * How many characters at the end of a text to hold back because they begin a GitHub token's body: `GITHUB_TOKEN`
+ * needs 36 characters after `gh?_` (22 after `github_pat_`), so a cut inside a token's body leaves a front the shape
+ * never matches. A body already that long is a match, not a front; the most held is `ghp_` and 35 characters (39).
+ * @param text the text so far, already scrubbed
+ * @returns the length of the token front at the end, 0 when none
+ */
+export function tokenTail(text: string): number {
+    return /\b(?:gh[pousr]_[A-Za-z0-9]{0,35}|github_pat_[A-Za-z0-9_]{0,21})$/.exec(text)?.[0].length ?? 0;
+}
+
+/**
+ * How far a read range must be widened on each side to see every match that overlaps it: a registered form or a
+ * GitHub token, which `scrubRange` matches by shape.
  * @param subs from `registrySubs`
- * @returns the longest form's length, 0 when there are none
+ * @returns the longest form's length, and never less than the longest GitHub token
  */
 export function margin(subs: readonly RegistrySub[]): number {
-    return subs.reduce((n, s) => Math.max(n, s.find.length), 0);
+    return subs.reduce((n, s) => Math.max(n, s.find.length), GITHUB_TOKEN_MAX);
 }
 
 /**
@@ -317,28 +329,34 @@ export function scrubBytes(bytes: Uint8Array, subs: readonly RegistrySub[]): { b
 /**
  * The slice [from, to) of a text fetched with a margin on both sides, scrubbed: matches are found in the whole window,
  * and one that overlaps the slice becomes its marker (once, its outside part dropped), so a cut never shows a prefix.
+ * A GitHub token is matched by its shape the same way (first, as `scrubSecrets` does) and counted apart, in `tokens`:
+ * it has no registered name. The window must be widened by `margin`, so a token the slice cuts is still whole in it.
  * @param window the fetched text
  * @param from the start of the wanted slice, in the window
  * @param to the end of the wanted slice, exclusive
  * @param subs from `registrySubs`
- * @returns the slice and the counts of the matches that overlap it
+ * @returns the slice, the counts of the registered matches that overlap it, and how many GitHub tokens overlap it
  */
-export function scrubRange(window: string, from: number, to: number, subs: readonly RegistrySub[]): { text: string; counts: Record<string, number> } {
+export function scrubRange(window: string, from: number, to: number, subs: readonly RegistrySub[]): { text: string; counts: Record<string, number>; tokens: number } {
     const lo = Math.max(0, from);
     const hi = Math.min(window.length, to);
     const counts: Record<string, number> = {};
     let out = "";
     let pos = lo;
-    for (const h of findHits(window, subs)) {
+    let tokenCount = 0;
+    const tokens: Hit[] = [...window.matchAll(new RegExp(GITHUB_TOKEN))].map((m) => ({ start: m.index, end: m.index + m[0].length, put: GITHUB_TOKEN_PUT, name: "" }));
+    const free = (h: Hit): boolean => !tokens.some((t) => h.start < t.end && t.start < h.end);
+    const hits = [...tokens, ...findHits(window, subs).filter(free)].sort((a, b) => a.start - b.start);
+    for (const h of hits) {
         if (h.end <= lo) continue;
         if (h.start >= hi) break;
         if (h.start > pos) out += window.slice(pos, h.start);
         out += h.put;
         pos = Math.max(pos, h.end);
-        counts[h.name] = (counts[h.name] ?? 0) + 1;
+        if (h.name) counts[h.name] = (counts[h.name] ?? 0) + 1; else tokenCount++;
     }
     if (pos < hi) out += window.slice(pos, hi);
-    return { text: out, counts };
+    return { text: out, counts, tokens: tokenCount };
 }
 
 /**

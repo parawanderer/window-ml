@@ -455,8 +455,21 @@ four defaults, and `resolveHidden` (session, then global, then the defaults; the
   at each call and sends them as the host's `hideList` in ascending precedence (`hostHideList`, which sorts by
   `resolveHidden`'s own order, so the host's last match is the entry `resolveHidden` names). A host without
   `hello.hideList` gets no call while a `hide` applies.
-- **A path the host reports `hiddenBy` asks** before any `allow` (`namesHidden` in `judgeCall`), and the card names the
-  rule from `ShFactsPlace.hideRules`. A library proposal refuses such a path, as it refuses a secret one.
+- **A path the host reports `hiddenBy` asks** before any `allow` (`hiddenPathOf` in `judgeCall`, carried as the
+  judgement's `hidden`), and the card names the rule from `ShFactsPlace.hideRules`; `askWhyOf` gives it the cause
+  `hidden-path`. A default is named in `DEFAULT_RULE_WORDS` (`files-hide.ts`), which `hideRuleWords` merges, so the card
+  line and the ask's line say the same words. A library proposal refuses such a path, as it refuses a secret one.
+- **The view shows the four defaults in every session**, with or without a stored `files` rule: unlike other consumers'
+  one default row, they hold files whatever was written.
+- **`propose_files_rule` is the propose_manifest pattern.** The precheck (`checkFilesRuleProposal`) refuses what the
+  worker would not add, with no card; the card is checked again and frozen at the gate (`filesRuleCardFor`, `renderIn`
+  type `files-rule`); the resolve stores only that card's rule (`approveFilesRule`), at the session, or globally when
+  the answer carries `persist` and the card offered "Always"; the tool's run reads the outcome once. Every resolve path
+  drops a decision's `arguments`, so a forged one never chooses the rule. A `show` preview of a `/files/...` pattern
+  walks the browser copy's listing and keeps a path only when `resolveHidden` with the proposal says it decides, so the
+  card's list is the reader's own decision; any other pattern asks the host's `glob`, at most 1000.
+- **The policy page writes global rows itself** (`POLICIES` ops `addFiles`, `removeFiles`), through `addFilesRule` and
+  `removeFilesRule` with no session, so removing a global `hide` confirms with what would then decide, as a view does.
 - **A `hide` row's label ends with its limits** (`hideLimits`): the hard-link line always, the late-file line only when
   `shellStatus().host.platform` is `linux`. In the label, since e3's view test allows a row no other key.
 

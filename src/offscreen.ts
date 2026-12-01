@@ -110,7 +110,7 @@ setFilesReader(() => notifyingCommits(filesReader.openChannel("files"), (session
 const fsChannels = fsServer(() => filesReader.openChannel("files"));   // state: plumbing — an exec's channel, closed with it
 // files.list (files-list-serve.ts): one directory a request, a fresh channel each time, the session the worker's word.
 const filesList = filesListServer({
-    open: () => filesReader.openChannel("files"),
+    open: () => filesReader.openChannel("files", { formsOnce: true }),
     attachedCount: async (session) => (await filesSource.attached(session)).length,
     agentCount: async (session) => (await agentFiles.stats(session)).files,
 });

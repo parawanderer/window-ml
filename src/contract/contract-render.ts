@@ -222,8 +222,30 @@ export type RenderDescriptor = (
     // values in full, the guarded reason, the model's `why`, and where the change applies. Built by the worker from the
     // checked change; only `why` is the model's text, and a renderer escapes it with the values (`shownText`).
     | { type: "setting"; key: string; name: string; tip?: string; reason?: string; class: "guarded" | "ordinary"; from: unknown; to: unknown; why?: string; synced: boolean; host?: string }
+    | FilesRuleCard
     | { type: "action"; verb: string; kind?: string; target?: string; selector?: string; input?: string; note?: string; crossOrigin?: string; offMachine?: string; asYou?: string; ask?: string; answeredBy?: string; tokens?: number; askBody?: string; askBodyLang?: string; askBodyTruncated?: boolean; pipe?: string; attempts?: FetchAttempt[]; resolvedBy?: FetchAttempt["strategy"] }
 );
+
+/** propose_files_rule's card (sw/files-rule-proposal.ts), as the worker builds it and every surface draws it: the rule, the
+ *  model's reason (scrubbed and cut, so a renderer escapes it), for a show the files it matches now, and whether the card
+ *  offers "Always". The worker stores only the rule this card showed. */
+export interface FilesRuleCard {
+    type: "files-rule";
+    effect: "hide" | "show";
+    title: string;
+    /** `The model says: "<reason>"`, the reason cut and scrubbed. */
+    reason: string;
+    /** The rule verbatim, `<effect> <pattern>`, drawn in a code block. */
+    rule: string;
+    /** Sentences drawn before the paths (the override case). */
+    before: string[];
+    /** The paths a show matches now, relative to their root; absent for a hide. */
+    paths?: string[];
+    /** Sentences drawn after the paths. */
+    after: string[];
+    /** Whether the card offers "Always" (a global rule); false over a global hide, or with the global layer full. */
+    always: boolean;
+}
 
 /** Input to a tool's `render`: the run's stringified result + the raw envelope
  *  extras (live nodes/image), plus the call args. Runs page-side. */
