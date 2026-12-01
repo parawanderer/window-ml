@@ -24,7 +24,7 @@ characters, matched as written and in its JSON, percent, base64 and shell forms)
 | A session row leaving the worker (lists, search, the hub, the HUD) | `[REDACTED:<NAME>]` | built (ruling 61) |
 | Bytes read from `/files` (`ml.fs`, Python's mount) | an occurrence of a registered value reads as its session fake, every other byte of a match as `*`, so sizes and offsets hold; a fake or marker written back to its own file is restored | built (#2205, rulings 100 and 101) |
 | A file's NAME under `/files` that holds a registered value | the listing shows it with its registered values masked, as the file block of the turn does, and a shown name opens its file | built (#2166) |
-| A GitHub token, registered or not | `[a GitHub token]`, by its shape, in what crosses `scrubSecrets` (a tool result and an error bound for the model or a page, the stored render the sidebar and both exports draw) and in a file's name under `/files` (`maskName`); a file's bytes read from `/files` show it as `*`, and a live output's view (`forLive`) shows it until the step settles. Not in what the person or a page sends (the turn, its files' text, the page context, a page's own model request) until ruling 39's detector: "Known limits" below | built for those paths, the one pattern there is |
+| A GitHub token, registered or not | `[a GitHub token]`, by its shape, in what crosses `scrubSecrets` (a tool result and an error bound for the model or a page, the stored render the sidebar and both exports draw), an `ml.sh.read` range that cuts it included, and in a file's name under `/files` (`maskName`); a file's bytes read from `/files` show it as `*`, and a live output's view (`forLive`) shows it until the step settles. Not in what the person or a page sends (the turn, its files' text, the page context, a page's own model request) until ruling 39's detector: "Known limits" below | built for those paths, the one pattern there is |
 | Any other unregistered key shape (`sk-`, `AKIA`, a JWT, a PEM block, URL userinfo) | the value | not built (scrub PR 2; ruling 39's detector for the person's input) |
 | A value in a password field of a page | the value | ruled (30), not built |
 | A value of a hidden file that a program the person allowed prints | the value, unless it is registered | open design ("Open questions", below) |
@@ -272,11 +272,13 @@ on real captured output in its PR.
 - **The host does not scrub.** A process's held output stays its raw bytes, so a registered value can pass between
   the stages of a pipe on the host (an OS pipe, which never crosses into the worker); it is scrubbed before any script
   or model reads it. `done`'s `sha256` and `size` are over the raw bytes. A scrubbed read says so: a text range comes
-  back with its matches replaced, a binary range as scrubbed bytes with `scrubbed: <n>`, and either may be shorter or
-  longer than `length`.
-- **A cut never lets a prefix through.** A read range is fetched with a margin of the longest registered form on each
-  side and scrubbed whole, and a match that overlaps the range is replaced where it overlaps. A head whose last bytes
-  are the start of a registered form is cut before them, and its `complete` is false.
+  back with its matches replaced, a binary range as scrubbed bytes with `scrubbed: <n>` (registered matches and GitHub
+  tokens alike), and either may be shorter or longer than `length`.
+- **A cut never lets a prefix through.** A read range is fetched with a margin of the longest registered form, and
+  never less than the longest GitHub token (266 characters), on each side and scrubbed whole, and a match that overlaps
+  the range is replaced where it overlaps: a registered form, or a GitHub token matched by its shape. A head whose
+  last bytes are the start of a registered form or of a GitHub token's body is cut before them (for a token, at most
+  `ghp_` and 35 characters, 39 bytes), and its `complete` is false.
 - **The registry**, by name and value, is `ml_secret_registry` in `chrome.storage.local` (never sync), declared in the
   state registry beside its store. It is class secret under [`MODEL_SETTINGS.md`](MODEL_SETTINGS.md) ("Not settings,
   never writable"): never in `GET_CONFIG`, `ml.settings()` or an answer to any page-reachable message, never written by
@@ -300,7 +302,10 @@ on real captured output in its PR.
   `1 secret redacted (PLUG_PASSWORD)`, names and a count, never a value. What the run stores and exports is what the
   model saw, so the sidebar (its live output included), the run log and both exports never hold a registered value
   that arrived after it was registered.
-- **Known limits**: images; what the person or a page sends is scrubbed by registered value only (ruling 39, PR 1: the
+- **Known limits**: `forLive` applies the registered forms only, so a GitHub token that is not registered shows in a
+  live output's stream until the step settles (the settled step, what is stored and what the model reads carry
+  `[a GitHub token]`); ruling 39's shape detector is where that is repaired; images; what the person or a page sends
+  is scrubbed by registered value only (ruling 39, PR 1: the
   turn's words, a right-clicked element, its files' text and the page context a run starts with, behind
   `scrubPersonInput`), so a token in it that is neither registered nor the extension's own key reaches the model until
   the shape detector (ruling 39, PR 3); a value that was transformed or only partly echoed (threat 2); a value
