@@ -946,6 +946,36 @@ test("detach during a turn from the HUD is queued: the step out finishes on the 
     assert.equal(typeof r.rows().get(r.hash).background.releaseAt, "number", "armed at the turn's end");
 });
 
+test("a detach queued in a turn, then the worker evicted before the step ends: the restored run is still on its tab, nothing queued", T, async () => {
+    // The queued detach is the queued move's entry (`run.queuedMove`), worker memory only (lostOn worker-eviction): the
+    // turn's checkpoint must not carry it either, or a new worker would detach a run nobody is watching any more.
+    let release;
+    const held = new Promise((res) => { release = res; });
+    const key = (h) => `ml_bgrun_${h}`;
+    let snap, hash;
+    const r = await run({ first: [exec, exec], onExec: async () => { await held; return { result: "ran" }; } });
+    hash = r.hash;
+    assert.ok(await until(() => r.pageCalls().length === 1), "the first exec is out");
+    snap = structuredClone(r.bg.localStore[key(hash)]);
+    assert.ok(snap, "the turn checkpointed the run before the step went out");
+    assert.match((await detach(r)).data?.queued ?? "", /leaves this tab when its current step ends/);
+    // Whatever the worker writes after the detach is queued is the last checkpoint an eviction would leave.
+    if (r.bg.localStore[key(hash)]) snap = structuredClone(r.bg.localStore[key(hash)]);
+    assert.equal(snap.tabId, 7, "the checkpoint still names the tab");
+    assert.equal(JSON.stringify(snap).includes("queuedMove"), false, "the checkpoint carries no queued move");
+    const bg = loadBackground({
+        config: { chatUrl: "http://host/api/chat/completions", apiKey: "k", model: "m", apiFormat: "openai", debugMode: "off" },
+        local: { [key(hash)]: snap },
+        openTabs: [{ id: 7, windowId: 3, active: true, url: SITE_URL, title: "Site" }],
+        onFetch: async () => jsonResponse({ data: [] }),
+    });
+    const state = () => bg.context.__mlRunStateForTest();
+    assert.ok(await until(() => state().bgRuns.includes(hash)), "the run is restored");
+    assert.deepEqual(state().activeRuns, [[7, [hash]]], "on the tab it was on: the queued detach went with the worker");
+    assert.equal(bg.tabMessages.filter(([, m]) => m?.type === "ML_DEBUG_TO_PAGE" && /left this tab/.test(m.event?.text ?? "")).length, 0, "the tab is not told it was left");
+    release();
+});
+
 test("session.resume detached with fromTab detaches a run on an open tab; without it the same run still answers conflict", T, async () => {
     const r = await run({ first: [], indexedDB: new (require("fake-indexeddb").IDBFactory)(), keep: true });
     assert.ok(await until(() => !r.live() && r.bodies().length >= 1));
