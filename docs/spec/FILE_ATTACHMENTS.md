@@ -1071,6 +1071,14 @@ RULED 2026-11-17 (Shane's idea, the details the coordinator's calls, in the coor
      seen at the next listing, never replayed. A tree may be out of date between a change and its hint.
    - **Open, for the slice's own spec:** the coalescing window, which roots are watched beyond the session's own
      folder (the sync watches that folder only), and what a watch that overflows or dies reports.
+9. **A handle folder of one file is drawn as that file** (the coordinator, 2026-11-29). Every attachment lives at
+   `attached/<handle>/<name>`, one file to a handle folder, so the tree drew a folder per attachment around a single
+   row. A listing of `attached/` gives such a folder's entry an `only`, the file's entry (SESSION_CONTRACT.md,
+   `files.list`), and the panel draws one row: the file's name, size, marks and menu, with the handle dim after the
+   name. It rides the hub gated as any entry, so a hub client sees the shown name it would see by opening the folder.
+   Code's listings never carry it: `ml.fs` and Python's mount still see `attached/<handle>/` as a folder, and errors
+   and `ml.dereference` still give the path through it ("Names under `/files`", rule 5). A folder with any other
+   content, or one the runtime does not mark, is drawn as a folder.
 
 #### A `python_install` candidate worker
 
