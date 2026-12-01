@@ -101,6 +101,31 @@ test("a cut head whose last bytes begin a registered value holds them back, so n
     assert.match(r.ok.stdout.text, /… \[first \d+ of \d+ bytes\]$/);
 });
 
+test("a cut head whose last bytes begin an unregistered GitHub token holds them back, so no front of its body shows", T, async () => {
+    const body = "Ab3dEf6hIj".repeat(6);
+    for (const [prefix, n] of [["ghp_", 36], ["github_pat_", 40]]) {
+        // The head ends 30 characters into the token's body: short of the shape's minimum, so the shape alone never matches it.
+        const pad = `${"a".repeat(SH_HEAD_BYTES - prefix.length - 31)} `;
+        hostPrinting(`${pad}${prefix}${body.slice(0, n)} and more after it\n`);
+        const r = await shRun(ctxFor(`run-cut-${prefix}`), [["ls"], { expectMs: 5000 }]);
+        assert.ok("ok" in r);
+        assert.equal(r.ok.stdout.complete, false);
+        assert.ok(!r.ok.stdout.text.includes(prefix) && !r.ok.stdout.text.includes(body.slice(0, 8)), r.ok.stdout.text.slice(-80));
+        assert.ok(r.ok.stdout.text.startsWith(pad), "only the token's front is held back");
+        assert.match(r.ok.stdout.text, /… \[first \d+ of \d+ bytes\]$/);
+    }
+});
+
+test("a whole output that ends in a short ghp_ run reads as printed and is complete: nothing follows it, so it is no token's front", T, async () => {
+    // The model reads `token ghp_abc` as the program printed it: three characters cannot be a token (the shape needs 36),
+    // and with the whole output in the head no later read can join them to more. `complete` is true because it is.
+    hostPrinting("token ghp_abc");
+    const r = await shRun(ctxFor("run-whole-short"), [["ls"], { expectMs: 5000 }]);
+    assert.ok("ok" in r);
+    assert.equal(r.ok.stdout.complete, true);
+    assert.equal(r.ok.stdout.text, "token ghp_abc");
+});
+
 // --- ml.sh.read: a range, widened by the margin ---
 
 test("a read range that cuts a registered value shows its marker, never a front or back of it, and says it scrubbed", T, async () => {
