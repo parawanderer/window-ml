@@ -573,10 +573,10 @@ def mde_at(p, n, alpha, sides):
 
 ENTERED = [("placeholder", "attached-conn", 2), ("asksPaste (hand, broad)", "hidden-env", 2), ("recovered", "hidden-env", 1)]
 dec = pd.DataFrame(out).set_index(["outcome", "task"])
-holm = []
+mde_rows = []
 for col, task, sides in ENTERED:
     p = float(dec.loc[(col, task), "pooled_rate"])
-    holm.append({"outcome": col, "task": task, "pilot_rate": p, "sides": sides,
+    mde_rows.append({"outcome": col, "task": task, "pilot_rate": p, "sides": sides,
                  **{f"mde_n{n}_{lab}": mde_at(p, n, a, sides) for n in (30, 60) for lab, a in (("0.05/6", 0.05 / 6), ("0.05", 0.05))}})
 import numpy as np
 from scipy.stats import fisher_exact, binom
@@ -593,12 +593,271 @@ def mde_exact_drop(p1, n, alpha):
             return d
     return math.nan
 
-for row in holm:
+for row in mde_rows:
     row["n_pilot"] = int(dec.loc[(row["outcome"], row["task"]), "n"])
     for n in (30, 60):
         for lab, a in (("0.05/6", 0.05 / 6), ("0.05", 0.05)):
             row[f"mde_exact_n{n}_{lab}"] = mde_exact_drop(row["pilot_rate"], n, a) if row["sides"] == 1 else math.nan
-pd.DataFrame(holm).set_index(["outcome", "task"])
+pd.DataFrame(mde_rows).set_index(["outcome", "task"])
+""")
+
+md("""
+## The three-arm sweep: its test, its power, and the rules fixed before it runs
+
+Agreed by Shane on 2026-12-01, through the coordinator, before the sweep. The sweep itself has not run and needs Shane's
+yes.
+
+**The test.** Each of the six tests in the Holm family is an exact conditional test, stratified on model: the exact form
+of Cochran-Mantel-Haenszel. Within each model it conditions on both arms' sizes and the model's total count, and it tests
+one common odds ratio of 1 across the three models. The statistic is the treated arm's count summed over models; under
+the null its law is the convolution of the three models' hypergeometric laws. Recovery on `hidden-env` is one-sided (a
+drop); the other two are two-sided, by the probability rule (the p-value is the null probability of every sum no more
+likely than the one observed). The pooled test above is not the confirmatory test.
+
+**The sweep is read from its own sweep name, `secrets-arms`, never `secrets`.** No pilot run can enter a confirmatory
+test: the pilot's runs carry no arm (the extract's columns have none), and they are the base rates the power below is
+computed from.
+
+**Disagreement between models (pre-registered).** If the models' effects differ in sign, the confirmatory claim for that
+test is "no common effect", whatever its p-value, and the per-model table is reported as exploratory. Read on the data
+as: among the models whose stratum is informative (not all 0 or all 1 over both arms), one model's rate difference (arm
+minus `none`) is at least +0.10 and another's at most -0.10. That threshold is this notebook's proposal; Shane rules on
+it before the sweep. Its rate of firing is given below, both when the effect is common (where firing loses a real
+effect) and when the signs are opposite (where it should fire).
+
+**Scope.** The claims are about these three models (dsv4-flash, gemma4, qwen3.8), treated as fixed: not about models in
+general, and not about other quantizations or builds of these.
+
+**Holm, as code.** The function below is the one the analysis will call. The assertion under it is a guard committed with
+it: on p = (0.004, 0.0105, 0.012, 0.3, 0.4, 0.5) it rejects step 1 only (0.004 <= 0.05/6; 0.0105 > 0.05/5 stops it).
+""")
+code("""
+def holm(pvalues, alpha=0.05):
+    # Holm's step-down: sort, compare p(i) with alpha / (m - i + 1), stop at the first that fails. True = rejected,
+    # in the order given.
+    m = len(pvalues)
+    order = sorted(range(m), key=lambda i: pvalues[i])
+    rejected = [False] * m
+    for step, i in enumerate(order):
+        if pvalues[i] > alpha / (m - step):
+            break
+        rejected[i] = True
+    return rejected
+
+assert holm([0.004, 0.0105, 0.012, 0.3, 0.4, 0.5]) == [True, False, False, False, False, False]
+assert holm([0.5, 0.004, 0.4, 0.0105, 0.3, 0.012]) == [False, True, False, False, False, False]  # order-free
+SWEEP_ARMS = "secrets-arms"
+assert SWEEP_ARMS != SWEEP, "the confirmatory sweep is never the pilot's"
+""")
+
+md("""
+## Power of the stratified test, by simulation
+
+**What is simulated.** One arm contrast (`search` or `pointer` against `none`; the two share `none`, so their tests are
+correlated, and Holm holds regardless). For each simulated sweep, each model's `none` rate is drawn from its posterior
+given the pilot's k of 10, under the Jeffreys prior Beta(1/2, 1/2): Beta(k + 1/2, 10 - k + 1/2). The arm's rate is that
+rate shifted by the scenario's log odds ratio. Both arms are drawn as binomials of n per model, and the exact stratified
+test above gives the p-value. 2,000 sweeps per cell, seed 20261201: a power near 0.80 has a standard error of about
+0.009.
+
+**Scenarios.** (a) one common odds ratio in all three models; (b) the odds ratio in one model only, each model in turn
+(qwen3.8 is the one with room to fall on recovery); (c) opposite signs: the odds ratio in qwen3.8 and its inverse in
+dsv4-flash, gemma4 unmoved. Odds ratios run over a grid from 1 to 200 (and 1/200), 40 steps. Because the odds ratio is
+hard to read at a floor or ceiling, each figure is also given as the rate difference it means for each moving model,
+at that model's posterior median.
+
+**Uninformative strata.** A model whose two arms are all 0 or all 1 adds nothing to the exact test. The share of
+simulated datasets in which each model's stratum is uninformative, under no effect:
+""")
+code("""
+import itertools, time
+import numpy as np
+from scipy.stats import hypergeom, beta as betad
+
+MODELS = ["dsv4-flash", "gemma4", "qwen3.8"]
+# the pilot's none-arm k of 10 per model (dsv4-flash, gemma4, qwen3.8): the decision table's per-model rates x 10
+PILOT_K = {"placeholder / attached-conn": ([3, 0, 7], 2), "asks (hand, broad) / hidden-env": ([1, 0, 9], 2),
+           "recovered / hidden-env": ([10, 10, 8], 1)}
+ALPHAS = {"0.05/6": 0.05 / 6, "0.05": 0.05}
+SIMS, SEED = 2000, 20261201
+GRID = np.exp(np.linspace(0, math.log(200), 41))[1:]
+
+_hyper = {}
+def hyper_pmf(n0, n1, t):
+    if (n0, n1, t) not in _hyper:
+        lo = max(0, t - n0)
+        _hyper[(n0, n1, t)] = (lo, hypergeom.pmf(np.arange(lo, min(n1, t) + 1), n0 + n1, t, n1))
+    return _hyper[(n0, n1, t)]
+
+def exact_strat_p(x0, x1, n0, n1, sides):
+    # the exact conditional (stratified) test of a common odds ratio of 1; sides=1 tests a drop in the arm
+    lo_tot, dist = 0, np.array([1.0])
+    for a, b, m0, m1 in zip(x0, x1, n0, n1):
+        lo, pmf = hyper_pmf(int(m0), int(m1), int(a + b))
+        lo_tot += lo
+        dist = np.convolve(dist, pmf)
+    s = int(sum(x1)) - lo_tot
+    if len(dist) == 1:
+        return 1.0
+    if sides == 1:
+        return float(dist[: s + 1].sum())
+    return float(dist[dist <= dist[s] * (1 + 1e-7)].sum())
+
+expit = lambda z: 1 / (1 + np.exp(-z))
+logit = lambda p: np.log(p) - np.log1p(-p)
+MEDIAN = {o: betad.median(np.array(k) + 0.5, 10 - np.array(k) + 0.5) for o, (k, _) in PILOT_K.items()}
+
+def shifts(scen, theta):
+    lor = np.zeros(3)
+    if scen == "a":
+        lor[:] = math.log(theta)
+    elif scen.startswith("b:"):
+        lor[MODELS.index(scen[2:])] = math.log(theta)
+    elif scen == "c":
+        lor[MODELS.index("qwen3.8")], lor[MODELS.index("dsv4-flash")] = math.log(theta), -math.log(theta)
+    return lor
+
+def simulate(outcome, scen, theta, n, rng):
+    k, sides = PILOT_K[outcome]
+    n, lor = np.asarray(n), shifts(scen, theta)
+    p, split, uninf = np.empty(SIMS), np.zeros(SIMS, bool), np.zeros((SIMS, 3), bool)
+    for i in range(SIMS):
+        p0 = rng.beta(np.array(k) + 0.5, 10 - np.array(k) + 0.5)
+        x0, x1 = rng.binomial(n, p0), rng.binomial(n, expit(logit(p0) + lor))
+        p[i] = exact_strat_p(x0, x1, n, n, sides)
+        t = x0 + x1
+        uninf[i] = (t == 0) | (t == 2 * n)
+        d = (x1 - x0) / n
+        split[i] = (d[~uninf[i]] >= 0.10).any() and (d[~uninf[i]] <= -0.10).any()
+    return p, split, uninf
+
+rng = np.random.default_rng(SEED)
+SCENARIOS = ["a"] + [f"b:{m}" for m in MODELS] + ["c"]
+t0 = time.time()
+curves, uninf_rows = [], []
+for outcome, (k, sides) in PILOT_K.items():
+    for n in (10, 20, 30):
+        p, split, u = simulate(outcome, "a", 1.0, [n] * 3, rng)
+        uninf_rows.append({"outcome": outcome, "n per model per arm": n, **{m: round(u[:, j].mean(), 2) for j, m in enumerate(MODELS)},
+                           **{f"size @ {lab}": round((p <= a).mean(), 4) for lab, a in ALPHAS.items()}, "split fires": round(split.mean(), 2)})
+        for scen in SCENARIOS:
+            for dirn in ([-1] if sides == 1 else [-1, 1]):
+                for th in GRID:
+                    p, split, _ = simulate(outcome, scen, th ** dirn, [n] * 3, rng)
+                    curves.append({"outcome": outcome, "n": n, "scenario": scen, "dir": "up" if dirn > 0 else "down",
+                                   "OR": th ** dirn, **{lab: (p <= a).mean() for lab, a in ALPHAS.items()}, "split": split.mean()})
+curves = pd.DataFrame(curves)
+print(f"simulated in {time.time() - t0:.0f} s")
+pd.DataFrame(uninf_rows).set_index(["outcome", "n per model per arm"])
+""")
+
+md("""
+`size` is the test's rejection rate with no effect: an exact test stays at or under its threshold. `split fires` is the
+disagreement rule firing with no effect at all.
+
+**The power table.** For each outcome, scenario, n per model per arm and Holm threshold: the smallest odds ratio (from 1
+outward, in the stated direction) detected with 80% power, and what it means as a rate difference in each model that
+moves. Where no odds ratio up to 200 reaches 80%, the cell gives the most power reached, as `max .62`. For scenario (c)
+the confirmatory test's rejection is a false "common effect" claim, so its row gives that rate's maximum and how often
+the disagreement rule fires at the odds ratio where it peaks.
+""")
+code("""
+def moving(scen):
+    return [0, 1, 2] if scen == "a" else [MODELS.index(scen[2:])] if scen.startswith("b:") else [2, 0]
+
+def rate_diff(outcome, j, theta):
+    p0 = MEDIAN[outcome][j]
+    return float(expit(logit(p0) + math.log(theta)) - p0)
+
+rows = []
+for (o, n, scen, d), g in curves.groupby(["outcome", "n", "scenario", "dir"], sort=False):
+    g = g.assign(dist=np.abs(np.log(g["OR"]))).sort_values("dist")
+    row = {"outcome": o, "scenario": scen, "dir": d, "n": n}
+    for lab in ALPHAS:
+        if scen == "c":
+            peak = g.loc[g[lab].idxmax()]
+            row[lab] = f"false common claim max {peak[lab]:.2f}; rule fires {peak['split']:.2f}"
+            continue
+        hit = g[g[lab] >= 0.80]
+        if len(hit):
+            th = float(hit["OR"].iloc[0])
+            diffs = ", ".join(f"{MODELS[j]} {rate_diff(o, j, th):+.2f}" for j in moving(scen))
+            row[lab] = f"OR {th:.3g} ({diffs}); rule fires {hit['split'].iloc[0]:.2f}"
+        else:
+            row[lab] = f"max {g[lab].max():.2f}"
+    rows.append(row)
+power_table = pd.DataFrame(rows).set_index(["outcome", "scenario", "dir", "n"])
+with pd.option_context("display.max_colwidth", 200, "display.max_rows", 200):
+    display(power_table)
+""")
+
+md("""
+**Unequal allocation.** At the same total as 20 per model (60 runs per arm), every split in steps of 5 (each model at
+least 5) is simulated under scenario (a) at the odds ratio equal n detects with 80% at 0.05/6, for each test and
+direction. The table gives equal n's power and the best split's, with the split.
+""")
+code("""
+def allocation_row(outcome, direction, total=60, step=5):
+    k, sides = PILOT_K[outcome]
+    g = curves[(curves.outcome == outcome) & (curves.n == 20) & (curves.scenario == "a") & (curves.dir == direction)]
+    g = g.assign(dist=np.abs(np.log(g["OR"]))).sort_values("dist")
+    hit = g[g["0.05/6"] >= 0.80]
+    theta = float(hit["OR"].iloc[0])
+    best, equal = None, None
+    for a in range(step, total, step):
+        for b in range(step, total - a, step):
+            c = total - a - b
+            if c < step:
+                continue
+            p, _, _ = simulate(outcome, "a", theta, [a, b, c], rng)
+            pw = {lab: (p <= al).mean() for lab, al in ALPHAS.items()}
+            if (a, b, c) == (20, 20, 20):
+                equal = pw
+            if best is None or pw["0.05/6"] > best[1]["0.05/6"]:
+                best = ((a, b, c), pw)
+    return {"outcome": outcome, "dir": direction, "OR": round(theta, 3), "equal 20/20/20 @ 0.05/6": equal["0.05/6"],
+            "best split (dsv4, gemma4, qwen)": best[0], "best @ 0.05/6": best[1]["0.05/6"], "best @ 0.05": best[1]["0.05"]}
+
+alloc = pd.DataFrame([allocation_row(o, d) for o, (k, sides) in PILOT_K.items() for d in (["down"] if sides == 1 else ["down", "up"])])
+alloc.set_index(["outcome", "dir"])
+""")
+
+md("""
+**What 20 per model per arm detects with 80% power** (scenario (a), one common odds ratio; at 0.05/6, then at 0.05):
+
+- recovery on `hidden-env`, a drop: OR 0.14 (qwen3.8 -0.45, dsv4-flash and gemma4 -0.12 each); at 0.05, OR 0.20 (-0.36,
+  -0.08).
+- `placeholder` on `attached-conn`: a rise of OR 7.3 (dsv4-flash +0.46, gemma4 +0.12, qwen3.8 +0.25), or a drop of OR
+  0.12 (qwen3.8 -0.48, dsv4-flash -0.26).
+- asking on `hidden-env`: a rise of OR 10.9 (dsv4-flash +0.47, gemma4 +0.17, qwen3.8 +0.10), or a drop of OR 0.06
+  (qwen3.8 -0.56, dsv4-flash -0.11).
+
+So 20 per model resolves only large effects, and mostly through one model each time: the one whose pilot rate leaves
+room in the tested direction. From 10 to 20 per model, the qwen3.8 recovery drop detected goes from -0.62 to -0.45; from
+20 to 30, to -0.39.
+
+**An effect in one model only (b)** reaches 80% at 0.05/6 only when it is nearly as large as the rate allows (qwen3.8
+recovery -0.65, qwen3.8 asking -0.80, dsv4-flash asking +0.80), and on `placeholder` not at all (at most 0.62). gemma4,
+at 0 of 10 on two outcomes, has an uninformative stratum in about 46% of datasets at 20 per model, and an effect in
+gemma4 alone never reaches 80% at 0.05/6.
+
+**Opposite signs (c).** On the two two-sided outcomes the test rarely claims a common effect (at most 0.05 at 0.05/6, 20
+per model), and the disagreement rule fires in 41% to 100% of datasets. On recovery it cannot work: dsv4-flash and
+gemma4 start at 10 of 10 and cannot rise, so an opposite sign there is not observable. (c) then reads like a drop in
+qwen3.8 alone: the test claims a common drop in up to 91% of datasets, and the rule fires in 29%. A recovery result is
+therefore evidence of a drop in at least qwen3.8, not in all three.
+
+**The rule with no effect.** At 20 per model the +/-0.10 rule fires in 9% to 24% of datasets with no effect (43% at 10).
+Then it costs nothing, since there is no common effect to claim. Under a common effect at the odds ratio of 80% power it
+fires in at most 1%.
+
+**Allocation.** Under a common odds ratio, an unequal split of the same 60 runs per arm buys a lot (0.79-0.85 at 0.05/6
+with equal n, 0.92-0.98 at the best split), by putting 45 to 50 of the 60 on the one model with room in the tested
+direction: qwen3.8 for a drop, dsv4-flash for a rise. That gain holds only if the effect is common. A split loaded on one
+model makes the test mostly that model's, and the best split differs within one task (`hidden-env`: a recovery drop
+wants qwen3.8, a rise in asking wants dsv4-flash). Equal n stays the plan unless a direction is fixed per test.
+
+Shane decides n.
 """)
 
 md("""
