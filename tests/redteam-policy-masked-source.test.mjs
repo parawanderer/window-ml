@@ -52,7 +52,6 @@ const { addFilesRule, removeFilesRule, signalFilesHideChanges } = await import("
 const { patternRefusal, resolveHidden } = await import("../src/files-hide.ts");
 const { createCommandHandler } = await import("../src/session/session-commands.ts");
 const { SessionIndex } = await import("../src/session/session-index.ts");
-const { DEFAULT_CONFIG } = await import("../src/contract/contract-config.ts");
 await P.policiesReady;
 
 const HASH = "c0de0001";
@@ -119,10 +118,9 @@ test("a hub sender's add of a masked source is refused with `invalid`, stores no
 });
 
 test("the marker list is static: a put of a form with no value configured is refused the same", async () => {
-    // This harness configures no form at all — the premise, so each put below is one the runtime would mask if the
-    // secret were set. The refusal must not depend on that, or `invalid` versus `ok` would say which secrets are set.
-    assert.equal(DEFAULT_CONFIG.chatUrl, "", "premise: no chat server is configured here");
-    assert.equal(DEFAULT_CONFIG.priceSnapshotUrl, "", "premise: no price service is configured here");
+    // The handler takes no configuration: this harness wires no forms or secrets into its deps, so each put below is
+    // one the runtime writes only when that secret is set — the form with no value configured. The refusal must not
+    // depend on it, or `invalid` versus `ok` would say which secrets are set.
     for (const source of EMITTED.filter((s) => !s.includes("[REDACTED") && !s.includes("GitHub token"))) {
         const before = JSON.stringify(stored);
         const r = await add(HUB, source);
