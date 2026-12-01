@@ -264,10 +264,12 @@ keep nothing.
 
 The namespace-drop record (point 6) has one writer, `dropNamespace(run, reason)` in `offscreen.ts`. Every drop calls it
 instead of deleting `runNsVars` itself: `killWorker` (`timeout`, `start-timeout`, `stopped`, `library-removed`,
-`install-deadline`, `kernel-death`, `crashed`), the idle reap (`idle`, `idle-between-turns`) and the `PY_DELETE_RUN`
+`kernel-death`, `crashed`; never `install-deadline`, since an install candidate runs with no wire and is in no run's
+`runPrincipals`, so its kill drops no run's namespace and leaves no record), the idle reap (`idle`, `idle-between-turns`) and the `PY_DELETE_RUN`
 handler (`tab-closed`, `person`). It reads `runNsVars` first, deletes it, sets `nsLoss` (the line the run's next cell
-prints) and posts `PY_NS_DROPPED { run, at, reason, names?, total? }`: `names` at most 50, names only, and absent with
-`total` when `runNsVars` held nothing (unknown, never empty). A `PY_DELETE_RUN` with reason `archived` or `deleted`, or
+prints) and posts `PY_NS_DROPPED { run, at, reason, names?, total? }`: `names` at most 50, names only. `names` and `total`
+absent mean nothing was known (`runNsVars` held nothing for the run); `names: []` with `total: 0` means the cell's
+manifest listed no names. A `PY_DELETE_RUN` with reason `archived` or `deleted`, or
 with none (`forgetRun`, a failed start, the install purge), deletes `runNsVars`, clears `nsLoss` and posts nothing: no
 session is left to hold a record. The kernel's death is written here, inside `killWorker`, and nowhere else.
 `pythonNamespaceDropped` (`sw-sessions.ts`, routed from `background.ts`) answers only the offscreen document (this

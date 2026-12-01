@@ -538,8 +538,8 @@ read against main 69a73569. The rest was the lane's proposal, now ruled.
 6. **The one writer of the namespace-drop record** (TABLESS_RUN.md: time, reason, the names capped at 50, the total; on
    the session, in the session store). It lives in the offscreen document because every drop does. `dropNamespace(run,
    reason)` reads `runNsVars` first, deletes it, and posts a fresh `PY_NS_DROPPED { run, at, reason, names?, total? }`
-   to the service worker. `names` and `total` are absent when `runNsVars` held nothing for the run: an unknown list,
-   never an empty one. `killWorker`, the reap and `PY_DELETE_RUN` call it instead of deleting `runNsVars` themselves.
+   to the service worker. `names` and `total` absent mean nothing was known (`runNsVars` held nothing for the run);
+   `names: []` with `total: 0` means the cell's manifest listed no names. `killWorker`, the reap and `PY_DELETE_RUN` call it instead of deleting `runNsVars` themselves.
    The service worker does not write the record itself. `PY_NS_DROPPED`'s handler (`sw-sessions.ts`) checks the
    sender and calls the store's `noteNsDropped(hash, record)`, which keeps only the last record, since the divider
    describes one resume (ruling 2). `PY_NS_DROPPED` is extension-only, like `PY_RESULT`: in neither `HANDLE_MAP` nor

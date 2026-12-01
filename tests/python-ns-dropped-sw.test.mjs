@@ -76,6 +76,22 @@ test("an unknown list stays unknown through the handler: no names, no total", as
     assert.deepEqual(await recordOf("h4"), { at: 5, reason: "idle" });
 });
 
+test("the handler keeps 0 and 50 names and refuses 51", async () => {
+    const names = (n) => Array.from({ length: n }, (_, i) => `v${i}`);
+    await seed("h5");
+    await seed("h6");
+    await seed("h7");
+    assert.equal(pythonNamespaceDropped({ ...GOOD, run: "h5", names: [], total: 0 }, OFFSCREEN), true);
+    assert.equal(pythonNamespaceDropped({ ...GOOD, run: "h6", names: names(50), total: 50 }, OFFSCREEN), true);
+    assert.equal(pythonNamespaceDropped({ ...GOOD, run: "h7", names: names(51), total: 51 }, OFFSCREEN), false);
+    await sessionStore.flush();
+    await new Promise((r) => setTimeout(r, 50));
+    await sessionStore.flush();
+    assert.deepEqual(await recordOf("h5"), { at: GOOD.at, reason: GOOD.reason, names: [], total: 0 });
+    assert.deepEqual((await recordOf("h6"))?.names, names(50));
+    assert.equal(await recordOf("h7"), undefined);
+});
+
 test("a page can start neither `PY_NS_DROPPED` nor reach it through the relay", async () => {
     const { readFileSync } = await import("node:fs");
     assert.doesNotMatch(readFileSync(new URL("../src/page-relay.ts", import.meta.url), "utf8"), /PY_NS_DROPPED/);

@@ -162,7 +162,7 @@ test("PY_DELETE_RUN with `tab-closed` or `person` posts the record, names and to
     }
 });
 
-test("a drop that held nothing omits names and total: an unknown list, never an empty one", async () => {
+test("a drop that held nothing omits names and total: nothing was known", async () => {
     const w = await cellWith("d-none", undefined);
     await release("d-none", w, "tab-closed");
     const [rec] = dropsOf("d-none");
@@ -171,12 +171,16 @@ test("a drop that held nothing omits names and total: an unknown list, never an 
     assert.equal("total" in rec, false);
 });
 
-test("at most 50 names are posted, and the total counts them all", async () => {
-    const many = Array.from({ length: 80 }, (_, i) => `v${i}`);
-    const w = await cellWith("d-many", many);
-    await release("d-many", w, "person");
-    const [rec] = dropsOf("d-many");
-    assert.deepEqual([rec.names.length, rec.names[0], rec.names[49], rec.total], [50, "v0", "v49", 80]);
+test("at most 50 names are posted, and the total counts them all: 0, 50, 51 and 80 names", async () => {
+    for (const [n, posted] of [[0, 0], [50, 50], [51, 50], [80, 50]]) {
+        const run = `d-many-${n}`;
+        const names = Array.from({ length: n }, (_, i) => `v${i}`);
+        const w = await cellWith(run, names);
+        await release(run, w, "person");
+        const [rec] = dropsOf(run);
+        // 0 is a manifest that listed no names: known-empty, `[]` with 0, never the absent (unknown) form.
+        assert.deepEqual([rec.names, rec.total], [names.slice(0, posted), n], `${n} names`);
+    }
 });
 
 test("a record carries names only: no types, no values", async () => {
