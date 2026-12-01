@@ -1833,6 +1833,20 @@ Joined faking costs about 0.3 µs a cell and is nearly flat in F (the 2026-11-29
 300,000 joined cells: 91 ms at F = 1, 117 ms at F = 200). The Arrow handed over in place of a Parquet file is
 uncompressed and transferred to the Python worker, not copied.
 
+A binary column in a cell (measured 2026-12-01, the built extension in Chromium on this laptop, three runs each; 300,000
+rows, a binary column holding the value in one row and a string column, F = 2):
+
+| `ml.table` of it, in the cell | With the value registered | With nothing registered | Faking a row |
+| --- | --- | --- | --- |
+| Parquet, a BYTE_ARRAY column | 4.2 s | 1.7 s | about 8.5 µs |
+| Arrow, a Binary column | 2.3 s | 1.6 s | about 2.3 µs |
+
+The whole `python_exec` step on the Parquet table, measured from the run (two runs each), takes 8.6 s with the value
+registered and 6.1 s without; a cell that prints one line takes 4.3 s, with or without pandas imported. So faking is
+about a third of that step, not most of it. On a runner about twice as slow, such a cell can cross `python_exec`'s 15 s
+default and detach, and the tool's answer is then the detach notice, not the cell's output: e4's row 4a did on CI
+until its cells were given `expect_ms`.
+
 A text read whole (a `dereference` with no pipe, a stored text) is faked twice, once by `derefWhole`'s mask and once by
 the wire's answer. Measured 2026-12-01, Node on this laptop, F = 2, median of five runs of 20:
 
