@@ -14,6 +14,7 @@ import { workerReadonlyMl, derefWhole } from "./worker-readonly-ml";
 import { pipeStages } from "../pointers/token-pipe";
 import { recordRunLog, runLog } from "./sw-run-log";
 import { forModel, forModelHistory, forPage, forLive, forPerson, forStored, forTurn, redactedNote, withAsIs } from "./sw-scrub";
+import { carryCuts } from "../secret-registry";
 import { eventsForRun, type RunLogEvent } from "../log/run-log";
 import { execCodeIn, expandPointers } from "../pointers/pointer-macro";
 import { namedReads, type PreRead } from "../pointers/named-reads";
@@ -73,12 +74,12 @@ import { drawStoredPages } from "./sw-attach";
 import { claimValue, runMayClaim, valueHolders, readStoredBytes, readStoredColumns, readStoredText, withHeldValuesOnly } from "./sw-values";
 import { isoServer, type IsoDeps } from "./iso-channel";
 import { fsCallFor } from "./sw-fs-call";
-import { shPut, shRead, shRun, takeShSpans } from "./sw-shell-call";
+import { shPut, shRead, shRun, takeInnerCuts, takeShSpans } from "./sw-shell-call";
 import { focusLineFor } from "./sw-focus";
 import { delegateSend, CHANNEL_GONE } from "./delegate-send";
 import { NAV_COMMIT_MS } from "./nav-barrier";
 import { GATED_BUILTINS } from "../tools/tool-registry";
-import { isNoTab, needsPage, noPageText, NO_TAB } from "./no-tab";
+import { isNoTab, needsPage, noPageText, NO_TAB, offNoTab } from "./no-tab";
 import { refreshTaskRow } from "./sw-task-rows";
 import { navigateFromNoTab, NO_TAB_RELATIVE, noTabNavRender, noTabNavTarget } from "./no-tab-nav";
 import { checkVerifyRequest, verifyAsked, verifyVerb, withoutPageVision, workerVerify, VERIFY_REFUSED, VERIFY_WITHHELD, type VerifyOutcome, type WorkerVerify } from "./worker-verify";
@@ -128,8 +129,9 @@ async function againIfHandedOver<T>(call: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Run one tool call and attach the `ml.sh` calls it made to its result, for the event lane. A call that throws
- * drops its spans, so they are not left for a later step with the same seq (a resumed turn).
+ * Run one tool call and attach the `ml.sh` calls it made to its result, for the event lane, with how many registered
+ * values the scrub took out of what crossed into its script (`strippedInside`). A call that throws drops both, so they
+ * are not left for a later step with the same seq (a resumed turn).
  * @param runId the run
  * @param seq the step's offset seq, or undefined for a call with no step
  * @param tool the dispatch
@@ -137,9 +139,10 @@ async function againIfHandedOver<T>(call: () => Promise<T>): Promise<T> {
  */
 async function withShCalls(runId: string, seq: number | undefined, tool: () => Promise<ToolRunResult>): Promise<ToolRunResult> {
     let r: ToolRunResult;
-    try { r = await tool(); } catch (e) { if (seq !== undefined) takeShSpans(runId, seq); throw e; }
+    try { r = await tool(); } catch (e) { if (seq !== undefined) { takeShSpans(runId, seq); takeInnerCuts(runId, seq); } throw e; }
     const spans = seq === undefined ? undefined : takeShSpans(runId, seq);
-    return spans ? { ...r, shCalls: spans } : r;
+    const inside = seq === undefined ? undefined : takeInnerCuts(runId, seq);
+    return spans || inside ? { ...r, ...(spans ? { shCalls: spans } : {}), ...(inside ? { strippedInside: inside } : {}) } : r;
 }
 
 const STREAM_EMIT_MS = 90;   // min gap between live `agent-stream` deltas — smooth enough to read, not a flood
@@ -359,7 +362,7 @@ export const GATED_TOOL_NAMES: ReadonlySet<string> = GATED_BUILTINS;
  * The keys a page's START_RUN may not set, at the payload's top level and inside its `rebuild` alike: the person's
  * fields and the sender's (`pageStartPayload`). One list for both levels, so a key added here is stripped at each.
  */
-export const PAGE_STRIPPED_KEYS = ["builtBy", "display", "files", "sends", "origin", "pageOrigin", "pageUrl", "inputScrubbed", "shell"] as const;
+export const PAGE_STRIPPED_KEYS = ["builtBy", "display", "files", "sends", "origin", "pageOrigin", "pageUrl", "inputScrubbed", "shell", "noTabTold"] as const;
 
 /**
  * A shallow copy of `o` without any of `PAGE_STRIPPED_KEYS`.
@@ -375,8 +378,8 @@ function withoutPersonFields<T extends object>(o: T): T {
 /**
  * A page's START_RUN payload as the worker may trust it. A page's payload may ask for MORE gating, never less.
  * - Removed, the worker's to set, at the top level and inside `rebuild` alike (`PAGE_STRIPPED_KEYS`): `builtBy`, `display`, `files` (pointers naming value-store rows), `sends`,
- *   `inputScrubbed` (a page's claim would spare a stored session's raw user turns the scrub on resume), `shell`
- *   and `origin` (the PromptOrigin: a page could stamp its prompt as typed on an extension surface). Only the worker's own `hostRun` call
+ *   `inputScrubbed` (a page's claim would spare a stored session's raw user turns the scrub on resume), `shell`,
+ *   `noTabTold` (a page's claim would keep the no-tab note from its model) and `origin` (the PromptOrigin: a page could stamp its prompt as typed on an extension surface). Only the worker's own `hostRun` call
  *   (sw-run-start.ts) marks a run worker-built, and `makeWorkerRun` hands one over; a page's claim would give its run the
  *   worker's tool routing, grants, vision and answer, and lock the run as the person's.
  * - Removed from `tools`: `propose_policy`, which only a run the worker built offers (a page's run asking the person for
@@ -877,7 +880,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
             tabId: () => tabId,
             page: () => ({ title: p.pageTitle, url: tabUrlNow() }),
             rebuild: () => (p.crossPage === false ? undefined : runRebuilds.get(runId) ?? p.rebuild),
-            onPage: ({ origin, url, title }, judged) => { p = { ...p, pageOrigin: origin, pageUrl: url, pageTitle: title }; if (!judged) consentedOrigins.add(origin); },
+            onPage: ({ origin, url, title }, judged) => { p = { ...offNoTab(p), pageOrigin: origin, pageUrl: url, pageTitle: title }; if (!judged) consentedOrigins.add(origin); },
             // The tab a navigate from no tab opened: its named page passes, any other is judged as an arrival (`judgeHere`).
             arrived: (url, named) => { namedNav = named; judgeHere(url); return !!arrivalHold(runId); },
         };
@@ -1287,7 +1290,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
             }
             if (!env) return declined("the worker did not run it");
             recordRunLog(runId, { subsystem: "routing", kind: "python-inside", reason: "in-dialect", detail: { tool: "python_exec" } });
-            return { result: env.result || "", renderIn: env.renderIn, renderOut: env.renderOut, feedback: env.feedback, image: env.image, imageLabel: env.imageLabel, images: env.images, ...(env && workerEnvelopes.has(env as import("../contract").PageToolEnvelope) && typeof env.textValue === "string" ? { textValue: env.textValue, ...(typeof env.textChars === "number" ? { textChars: env.textChars } : {}) } : {}) };
+            return { result: env.result || "", renderIn: env.renderIn, renderOut: env.renderOut, feedback: env.feedback, image: env.image, imageLabel: env.imageLabel, images: env.images, ...(env && workerEnvelopes.has(env as import("../contract").PageToolEnvelope) && typeof env.textValue === "string" ? { textValue: env.textValue, ...(typeof env.textChars === "number" ? { textChars: env.textChars } : {}) } : {}), ...(env && workerEnvelopes.has(env as import("../contract").PageToolEnvelope) && env.redactions?.length ? { redactions: env.redactions } : {}) };
         };
         hydrateTasks(runId).catch(() => { /* an unreadable table starts empty */ }).then(() => { openTaskTable(); return runBackgroundAgent(
             { task: modelTask, systemPrompt: p.systemPrompt, pageContext: p.pageContext, tools: toolMetas, model: p.model, think: p.think, maxSteps: p.maxSteps, autoApprovePython: p.autoApprovePython, autoApproveSelfSource: p.autoApproveSelfSource, unattended: p.unattended, toolTokens: p.toolTokens, stream: p.stream, ...(p.origin ? { origin: p.origin } : {}), runId, seqBase, tokenStore: sessionTokens(runId), labelMatch: p.labelMatch, resumeMessages, images: p.images,
@@ -1366,13 +1369,15 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                 // Every result crosses into the model's context here, without the config's secrets; the text as the tool
                 // wrote it goes to the execution log's `key`, which the person reads and the model never does.
                 // The `key` keeps the backend's own secrets for the person, never a registered value (forPerson).
-                forModel: async (name, result) => {
+                forModel: async (name, result, inner) => {
                     const r = await forModel(result);
                     const registered = Object.keys(r.counts).length > 0;
                     if (r.changed) recordRunLog(runId, { level: "warn", subsystem: "tool", kind: "scrubbed", reason: registered ? "registered-secret" : "config-secret", key: forPerson(result), detail: { tool: name, ...(registered ? { names: Object.keys(r.counts).sort().join(",") } : {}) } });
                     // The cuts ride beside the text (the count line only appends, so they hold for it): the views draw a pill
                     // only where the scrub recorded one (SECRET_HANDLES.md, "Where the scrub cut").
-                    return { text: r.text + redactedNote(r.counts), redactions: r.cuts };
+                    // A scrub inside the tool cut first (`inner`, SECRET_HANDLES.md "Cuts made inside a tool"): this one steps
+                    // over its markers, and its cuts are carried into this text beside this scrub's own.
+                    return { text: r.text + redactedNote(r.counts), redactions: carryCuts(inner, result, r.text, r.cuts) };
                 },
                 scrubText: (text, live) => live ? forLive(text) : forPerson(text),
                 scrubStored: forStored,
@@ -1768,7 +1773,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                         // The page already computed the rendered In/Out slots (descriptorFor) — forward them so
                         // the sidebar shows the rich view. `image` rides along for INLINE VISION (native look):
                         // the loop injects it into the model's next turn (pushToolImages).
-                        return { result: (env?.result || `Error: the page returned nothing for tool "${name}".`) + (execNote ? `\n\n${execNote}` : ""), renderIn: env?.renderIn, renderOut: env?.renderOut, feedback: env?.feedback, image: env?.image, imageLabel: env?.imageLabel, images: env?.images, remoteMs: env?.remoteMs, ...(env && workerEnvelopes.has(env) && typeof env.textValue === "string" ? { textValue: env.textValue, ...(typeof env.textChars === "number" ? { textChars: env.textChars } : {}) } : {}) };
+                        return { result: (env?.result || `Error: the page returned nothing for tool "${name}".`) + (execNote ? `\n\n${execNote}` : ""), renderIn: env?.renderIn, renderOut: env?.renderOut, feedback: env?.feedback, image: env?.image, imageLabel: env?.imageLabel, images: env?.images, remoteMs: env?.remoteMs, ...(env && workerEnvelopes.has(env) && typeof env.textValue === "string" ? { textValue: env.textValue, ...(typeof env.textChars === "number" ? { textChars: env.textChars } : {}) } : {}), ...(env && workerEnvelopes.has(env) && env.redactions?.length ? { redactions: env.redactions } : {}) };
                     } finally {
                         dropCallGrants(tabId, callKey);   // grants were for THIS approved call's sub-ops only; another run's call on the tab keeps its own
                         if (pyInWorker) { noteCell(call?.seq, pyNote(takePyFacts(runId))); grantRunPython(runId, null); }

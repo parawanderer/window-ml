@@ -233,6 +233,10 @@ export interface StartRunPayload {
      *  cross-origin consent gate and is deliberately only an origin; this is for provenance. */
     pageUrl?: string;
     pageTitle?: string;
+    /** the note a resume with NO tab last gave the model (`resumedNoTabNote`, TABLESS_RUN.md "As built, part 4"), kept
+     *  until the run takes a tab: a later resume with no tab whose note reads the same gives none. The worker's to set;
+     *  a page's payload has it removed. */
+    noTabTold?: string;
     /** may this run navigate to OTHER SITES? false → the `navigate` tool refuses cross-origin; true → a new
      *  cross-origin nav gates for consent (see navNeedsConsent). */
     crossOrigin?: boolean;
@@ -449,6 +453,8 @@ export interface PageToolEnvelope {
     textValue?: string;
     /** The stored whole's length in characters (ToolResult.textChars). Same trust as `textValue`. */
     textChars?: number;
+    /** Where a scrub inside the tool cut (ToolResult.redactions). Same trust as `textValue`. */
+    redactions?: import("../secret-registry").RedactionCut[];
 }
 
 /** A resumable chat session persisted to chrome.storage.local for { save: true }

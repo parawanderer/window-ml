@@ -50,7 +50,8 @@ export interface AttachDeps {
     store(blob: Blob, format: ValueFormat, source: string, session: string): Promise<ValueRow>;
     shelf: FileShelf;
     /** the turn's input scrub (`forTurn`, ruling 39): a text file's text and a PDF's page text are scrubbed before they
-     *  are stored or framed, so the value store holds what the model reads; a PDF's bytes are kept as attached */
+     *  are framed, and stored scrubbed as the copy the model reads; a text file's text and a PDF's bytes are also kept
+     *  as attached */
     scrub?: Pick<TurnScrub, "text" | "deep" | "again">;
 }
 
@@ -81,26 +82,33 @@ function keepRefusal(name: string, e: unknown): string {
 }
 
 /**
- * Hold one text for the run: stored for its session and noted on its shelf. The same text twice is one file, the
- * pointer already held.
- * @param runId the run, whose session holds the row
- * @param f the name, type and text
+ * Hold one text for the run: stored for its session and noted on its shelf. A text file is stored as a PDF is: `data`
+ * is the text as attached, which `/files` serves masked and the pointer's `bytes` and `sha256` describe, and `doc` is
+ * the text after the turn's scrub, which the model reads; when the scrub changed nothing they are one row. The same
+ * text twice (by `data`) is one file, the pointer already held, whose `doc` is not scrubbed again (FILE_ATTACHMENTS.md,
+ * "A text file at rest").
+ * @param runId the run, whose session holds the rows
+ * @param f the name, the type, the text as attached and, when the turn's scrub changed it, the scrubbed text
  * @param turn the turn it arrives in, 1-based
  * @param d the store and the shelf
  * @param added where a pointer this call notes is pushed
- * @throws {FilesRefused} the store cannot keep it
+ * @throws {FilesRefused} the store cannot keep both rows
  */
-async function holdText(runId: string, f: { name: string; type: string; text: string }, turn: number, d: AttachDeps, added: FilePointer[]): Promise<FilePointer> {
+async function holdText(runId: string, f: { name: string; type: string; text: string; scrubbed?: string }, turn: number, d: AttachDeps, added: FilePointer[]): Promise<FilePointer> {
     const blob = new Blob([f.text]);
     const sha256 = await sha256Hex(blob);
     const had = d.shelf.all().find((g) => g.sha256 === sha256);
     if (had) return had;
     const name = cleanFileName(f.name);
-    let row: ValueRow;
-    try { row = await d.store(blob, "text", name, runId); } catch (e) { throw new FilesRefused(keepRefusal(name, e)); }
+    const read = f.scrubbed ?? f.text;
+    let data: ValueRow, doc: ValueRow;
+    try {
+        data = await d.store(blob, "text", name, runId);
+        doc = read === f.text ? data : await d.store(new Blob([read]), "text", name, runId);
+    } catch (e) { throw new FilesRefused(keepRefusal(name, e)); }
     const p = d.shelf.note({
-        id: fileId(runId, d.shelf.size + 1), name, type: f.type || "text/plain", bytes: blob.size, lines: lineCount(f.text),
-        pages: 0, read: 0, turn, doc: row.key, data: row.key, sha256, chars: f.text.length, figures: [], scans: [],
+        id: fileId(runId, d.shelf.size + 1), name, type: f.type || "text/plain", bytes: blob.size, lines: lineCount(read),
+        pages: 0, read: 0, turn, doc: doc.key, data: data.key, sha256, chars: read.length, figures: [], scans: [],
     });
     added.push(p);
     return p;
@@ -136,7 +144,7 @@ async function attachEach(runId: string, files: readonly SentFile[], turn: numbe
     for (const [i, sent] of files.entries()) {
         if (!isPdfFile(sent)) {
             const f = d.scrub ? { ...sent, text: d.scrub.text(sent.text) } : sent;
-            const p = await holdText(runId, f, turn, d, added);
+            const p = await holdText(runId, { ...sent, scrubbed: f.text }, turn, d, added);
             const at = openablePath(p, d.scrub);
             if (whole[i]) { out.push({ name: p.name, type: p.type, text: f.text, pointer: fileRef(p), ...(at ? { path: at } : {}) }); continue; }
             const outline = textOutline(p, f.text, d.shelf.firstNamed(p.name, p.id));

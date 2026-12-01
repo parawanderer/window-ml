@@ -11,7 +11,7 @@ export interface FsError {
 }
 
 /** The error codes the reader answers with; each maps one to one onto an errno in the Python mount. */
-export type FsErrorCode = "ENOENT" | "ENOTDIR" | "EISDIR" | "EBADF" | "EACCES" | "EROFS" | "EEXIST" | "ENOSPC" | "ENOTEMPTY" | "EINVAL" | "EIO";
+export type FsErrorCode = "ENOENT" | "ENOTDIR" | "EISDIR" | "EBADF" | "EACCES" | "EROFS" | "EEXIST" | "ENOSPC" | "ENOTEMPTY" | "EINVAL" | "EIO" | "EAGAIN";
 
 /** What `stat` answers for one path. `hidden` files are listed but their bytes are never read (EACCES). */
 export interface FileStat {

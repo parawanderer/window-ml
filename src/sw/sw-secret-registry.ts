@@ -110,6 +110,15 @@ export function registrySubsNow(): readonly RegistrySub[] {
     return subs;
 }
 
+/**
+ * The entries now, in their stored order (an add appends): the order a registered value's fake is derived in
+ * (secret-fake.ts `namedForms`). Plaintext, for the worker's own use; empty before the first read.
+ * @returns the entries
+ */
+export function registryEntriesNow(): readonly RegistryEntry[] {
+    return entries;
+}
+
 /** What an extension page is told about the registry: its names and a count, never a value. */
 export interface RegistryView { names: string[]; count: number }
 

@@ -96,6 +96,35 @@ interface Stat { kind: "file" | "dir"; size: number; mtimeMs: number; hidden: bo
 export function makeFilesMount(deps: FilesMountDeps) {
     const { FS, ERRNO_CODES, call, data, Interrupted } = deps;
     const stats = { requests: 0, cacheHits: 0 };
+    // AN OPEN THAT TRUNCATES. Emscripten's `FS.open` with O_TRUNC truncates the node (`setattr` to 0) BEFORE the stream
+    // opens, and the stream's own "w" open already replaces the file at its close. Committed on its own, that truncate
+    // would empty the file before the close's splice reads it (SECRET_HANDLES.md, rulings 100 and 101), and leave it
+    // empty if the cell dies between the open and the close. So a truncate inside such an open is held on the node
+    // (`truncOnOpen`, the commit it would have made) instead: a writer the open makes takes it and starts empty; a
+    // read-only open commits it before it reads; and whatever no stream took (an open that failed after its truncate)
+    // is committed when the outermost such `FS.open` returns, so no mark outlives its open. `os.truncate` calls
+    // `setattr` outside any `FS.open` and commits at once, as before. The count and the marks are kept on FS itself,
+    // which every mount of this worker shares.
+    if (!FS.__wmlTruncOpens) {
+        const open = FS.open;
+        const state = FS.__wmlTruncOpens = { n: 0, marked: new Set<any>() };
+        FS.open = function (this: unknown, path: unknown, flags: unknown, ...rest: unknown[]) {
+            const t = typeof flags === "number" && (flags & O_TRUNC) !== 0;
+            if (t) state.n++;
+            try { return open.call(this, path, flags, ...rest); }
+            finally {
+                if (t && --state.n === 0) {
+                    const left = [...state.marked];
+                    state.marked.clear();
+                    for (const node of left) {
+                        const commit = node.truncOnOpen;
+                        node.truncOnOpen = null;
+                        try { commit?.(); } catch { /* the open failed already, or the file went: its own error stands */ }
+                    }
+                }
+            }
+        };
+    }
     // THE READER'S WORDS FOR A REFUSAL. An errno carries no text, so Python would say "Permission denied" where the
     // reader said the file is hidden, and the model acts on the text. The mount keeps the reader's message by the
     // Python path the call named, for the cell's RAISE hook (`refusal`), emptied every cell.
@@ -200,13 +229,20 @@ export function makeFilesMount(deps: FilesMountDeps) {
                 if (attr.size === undefined) return;   // modes and times are the reader's, not the agent's
                 const w = node.writer;
                 if (w) { flush(w); put(w, () => req("truncate", [w.wfd, attr.size])); w.size = attr.size; return; }
-                const p = pathOf(node);
-                once((txn) => {
-                    const { wfd } = req("openWrite", [p, "r+", txn]);
-                    req("truncate", [wfd, attr.size]);
-                    req("closeWrite", [wfd]);
-                });
-                stale(node);
+                // Inside an open that truncates: the stream it opens next starts empty and replaces the file at its close.
+                // `FS.open` clears O_TRUNC from the stream's flags, so the node carries it.
+                const size = attr.size;
+                const commit = () => {
+                    const p = pathOf(node);
+                    once((txn) => {
+                        const { wfd } = req("openWrite", [p, "r+", txn]);
+                        req("truncate", [wfd, size]);
+                        req("closeWrite", [wfd]);
+                    });
+                    stale(node);
+                };
+                if (size === 0 && FS.__wmlTruncOpens.n > 0) { node.truncOnOpen = commit; FS.__wmlTruncOpens.marked.add(node); return; }
+                commit();
             },
             lookup(parent: any, name: string) {
                 const p = join(pathOf(parent), name);
@@ -280,12 +316,18 @@ export function makeFilesMount(deps: FilesMountDeps) {
                 if (FS.isDir(node.mode)) return;
                 const p = pathOf(node);
                 if ((stream.flags & O_ACCMODE) === 0) {
+                    // A read-only open that truncated (O_RDONLY|O_TRUNC) commits the truncate before it reads.
+                    const commit = node.truncOnOpen;
+                    node.truncOnOpen = null;
+                    commit?.();
                     const r = req("open", [p]) as { fd: number; size: number };
                     stream.fd_ = r.fd; stream.size = r.size;
                     return;
                 }
                 if (node.writer) throw new FS.ErrnoError(ERRNO_CODES.EBUSY);   // one writer per file in a mount
-                const flag = node.fresh || stream.flags & O_TRUNC ? "w" : stream.flags & O_APPEND ? "a" : "r+";
+                // The truncate of this open, if it made one: the writer starts empty and replaces the file at its close.
+                const truncated = !!node.truncOnOpen;
+                const flag = node.fresh || truncated || stream.flags & O_TRUNC ? "w" : stream.flags & O_APPEND ? "a" : "r+";
                 const txn = req("begin", []) as number;
                 let w: { wfd: number; size: number };
                 try { w = req("openWrite", [p, flag, txn]); }
@@ -296,6 +338,7 @@ export function makeFilesMount(deps: FilesMountDeps) {
                     throw e;
                 }
                 node.fresh = false;
+                node.truncOnOpen = null;   // taken: this writer is the truncate
                 stream.wfd = w.wfd; stream.txn = txn; stream.size = w.size; stream.wbuf = null;
                 node.writer = stream;
             },

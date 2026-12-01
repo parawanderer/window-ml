@@ -80,6 +80,10 @@ export interface ToolResult {
     /** The length in characters of the whole `textValue` names, so the loop can tell the model how much its cut copy
      *  leaves out (the cut line). Set beside `textValue`, and trusted on the same terms. */
     textChars?: number;
+    /** Where a scrub INSIDE the tool cut a registered value out of `content` (a detached cell's tail, a task's tail or
+     *  outcome): offsets in `content`, which the loop's own scrub carries into the step's `redactions`. Trusted on the same
+     *  terms as `textValue` (SECRET_HANDLES.md, "Cuts made inside a tool"). */
+    redactions?: import("../secret-registry").RedactionCut[];
 }
 
 /** What a page asks the worker to picture after an action, as plain data: the area around a point (the element's

@@ -90,12 +90,14 @@ export const INVENTORY: readonly InventoryEntry[] = [
 
     // --- never: the person's registered secrets ---
     local("ml_secret_registry", "config", "the values the person registered as secret (SECRET_HANDLES.md, \"The scrub as built\"): a secret is never written to a backup, an export or an archive-folder file", "never"),
+    local("ml_fake_key", "config", "the key the stand-ins for secrets in /files bytes are derived under (SECRET_HANDLES.md, rulings 100 and 101): one per profile, so a backup carrying it would let another profile's fakes restore into this one's files", "never"),
     session("ml_turn_exempt_key", "config", "the key \"send as is\" tokens are made with (SECRET_HANDLES.md, \"Per value\"): a backup carrying it would let a token outlive the browser session it was made for"),
 
     // --- never: sessions and what a run leaves behind ---
     local("ml_session_", "chat", "a chat's resumable record, per chat: the session's archive row carries the same history (backup.md, \"Resuming a restored chat\")", "never", { prefix: true }),
     local("ml_bgrun_", "run-state", "a live run's resumable snapshot; a restored machine has no run to resume", "never", { prefix: true }),
     session("ml_answer:", "run-state", "a run's answer set, memory-lifetime", { prefix: true }),
+    session("ml_session_folder:", "run-state", "an unsaved session's own folder under a workspace's window-ml-files/ (FILE_ATTACHMENTS.md, \"One folder per session\"), memory-lifetime: a saved session's is on its row", { prefix: true }),
     session("ml_tasks:", "run-state", "a run's detached tasks (ids, timings, parked result text), memory-lifetime", { prefix: true }),
     session("ml_bench_stop_grace_ms", "run-state", "a TEST's lengthened bench Stop grace (offscreen.ts BENCH_GRACE_KEY): not a setting, written only by an e2e, so a backup must not carry it to another machine"),
     session("ml_release_due:", "run-state", "when a run whose tab closed is released (`{ due, closedAt }`), memory-lifetime", { prefix: true }),

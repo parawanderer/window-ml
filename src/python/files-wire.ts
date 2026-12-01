@@ -8,7 +8,7 @@ import { FILES_CHUNK, type FilesChannel, type FsError, type FsErrorCode } from "
 export const RESP_ID = 0, RESP_STATUS = 1, RESP_LEN = 2;
 
 /** The status codes a reply carries, by index; 0 is success. A code outside the list arrives as EIO. */
-export const FS_CODES: readonly (FsErrorCode | "OK")[] = ["OK", "ENOENT", "ENOTDIR", "EISDIR", "EBADF", "EACCES", "EROFS", "EEXIST", "ENOSPC", "ENOTEMPTY", "EINVAL", "EIO"];
+export const FS_CODES: readonly (FsErrorCode | "OK")[] = ["OK", "ENOENT", "ENOTDIR", "EISDIR", "EBADF", "EACCES", "EROFS", "EEXIST", "ENOSPC", "ENOTEMPTY", "EINVAL", "EIO", "EAGAIN"];
 
 /** How long one slice of the wait is, ms: a Stop is seen within one slice (route A measured 300 of 300 at this size). */
 export const WAIT_SLICE_MS = 20;

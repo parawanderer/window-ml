@@ -30,7 +30,7 @@ import { MAX_DETAIL_STRING } from "../log/housekeeping";
 import { ASKED_TAIL_CHARS, PEEK_DEFAULT_BYTES, peekBytesFor, peekDetail } from "../shell/sh-tail";
 import { forModel } from "./sw-scrub";
 import { registryReady, registrySubsNow } from "./sw-secret-registry";
-import { heldTail, margin, scrubRange, type RegistrySub } from "../secret-registry";
+import { cutsInJson, heldTail, margin, scrubRange, shiftCuts, type RedactionCut, type RegistrySub } from "../secret-registry";
 import { holdOutput, shellHost, ShellUnavailable, withShell, type ShellHost } from "./sw-shell";
 import { hideRuleWords, spawnBound } from "./sw-spawn";
 import { manifestsReady, storedManifests } from "./sw-manifests";
@@ -71,6 +71,48 @@ export const PROBE_TIMEOUT_MS = 2000, PROBE_BYTES = 4096;
 const spansByStep = new Map<string, ShCallSpan[]>();   // state: plumbing — filled by shRun, drained when the step's tool returns
 /** At most this many steps' spans wait to be drained; past it the oldest go (a call whose step is never drained). */
 const SPAN_STEPS_MAX = 256;
+/** How many registered values the scrub took out of what crossed into a step's script, per name, by the same key as
+ *  {@link spansByStep}: the step's "stripped inside" line (SECRET_HANDLES.md, "Where no position can be carried"). */
+const innerCutsByStep = new Map<string, Record<string, number>>();   // state: plumbing — filled as a stream or a read crosses into the script, drained with the spans
+
+/**
+ * Count the cuts a scrub made in text crossing into a step's script.
+ * @param ctx the step
+ * @param counts the scrub's counts, per name
+ */
+function noteInnerCuts(ctx: Pick<ShCallContext, "runId" | "seq">, counts: Record<string, number>): void {
+    const names = Object.keys(counts).filter((n) => counts[n] > 0);
+    if (!names.length) return;
+    const k = `${ctx.runId}:${ctx.seq}`;
+    const now = innerCutsByStep.get(k) ?? {};
+    for (const n of names) now[n] = (now[n] ?? 0) + counts[n];
+    innerCutsByStep.set(k, now);
+    if (innerCutsByStep.size > SPAN_STEPS_MAX) innerCutsByStep.delete(innerCutsByStep.keys().next().value!);
+}
+
+/**
+ * Take a step's inner cuts, forgetting them.
+ * @param runId the run
+ * @param seq the step's offset seq
+ * @returns names and counts, or undefined when the scrub took nothing out on the way into the step's script
+ */
+export function takeInnerCuts(runId: string, seq: number): Record<string, number> | undefined {
+    const k = `${runId}:${seq}`;
+    const c = innerCutsByStep.get(k);
+    innerCutsByStep.delete(k);
+    return c;
+}
+
+/**
+ * Two scrubs' counts, summed per name.
+ * @param a one scrub's counts
+ * @param b another's
+ */
+const addCounts = (a: Record<string, number>, b: Record<string, number>): Record<string, number> => {
+    const out = { ...a };
+    for (const [n, c] of Object.entries(b)) out[n] = (out[n] ?? 0) + c;
+    return out;
+};
 
 /**
  * The span the event lane draws for one finished call: the program's basename, its duration and what the host measured.
@@ -113,6 +155,8 @@ const ranByRun = new Map<string, RanCall[]>();   // state: declared below as "sh
 /** At most this many calls a run, the latest kept, and this many runs, the oldest dropped. */
 export const RAN_PER_RUN = 64, RAN_RUNS_MAX = 32;
 const versions = new Map<string, string | null>();   // state: declared below as "shell.versions"
+/** Where the scrub cut in a stream's text as the script got it (`scrubbedHead`), for a detached call's outcome (`taskOutcomeOf`). */
+const streamCuts = new WeakMap<ShOut, RedactionCut[]>();   // state: plumbing — beside the stream object, gone with it
 const watched = new WeakSet<HostClient>();   // state: plumbing — the clients whose closing already forgets what they held
 
 defineState({
@@ -291,10 +335,22 @@ export function taskOutcomeOf(a: ShAnswer): TaskOutcome {
     if ("error" in a) return { status: "failed", text: `${a.code}: ${a.error}`, result: null };
     const res = a.ok as ShResult;
     const cap = OUTPUT_CAP.exec.default;
-    const stream = (name: string, o: ShOut) => o.size === 0 && !o.error ? `${name} empty`
-        : `${name} ${o.token ?? "(not kept)"} (${o.size} B)${o.error ? ` ${o.error}` : ""}: ${JSON.stringify(o.text.length > cap ? `${o.text.slice(0, cap)}…` : o.text)}`;
+    const cuts: RedactionCut[] = [];
+    let text = "";
+    // Each stream's cuts (`scrubbedHead`) follow its text through the clip and the JSON escaping into the outcome's text.
+    const stream = (name: string, o: ShOut): void => {
+        if (o.size === 0 && !o.error) { text += `${name} empty`; return; }
+        const keep = o.text.length > cap ? cap : o.text.length;
+        text += `${name} ${o.token ?? "(not kept)"} (${o.size} B)${o.error ? ` ${o.error}` : ""}: `;
+        cuts.push(...shiftCuts(cutsInJson(o.text, streamCuts.get(o) ?? [], keep), text.length));
+        text += JSON.stringify(keep < o.text.length ? `${o.text.slice(0, keep)}…` : o.text);
+    };
     const how = [`exit ${res.code ?? res.signal ?? "?"}`, res.ok ? "ok" : "not ok", ...(res.timedOut ? ["timed out"] : []), ...(res.killed ? [`killed (${res.killed})`] : []), ...(res.error ? [res.error] : [])].join(", ");
-    return { status: res.cancelled ? "cancelled" : "done", text: `ml.sh ${how}; ${stream("stdout", res.stdout)}; ${stream("stderr", res.stderr)}`, result: res.stdout.token, code: res.code };
+    text = `ml.sh ${how}; `;
+    stream("stdout", res.stdout);
+    text += "; ";
+    stream("stderr", res.stderr);
+    return { status: res.cancelled ? "cancelled" : "done", text, result: res.stdout.token, code: res.code, ...(cuts.length ? { cuts } : {}) };
 }
 
 /**
@@ -556,7 +612,7 @@ async function keep(ctx: ShCallContext, h: ShellHost, s: HostStream, f: ShFacts)
     const head = s.size ? bytesOf((await h.client.read(s.ptr, 0, Math.min(SH_HEAD_BYTES, READ_CHUNK))).data) : new Uint8Array();
     // Its own seed, so it never collides with the loop's per-step ids.
     const id = toolToken(`${ctx.runId}:sh:${crypto.randomUUID()}`, ctx.seq);
-    const out = await scrubbedHead(shOut(s, `@tool:${id}`, head), head, s.size);
+    const out = await scrubbedHead(shOut(s, `@tool:${id}`, head), head, s.size, (c) => noteInnerCuts(ctx, c));
     ctx.tokens.note({ id, tool: "ml.sh", kind: "text", out: out.text, in: JSON.stringify(f.argv), t: Date.now(), step: ctx.local.step, seq: ctx.local.seq });
     if (head.length >= s.size) { await h.client.release(s.ptr).catch(() => { /* gone */ }); return out; }
     held.set(id, { runId: ctx.runId, ptr: s.ptr, size: s.size, client: h.client });
@@ -574,17 +630,25 @@ async function keep(ctx: ShCallContext, h: ShellHost, s: HostStream, f: ShFacts)
  * @param out the stream as `shOut` shaped it
  * @param head the head's bytes
  * @param size the stream's whole size
+ * @param counted told how many values the scrub took out, per name
  * @returns the stream with its text scrubbed
  */
-async function scrubbedHead(out: ShOut, head: Uint8Array, size: number): Promise<ShOut> {
+async function scrubbedHead(out: ShOut, head: Uint8Array, size: number, counted: (c: Record<string, number>) => void): Promise<ShOut> {
     if (out.error !== undefined || !head.length || binaryKind(head)) return out;
     const whole = head.length >= size;
-    let text = (await forModel(new TextDecoder("utf-8", { fatal: false }).decode(head))).text;
+    const s = await forModel(new TextDecoder("utf-8", { fatal: false }).decode(head));
+    counted(s.counts);
+    let text = s.text;
+    let kept = text.length;
     if (!whole) {
-        text = text.slice(0, text.length - heldTail(text, registrySubsNow()));
-        text = `${text}… [first ${head.length} of ${size} bytes]`;
+        kept = text.length - heldTail(text, registrySubsNow());
+        text = `${text.slice(0, kept)}… [first ${head.length} of ${size} bytes]`;
     }
-    return { ...out, text };
+    const scrubbed = { ...out, text };
+    // Kept beside the stream, never on it: the script gets the text and its markers, and only the worker follows them.
+    const cuts = s.cuts.filter(([at, name]) => at + `[REDACTED:${name}]`.length <= kept);
+    if (cuts.length) streamCuts.set(scrubbed, cuts);
+    return scrubbed;
 }
 
 /**
@@ -668,6 +732,7 @@ export async function shRead(ctx: ShCallContext, args: readonly unknown[]): Prom
         if (binaryKind(bytes)) {
             if (!m) return { ok: { ...base, bytes: r.data } };
             const sc = scrubRange(latin1(win), offset - lo, offset - lo + bytes.length, bytewise(subs));
+            noteInnerCuts(ctx, sc.counts);
             const n = Object.values(sc.counts).reduce((a, b) => a + b, 0);
             const out = Uint8Array.from(sc.text, (c) => c.charCodeAt(0));
             return { ok: { ...base, bytes: { $bytes: base64Of(out) }, ...(n ? { scrubbed: n } : {}) } };
@@ -684,7 +749,9 @@ export async function shRead(ctx: ShCallContext, args: readonly unknown[]): Prom
         const from = dec(win.subarray(0, a)).length, to = dec(win.subarray(0, b)).length;
         const sc = scrubRange(dec(win), from, to, subs);
         const n = Object.values(sc.counts).reduce((a, b) => a + b, 0);
-        return { ok: { ...base, text: (await forModel(sc.text)).text, ...(n ? { scrubbed: n } : {}) } };
+        const m2 = await forModel(sc.text);
+        noteInnerCuts(ctx, addCounts(sc.counts, m2.counts));
+        return { ok: { ...base, text: m2.text, ...(n ? { scrubbed: n } : {}) } };
     } catch (e) { return failure(e); }
 }
 
