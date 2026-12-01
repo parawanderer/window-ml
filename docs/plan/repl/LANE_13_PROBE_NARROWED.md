@@ -5,10 +5,10 @@ day (window-ml #957, the `memory` row): the full probe costs about 4% at the upp
 the A/A spread but no widening's worth; the 1.36x is only a bare loop of approved C calls. It reopens only if a real
 workload shows that shape, and Shane says so. Kept as the design for that day. Originally: it opens only
 when the gate number below says the cost is visible on real cells, and Shane says so. One fork PR on
-parawanderer/cpython after #9 has merged, branched from the fork tip then; a window-ml re-pin in #928's shape; the
+wanderdev0/cpython after #9 has merged, branched from the fork tip then; a window-ml re-pin in #928's shape; the
 `verify-cost` notebook rerun with the new core as a third column.
 
-Read first: `PYTHON_DIALECT.md`'s `memory` row from "Built in parawanderer/cpython#7" to its end (the two rulings of
+Read first: `PYTHON_DIALECT.md`'s `memory` row from "Built in wanderdev0/cpython#7" to its end (the two rulings of
 2026-10-21 and the wasm32 numbers); [`LANE_12_MEMORY_FAIL_CLOSED.md`](LANE_12_MEMORY_FAIL_CLOSED.md) and lane 12's
 result file once it exists; `notebooks/python-dialect/verify-cost/` (lane 12's rounds; the shape this lane reruns);
 the janitor's mail `~/git/session-mail/window-ml/20261021-1138Z-flaky-ci-to-repl-specs-wrapper-mechanism.md` (why a

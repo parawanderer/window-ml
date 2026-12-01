@@ -21,7 +21,7 @@ Work slug `repl-lane4`, session `b9bc1868-816e-4f91-86bc-4fc2e0f3047e`, model `c
 | window-ml #868 | 94fb146a | `SHELL.md`'s ownership bullet: "up to the three residuals", each named |
 
 Reviews done for other lanes: window-ml-host #12 (K3, four rounds), #14; window-ml #800, #802, #807, #818, #820;
-parawanderer/cpython #3 and #4 (built and run natively).
+wanderdev0/cpython #3 and #4 (built and run natively).
 
 ## What was measured
 

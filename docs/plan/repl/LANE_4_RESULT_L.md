@@ -5,8 +5,8 @@ Work slug `repl-lane4`, session `b9bc1868-816e-4f91-86bc-4fc2e0f3047e`, model `c
 
 ## What landed
 
-- **window-ml-host [#7](https://github.com/parawanderer/window-ml-host/pull/7)**, tag `v0.3.0`. The wire as built is
-  [`PROTOCOL.md`](https://github.com/parawanderer/window-ml-host/blob/main/docs/PROTOCOL.md), sections "Owners",
+- **window-ml-host [#7](https://github.com/wanderdev0/window-ml-host/pull/7)**, tag `v0.3.0`. The wire as built is
+  [`PROTOCOL.md`](https://github.com/wanderdev0/window-ml-host/blob/main/docs/PROTOCOL.md), sections "Owners",
   `status` and `done`.
 - **window-ml #753**: the extension names each call's owner and reports a call killed past its bound.
 
