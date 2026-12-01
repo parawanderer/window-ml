@@ -1843,9 +1843,10 @@ rows, a binary column holding the value in one row and a string column, F = 2):
 
 The whole `python_exec` step on the Parquet table, measured from the run (two runs each), takes 8.6 s with the value
 registered and 6.1 s without; a cell that prints one line takes 4.3 s, with or without pandas imported. So faking is
-about a third of that step, not most of it. On a runner about twice as slow, such a cell can cross `python_exec`'s 15 s
-default and detach, and the tool's answer is then the detach notice, not the cell's output: e4's row 4a did on CI
-until its cells were given `expect_ms`.
+about a third of that step, not most of it. On a runner about 1.75 times slower, such a cell crosses `python_exec`'s
+15 s default and detaches, and the tool's answer is then the detach notice, not the cell's output. No runner's speed was
+measured against this one, so whether CI's does is not known; the rows on these tables pass `expect_ms` so that it
+does not decide them.
 
 A text read whole (a `dereference` with no pipe, a stored text) is faked twice, once by `derefWhole`'s mask and once by
 the wire's answer. Measured 2026-12-01, Node on this laptop, F = 2, median of five runs of 20:
