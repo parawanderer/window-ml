@@ -249,8 +249,9 @@ function Level({ dirs, path, onToggle, onMore, notes, readonly = false, menuFor 
                 const open = e.kind === "dir" && dirs.has(p);
                 // The stored path only where the page carried the stored names: a shown name is not one.
                 const stored = d.detail && d.stored != null ? join(d.stored, rowLabel(e)) : null;
-                // A handle folder holding one file is drawn as that file: its row, notes and menu, on the file's path.
-                if (e.kind === "dir" && e.only?.kind === "file" && !open) {
+                // A handle folder holding one file is drawn as that file: its row, notes and menu, on the file's path. One
+                // a rule hides on exactly its path (an older build's hide) stays a folder, so its menu still removes that rule.
+                if (e.kind === "dir" && e.only?.kind === "file" && !open && !(e.hidden && e.unhide === "remove")) {
                     const one = e.only;
                     return (
                         <li key={i} role="treeitem">

@@ -12,7 +12,7 @@ import { FakeHost } from "../src/chat/fake-host.ts";
 import { SESSION_CONTRACT_VERSION } from "../src/session/session-host.ts";
 
 const dom = new JSDOM("<body></body>", { pretendToBeVisual: true });
-Object.assign(globalThis, { window: dom.window, document: dom.window.document, getComputedStyle: dom.window.getComputedStyle, HTMLElement: dom.window.HTMLElement, Node: dom.window.Node, Event: dom.window.Event });
+Object.assign(globalThis, { window: dom.window, document: dom.window.document, getComputedStyle: dom.window.getComputedStyle, HTMLElement: dom.window.HTMLElement, Node: dom.window.Node, Event: dom.window.Event, ShadowRoot: dom.window.ShadowRoot });
 const { h, render } = createRequire(import.meta.url)("preact");
 const flush = async (n = 6) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
 // An effect runs after paint, which jsdom's `requestAnimationFrame` puts a frame away.
@@ -32,8 +32,8 @@ const dir = (name, children, over = {}) => ({ name, children, ...over });
 
 let host, store, root;
 const listed = () => host.commands.filter((c) => c.type === "files.list" && c.limit !== 1).map((c) => `${c.path}${c.cursor ? "@" + c.cursor : ""}`);
-async function setup(tree, pageSize) {
-    host = new FakeHost({ runtimes: [runtime], sessions: [{ summary }] });
+async function setup(tree, pageSize, rt = runtime) {
+    host = new FakeHost({ runtimes: [rt], sessions: [{ summary }] });
     if (pageSize) host.filesPageSize = pageSize;
     host.setFiles(KEY, tree);
     store = new ChatStore(host);
@@ -387,6 +387,30 @@ test("UPGRADE: a runtime from before `only` lists handle folders as folders, and
     await click(rowOf("3fa91c2"));
     assert.ok(rowOf("report.pdf"), "the file, inside its opened folder");
     assert.deepEqual(listed(), ["", "attached", "attached/3fa91c2"]);
+});
+
+test("UPGRADE: a handle folder an older build hid by a rule on exactly its path stays a folder, and its menu removes that rule", async () => {
+    // `approve` is the scope `policy.files` needs: the rule is made, then removed, for real
+    await setup(HANDLES(), undefined, { ...runtime, grants: [...runtime.grants, { scope: "approve" }] });
+    const session = { runtime: "r", hash: "aaaa0001" };
+    const added = await host.send({ type: "policy.files", session, op: "add", effect: "hide", source: "/files/attached/3fa91c2", scope: "session" });
+    assert.equal(added.ok, true, "the older build's rule is stored");
+    await mountPanel();
+    await click(rowOf("attached"));
+    assert.ok(rowOf("3fa91c2")?.matches("button.fp-dir"), "drawn as the folder its rule is on");
+    assert.ok(rowOf("3fa91c2").querySelector(".fp-hidden"), "marked hidden");
+    assert.equal(rowOf("report.pdf"), undefined, "not drawn as its file while the folder's rule stands");
+    assert.ok(rowOf("quarterly report.txt"), "positive control: an unruled handle folder is still one row");
+    await click(menuBtn("3fa91c2"));
+    await click([...root.querySelectorAll(".fp-menu *")].find((n) => /Show to the model/.test(n.textContent)));
+    const show = async () => { await frame(); await flush(); return [...document.querySelectorAll(".chat-dialog button")].find((b) => b.textContent === "Show"); };
+    await click(await show());
+    await click(await show());
+    const sent = host.commands.filter((c) => c.type === "policy.files" && c.op === "remove");
+    assert.deepEqual(sent.map((c) => [c.id, c.confirm === true]), [[added.data.id, false], [added.data.id, true]], "the folder's own rule, removed after the confirm");
+    await flush();
+    assert.ok(rowOf("report.pdf"), "with the rule gone the folder is drawn as its file");
+    assert.equal(rowOf("report.pdf").querySelector(".fp-hidden"), null, "and shown");
 });
 
 test("an `only` that is not a file is drawn as the folder it is on", async () => {

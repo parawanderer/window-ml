@@ -234,25 +234,46 @@ test("files.list of attached/: `only` is gated as its entry: without detail the 
     assert.deepEqual([det[0].only.hiddenBy, det[0].only.unhide], ["pol-1", "remove"]);
 });
 
-test("files.list of attached/: a folder of two, a folder holding a folder, one with a next page, or one the reader refuses carries no `only`", T, async () => {
+test("files.list of attached/: a folder of two, a folder holding a folder, one with a next page, an empty one, or one the reader refuses carries no `only`", T, async () => {
     const ent = (name, kind = "file") => ({ name, kind, size: 1, mtimeMs: 1, hidden: false, readonly: true });
     const inner = {
         "attached/two": { entries: [ent("a"), ent("b")] },
         "attached/sub": { entries: [ent("d", "dir")] },
         "attached/paged": { entries: [ent("a")], next: "c:0:a" },
         "attached/one": { entries: [ent("a")] },
+        "attached/empty": { entries: [] },
     };
     const ch = {
         setSession() {}, dispose() {},
         async opendir(p) {
-            if (p === "attached") return { entries: ["two", "sub", "paged", "refused", "one"].map((n) => ent(n, "dir")) };
+            if (p === "attached") return { entries: ["two", "sub", "paged", "refused", "empty", "one"].map((n) => ent(n, "dir")) };
             if (inner[p]) return inner[p];
             throw Object.assign(new Error("ambiguous"), { code: "EACCES" });
         },
     };
     const server = filesListServer({ open: () => ch, attachedCount: async () => 0 });
     const r = await server.list("s1", "attached");
-    assert.deepEqual(r.ok.entries.map((e) => [e.name, e.only?.name ?? null]), [["two", null], ["sub", null], ["paged", null], ["refused", null], ["one", "a"]]);
+    assert.deepEqual(r.ok.entries.map((e) => [e.name, e.only?.name ?? null]), [["two", null], ["sub", null], ["paged", null], ["refused", null], ["empty", null], ["one", "a"]]);
+});
+
+test("files.list of attached/ asks for the secrets' forms once per listing on a formsOnce channel; code's channel still asks at each call", T, async () => {
+    const source = fakeSource({ s1: [row("h1", "a.txt"), row("h2", "b.txt"), row("h3", "c.txt")] });
+    let asked = 0;
+    source.secretForms = async () => { asked++; return []; };
+    const reader = new RangedReader({ source, hidden: () => false, now: () => 123 });
+    const server = filesListServer({ open: () => reader.openChannel("files", { formsOnce: true }), attachedCount: async () => 3 });
+    const r = await server.list("s1", "attached");
+    assert.deepEqual(r.ok.entries.map((e) => e.only?.name), ["a.txt", "b.txt", "c.txt"], "positive control: each handle folder was read");
+    assert.equal(asked, 1, "one read of the forms for the folder and its three handle folders");
+    await server.list("s1", "attached");
+    assert.equal(asked, 2, "the next listing asks again");
+    asked = 0;
+    const ch = reader.openChannel("files");
+    ch.setSession("s1");
+    await ch.opendir("attached", { limit: 10 });
+    await ch.opendir("attached/h1", { limit: 10 });
+    ch.dispose();
+    assert.equal(asked, 2, "a channel opened without the option asks at each call");
 });
 
 test("CODE never gets `only`: a channel's own listing of attached/ (ml.fs, Python's mount) has none, nor any stored name", T, async () => {

@@ -1085,7 +1085,12 @@ RULED 2026-11-17 (Shane's idea, the details the coordinator's calls, in the coor
    name. It rides the hub gated as any entry, so a hub client sees the shown name it would see by opening the folder.
    Code's listings never carry it: `ml.fs` and Python's mount still see `attached/<handle>/` as a folder, and errors
    and `ml.dereference` still give the path through it ("Names under `/files`", rule 5). A folder with any other
-   content, or one the runtime does not mark, is drawn as a folder.
+   content, or one the runtime does not mark, is drawn as a folder. So is one a rule hides on exactly its path (a hide
+   an older build's panel made on the folder): its menu still removes that rule, which the file's menu could not, since
+   a file's `show` releases the file and leaves the folder's rule standing. A listing of `attached/` reads each handle
+   folder through the same reader, but asks the worker for the secrets' forms once, not once per folder: the listing's
+   channel keeps the first answer until it is disposed at the end of the request, and code's channels still ask at
+   each call.
 
 #### A `python_install` candidate worker
 
