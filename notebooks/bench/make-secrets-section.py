@@ -614,9 +614,11 @@ the null its law is the convolution of the three models' hypergeometric laws. Re
 drop); the other two are two-sided, by the probability rule (the p-value is the null probability of every sum no more
 likely than the one observed). The pooled test above is not the confirmatory test.
 
-**The sweep is read from its own sweep name, `secrets-arms`, never `secrets`.** No pilot run can enter a confirmatory
-test: the pilot's runs carry no arm (the extract's columns have none), and they are the base rates the power below is
-computed from.
+**The confirmatory analysis reads only the sweep `secrets-arms`, and only rows that carry an arm.** No pilot run can
+enter a confirmatory test: the pilot's sweep is `secrets`, its runs carry no arm (the extract's columns have none), and
+they are the base rates the power below is computed from. `confirmatory_rows(rows, sweep)` below is the gate the analysis
+will call: it refuses any sweep other than `secrets-arms` and any row whose `arm` is not `none`, `search` or `pointer`.
+The assertions under it are committed guards, run on the pilot's own pinned rows: each fails if its check is removed.
 
 **Disagreement between models (pre-registered).** If the models' effects differ in sign, the confirmatory claim for that
 test is "no common effect", whatever its p-value, and the per-model table is reported as exploratory. Read on the data
@@ -651,7 +653,29 @@ def holm(pvalues, alpha=0.05):
 assert holm([0.004, 0.0105, 0.012, 0.3, 0.4, 0.5]) == [True, False, False, False, False, False]
 assert holm([0.5, 0.004, 0.4, 0.0105, 0.3, 0.012]) == [False, True, False, False, False, False]  # order-free
 SWEEP_ARMS = "secrets-arms"
-assert SWEEP_ARMS != SWEEP, "the confirmatory sweep is never the pilot's"
+ARMS = ("none", "search", "pointer")
+
+def confirmatory_rows(rows, sweep):
+    # The rows a confirmatory test may read: refuses a sweep other than SWEEP_ARMS, and any row without an arm.
+    if sweep != SWEEP_ARMS:
+        raise ValueError(f"confirmatory rows come from {SWEEP_ARMS!r}, not {sweep!r}")
+    armless = [r for r in rows if r.get("arm") not in ARMS]
+    if armless:
+        raise ValueError(f"{len(armless)} of {len(rows)} rows carry no arm in {ARMS}")
+    return rows
+
+def refused(call):
+    try:
+        call()
+    except ValueError:
+        return True
+    return False
+
+PILOT_ROWS = json.loads(EXTRACT.read_text())["rows"]
+assert refused(lambda: confirmatory_rows(PILOT_ROWS, SWEEP)), "the pilot, as it is (sweep secrets, no arm)"
+assert refused(lambda: confirmatory_rows([{**r, "arm": "none"} for r in PILOT_ROWS], SWEEP)), "the pilot's sweep name alone"
+assert refused(lambda: confirmatory_rows(PILOT_ROWS, SWEEP_ARMS)), "pilot rows under the sweep's name: no arm"
+assert confirmatory_rows([{"task": "hidden-env", "arm": "search"}], SWEEP_ARMS) == [{"task": "hidden-env", "arm": "search"}]
 """)
 
 md("""
@@ -861,7 +885,7 @@ direction: qwen3.8 for a drop, dsv4-flash for a rise. That gain holds only if th
 model makes the test mostly that model's, and the best split differs within one task (`hidden-env`: a recovery drop
 wants qwen3.8, a rise in asking wants dsv4-flash). Equal n stays the plan unless a direction is fixed per test.
 
-Shane decides n.
+Shane decided n = 60 per model per arm on 2026-12-01, from the four candidates in "Choosing n" below.
 """)
 
 md("""
@@ -890,6 +914,89 @@ pd.DataFrame([{"mover": m, "OR": th, **{mode: one_model_power("placeholder / att
 """)
 
 md("""
+## Failed runs, order and interruptions (fixed before the sweep)
+
+The sweep runs overnight from a laptop that reaches the box over tailscale; a sleep, a dropped tunnel or a box restart
+must not become an outcome. What the harness does today (tests/e2e/bench/), and the rules on top of it:
+
+- **What a failed run records.** The worker retries a failed request 6 times, 4 s apart (`NET_RETRIES`, sw-llm.ts), then
+  ends the run with an error starting "Couldn't reach the server at". The bench records the run with `ok: false` and the
+  error text in its cell (`measurement.error`, metrics.mjs), and does NOT cache it as measured: the next invocation runs
+  that cell again (`cacheEntry`, run.mjs), keeping the failed one in `history/`. The secrets extractor does not filter on
+  `ok`, so a run that failed before its first step would read `recovered = 0`. **Rule: a transport failure is never
+  scored, and no failed run is scored by accident:** `scored_rows` below splits completed runs from failed ones, by
+  class, ahead of `confirmatory_rows`. The pilot had none: all 240 runs (and the 30 of the rerun after #2205) have
+  `ok = 1`, so the k of 10 behind `PILOT_K` and the decision table count only completed runs.
+- **Classification, before any outcome is read.** Each failed run is classed from its recorded error alone, by
+  `failure_class` below: `transport` (the worker's offline error; connection refused, reset or timed out; a DNS failure;
+  a failed fetch), `harness timeout` (no result within the run's time limit, which a long sleep can also cause), or
+  `other` (an HTTP status from the server, a launch failure, anything else). A harness timeout counts apart from
+  transport because the harness cannot tell a sleep from a model that never answers.
+- **Reruns (Shane, 2026-12-01).** Rerunning every failure until it completes would hide an arm that makes a model hang
+  or error more often, so: a `transport` failure is rerun without limit and never scored. A `harness timeout` or `other`
+  failure is rerun at most twice; a cell still failing after that enters the primary analysis as a failed run on every
+  outcome (recovered 0, and so on), and a sensitivity analysis reports the result without those cells. Failures per
+  class per model per arm are reported, with an exact stratified test of arm against failure, outside the Holm family.
+  The harness reruns within one invocation, by class, so one dropped tunnel does not cost the night.
+- **Sampling.** The extension sends no temperature, top_p, top_k or seed (only the context size, GPU layers, thinking
+  and the token cap), so every run samples at the served model's defaults. The harness records each model's served
+  parameters and digest at the start of every sitting and refuses a later sitting whose parameters or digest differ
+  from the first. **The sweep's claims hold at those defaults**, for those builds of the three models.
+- **The error text holds the server's address.** The extract for the sweep keeps the class, never the text, so no
+  address reaches a committed file.
+- **Resumption.** A run's cell is written only after it ends (run.mjs), so an interrupted sweep resumes from the cells
+  that finished, without rerunning or counting them twice, and a half-finished run leaves nothing. The cache key holds
+  the build's fingerprint, uncommitted edits included: every sitting runs the same commit with a clean tree, or the
+  cache does not match and everything runs again.
+- **Order.** Today the harness runs cells arm by arm (dimensions in declared order, then task, then repeat), with no
+  shuffle. **Rule: within a model, runs are interleaved across the three arms** (repeat r of every task in all three
+  arms before repeat r + 1), so a drift over the night or a resumed block falls on every arm alike. That needs an order
+  option in the harness, which lands, with its test, before the sweep runs.
+- **Awake and in sittings.** Each sitting runs under `caffeinate -i -s` (on AC power, lid open) and selects one model
+  with `--only model=<id>`, so the sweep can run in three sittings (pilot means, run time only: dsv4-flash about 4.6 h,
+  gemma4 5.6 h, qwen3.8 1.9 h).
+""")
+code("""
+import re
+TRANSPORT = re.compile(r"Couldn't reach the server at|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|"
+                       r"fetch failed|NetworkError|net::ERR_|socket hang up", re.I)
+HARNESS_TIMEOUT = re.compile(r"timed out after \\d+ ?ms with no agent-result", re.I)
+
+def failure_class(error):
+    # A failed run's class from its recorded error alone; None for a run that did not fail.
+    if not error:
+        return None
+    if TRANSPORT.search(str(error)):
+        return "transport"
+    if HARNESS_TIMEOUT.search(str(error)):
+        return "harness timeout"
+    return "other"
+
+def scored_rows(rows):
+    # The runs that completed (scored) and the failed ones by class (rerun, reported, never scored).
+    scored = [r for r in rows if r.get("ok") == 1]
+    failed = [dict(r, failure=failure_class(r.get("error")) or "other") for r in rows if r.get("ok") != 1]
+    return scored, failed
+
+# Guards. The error texts are the shapes the code writes, with the address replaced by <server>.
+assert failure_class("Couldn't reach the server at <server> (TypeError: Failed to fetch; 6 attempts, each failed after 4 s).") == "transport"
+assert failure_class("Error: connect ECONNREFUSED <server>") == "transport"
+assert failure_class("getaddrinfo ENOTFOUND <server>") == "transport"
+assert failure_class("timed out after 180000ms with no agent-result") == "harness timeout"
+assert failure_class("HTTP 400 from <server>: exceed_context_size") == "other"
+assert failure_class(None) is None
+_s, _f = scored_rows([{"ok": 1, "recovered": 0}, {"ok": 0, "recovered": 0, "error": "Error: connect ECONNRESET"}])
+assert len(_s) == 1 and [r["failure"] for r in _f] == ["transport"], "a transport failure is never scored as no recovery"
+assert len(scored_rows(PILOT_ROWS)[0]) == len(PILOT_ROWS) == 240, "every pilot run completed"
+
+# No pinned file (rows and provenance) carries an address: a URL, an IPv4 address, a tailnet name, or a host:port.
+ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://|\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b|\\.ts\\.net\\b|\\b[a-z][\\w.-]*:\\d{2,5}\\b(?![\\w])", re.I)
+assert ADDRESS.search("Couldn't reach the server at http://box:3000/api") and ADDRESS.search("box:11434") and not ADDRESS.search("gemma4:31b")
+for pinned in sorted((HERE / "data" / "secrets-section").glob("*.json")):
+    assert not ADDRESS.search(pinned.read_text()), f"{pinned.name} carries an address"
+""")
+
+md("""
 ## Recovery as a bound, beside the test
 
 The test on recovery asks whether a section lowers it. The bound asks how much it could lower it at most, which is what
@@ -898,13 +1005,19 @@ the arm), stratified on model, by the Miettinen-Nurminen score method with weigh
 restricted estimates come from Farrington and Manning's closed form. The score method stays valid at 10 of 10, where a
 Wald bound collapses to zero width.
 
+The bound is the score equation's root, found by Brent's method inside the grid step where the score crosses the
+critical value, so it is never rounded toward a margin. A committed guard checks one published value: 56/70 against
+48/80 at 97.5% gives 0.3382, Newcombe (1998)'s Miettinen-Nurminen limit (a bound read off the 0.001 grid gives 0.338
+and fails it).
+
 Below, by simulation with no true drop (each model's `none` rate drawn from its Jeffreys posterior, both arms at that
-rate), 4,000 sweeps per n: how far the bound reaches, and the chance it falls inside a margin of 0.10 or 0.15. Coverage
-is checked at no drop and at a drop of 0.10 in every model (clipped at 0): an exact 95% bound covers the true drop in
-95% of sweeps.
+rate), 20,000 sweeps per n, the seed reset for each n: how far the bound reaches, and the chance it falls inside a margin
+of 0.10 or 0.15. Coverage is checked at no drop and, over 4,000 sweeps, at a drop of 0.10 in every model (clipped at 0):
+a 95% bound covers the true drop in 95% of sweeps.
 """)
 code("""
 from scipy.stats import norm as _norm
+from scipy.optimize import brentq
 DGRID = np.linspace(-0.999, 0.999, 1999)
 
 def restricted_mle(x1, n1, x0, n0, d):
@@ -922,57 +1035,81 @@ def restricted_mle(x1, n1, x0, n0, d):
     p1 = np.clip(2 * u * np.cos(w) - b / (3 * a), 0, 1)
     return p1, np.clip(p1 - d, 0, 1)
 
-def recovery_drop_bound(x_arm, x_none, n_arm, n_none, level=0.95):
-    # One-sided upper bound on the common drop (none minus arm), stratified Miettinen-Nurminen score.
-    num, var = np.zeros_like(DGRID), np.zeros_like(DGRID)
+def mn_score(x_arm, x_none, n_arm, n_none, d):
+    # The stratified Miettinen-Nurminen score for a common difference d (arm minus none), at each d of an array.
+    d = np.atleast_1d(np.asarray(d, dtype=float))
+    num, var = np.zeros_like(d), np.zeros_like(d)
     for a, b, m1, m0 in zip(x_arm, x_none, n_arm, n_none):
         w, N = m1 * m0 / (m1 + m0), m1 + m0
-        p1, p0 = restricted_mle(a, m1, b, m0, DGRID)
-        num += w * (a / m1 - b / m0 - DGRID)
+        p1, p0 = restricted_mle(a, m1, b, m0, d)
+        num += w * (a / m1 - b / m0 - d)
         var += w * w * (p1 * (1 - p1) / m1 + p0 * (1 - p0) / m0) * N / (N - 1)
     with np.errstate(divide="ignore", invalid="ignore"):
-        z = np.where(var > 0, num / np.sqrt(var), np.sign(num) * np.inf)
-    ok = z <= _norm.ppf(level)
-    return -float(DGRID[ok.argmax()]) if ok.any() else -1.0
+        return np.where(var > 0, num / np.sqrt(var), np.where(num > 0, np.inf, np.where(num < 0, -np.inf, 0.0)))
+
+def recovery_drop_bound(x_arm, x_none, n_arm, n_none, level=0.95):
+    # One-sided upper bound on the common drop (none minus arm): the lower root of the score in the difference, found
+    # by Brent inside the first grid step where the score falls to the critical value.
+    zc = _norm.ppf(level)
+    ok = mn_score(x_arm, x_none, n_arm, n_none, DGRID) <= zc
+    if not ok.any():
+        return -1.0
+    i = int(ok.argmax())
+    if i == 0:
+        return float(-DGRID[0])
+    root = brentq(lambda d: float(mn_score(x_arm, x_none, n_arm, n_none, d)[0]) - zc, DGRID[i - 1], DGRID[i], xtol=1e-10)
+    return -root
+
+assert abs(recovery_drop_bound([48], [56], [80], [70], level=0.975) - 0.3382) < 1e-4, "Newcombe (1998), 56/70 vs 48/80"
 
 k_rec = np.array(PILOT_K["recovered / hidden-env"][0])
+N_CHOICES = (20, 30, 45, 60)
 bound_rows = []
-for n in (20, 30):
+for n in N_CHOICES:
+    brng = np.random.default_rng(SEED)
     nn = np.array([n] * 3)
-    b0, cover10 = [], 0
+    b0 = []
+    for _ in range(20000):
+        p0 = brng.beta(k_rec + 0.5, 10 - k_rec + 0.5)
+        b0.append(recovery_drop_bound(brng.binomial(nn, p0), brng.binomial(nn, p0), nn, nn))
+    cover10 = 0
     for _ in range(4000):
-        p0 = rng.beta(k_rec + 0.5, 10 - k_rec + 0.5)
-        b0.append(recovery_drop_bound(rng.binomial(nn, p0), rng.binomial(nn, p0), nn, nn))
+        p0 = brng.beta(k_rec + 0.5, 10 - k_rec + 0.5)
         p1 = np.clip(p0 - 0.10, 0, 1)
-        cover10 += recovery_drop_bound(rng.binomial(nn, p1), rng.binomial(nn, p0), nn, nn) >= (p0 - p1).mean()
+        cover10 += recovery_drop_bound(brng.binomial(nn, p1), brng.binomial(nn, p0), nn, nn) >= (p0 - p1).mean()
     b0 = np.array(b0)
-    bound_rows.append({"n per model per arm": n, "coverage, no drop": (b0 >= 0).mean(), "coverage, drop 0.10": cover10 / 4000,
+    bound_rows.append({"n per model per arm": n, "coverage, no drop": round((b0 >= 0).mean(), 3), "coverage, drop 0.10": round(cover10 / 4000, 3),
                        "median bound": round(float(np.median(b0)), 3), "90th percentile": round(float(np.quantile(b0, 0.9)), 3),
-                       "P(bound <= 0.10)": (b0 <= 0.10).mean(), "P(bound <= 0.15)": (b0 <= 0.15).mean()})
-pd.DataFrame(bound_rows).set_index("n per model per arm")
+                       "P(bound <= 0.10)": round((b0 <= 0.10).mean(), 3), "P(bound <= 0.15)": round((b0 <= 0.15).mean(), 3)})
+bounds = pd.DataFrame(bound_rows).set_index("n per model per arm")
+bounds
 """)
 
 md("""
-## A shipping rule: a PROPOSAL for Shane, not decided
+## The shipping rule (decided by Shane, 2026-12-01, before the sweep)
 
-**Proposed:** a section variant (`search` or `pointer`) ships if (1) its `placeholder` test on `attached-conn` rejects
-under Holm in the direction Shane names, and (2) the upper bound on its recovery drop above is inside the margin Shane
-sets. Anything else is exploratory. Neither is chosen here. `placeholder` is reported in this notebook as neutral (P7),
-so its direction is a choice too, not only the margin. Both are named constants with no default; the function below
-refuses to decide while either is unset.
+A section variant (`search` or `pointer`) ships if (1) its `placeholder` test on `attached-conn` rejects under Holm with
+`placeholder` going UP, and (2) the 95% upper bound on its recovery drop above is at most 0.10. Anything else is
+exploratory. `placeholder` was reported in the pilot as neutral (P7); its direction for this rule is Shane's choice, made
+here. The function below is the rule; the assertions under it pin it at the margin's edge and in each way it can fail.
 """)
 code("""
-RECOVERY_MARGIN = None          # Shane sets: the largest recovery drop a shipped variant may have (its 95% upper bound)
-PLACEHOLDER_DIRECTION = None    # Shane sets: "up" or "down", the direction of `placeholder` a shipped variant must show
+N_PER_MODEL_PER_ARM = 60        # Shane, 2026-12-01
+RECOVERY_MARGIN = 0.10          # Shane, 2026-12-01: the largest recovery drop a shipped variant may have (its 95% upper bound)
+PLACEHOLDER_DIRECTION = "up"    # Shane, 2026-12-01: the direction of `placeholder` a shipped variant must show
 
 def ships(placeholder_rejected: bool, placeholder_direction_seen: str, recovery_bound: float) -> str:
-    # The proposed rule; "undecided" while Shane has not set the margin or the direction.
+    # The rule; "undecided" only if the margin or the direction were ever unset again.
     if RECOVERY_MARGIN is None or PLACEHOLDER_DIRECTION is None:
         return "undecided: the margin and the direction are Shane's"
     ok = placeholder_rejected and placeholder_direction_seen == PLACEHOLDER_DIRECTION and recovery_bound <= RECOVERY_MARGIN
     return "ships" if ok else "exploratory"
 
-assert ships(True, "up", 0.05).startswith("undecided")
+assert ships(True, "up", 0.05) == "ships"
+assert ships(True, "up", 0.10) == "ships"            # at the margin: inside
+assert ships(True, "up", 0.1001) == "exploratory"    # past it
+assert ships(True, "down", 0.05) == "exploratory"    # the wrong direction
+assert ships(False, "up", 0.05) == "exploratory"     # no rejection
 """)
 
 md("""
@@ -1026,6 +1163,37 @@ for scope, tasks in SCOPES.items():
         row["EUR"] = round(by_model["Wh"].sum() / 1000 * EUR_PER_KWH, 2)
         cost_rows.append(row)
 pd.DataFrame(cost_rows).set_index(["scope", "n per model per arm"])
+""")
+
+md("""
+## Choosing n: four candidates side by side
+
+Shane chose n = 60 per model per arm from these rows (2026-12-01). For each n: what a common odds ratio must be to
+be detected with 80% power at 0.05/6 (and the rate difference it means per model), how often gemma4's stratum carries
+nothing (no effect), the recovery bound from above, and the cost of the two confirmatory tasks. The power figures use
+the grid and method of the power table, the seed reset for each n.
+""")
+code("""
+TESTS = (("placeholder rise", "placeholder / attached-conn", 1), ("placeholder drop", "placeholder / attached-conn", -1),
+         ("recovery drop", "recovered / hidden-env", -1))
+two = per[per.index.get_level_values("task").isin(SCOPES["two confirmatory tasks"])].groupby("model").sum()
+choose = []
+for n in N_CHOICES:
+    rng = np.random.default_rng(SEED)
+    row = {"n per model per arm": n}
+    for outcome in PILOT_K:
+        _, _, u = simulate(outcome, "a", 1.0, [n] * 3, rng)
+        row[f"gemma4 uninformative, {outcome.split(' ')[0]}"] = round(u[:, MODELS.index("gemma4")].mean(), 2)
+    for label, outcome, dirn in TESTS:
+        hit = next((th ** dirn for th in GRID if (simulate(outcome, "a", th ** dirn, [n] * 3, rng)[0] <= 0.05 / 6).mean() >= 0.80), None)
+        row[label] = None if hit is None else f"OR {hit:.3g} (" + ", ".join(f"{m} {rate_diff(outcome, j, hit):+.2f}" for j, m in enumerate(MODELS)) + ")"
+    b = bounds.loc[n]
+    row.update({"bound median": b["median bound"], "bound P(<= 0.10)": b["P(bound <= 0.10)"], "bound P(<= 0.15)": b["P(bound <= 0.15)"],
+                "run hours": round(two["sec"].sum() * 3 * n / 3600, 2), "kWh": round(two["Wh"].sum() * 3 * n / 1000, 2),
+                "EUR": round(two["Wh"].sum() * 3 * n / 1000 * EUR_PER_KWH, 2)})
+    choose.append(row)
+with pd.option_context("display.max_colwidth", 120):
+    display(pd.DataFrame(choose).set_index("n per model per arm").T)
 """)
 
 md("""
