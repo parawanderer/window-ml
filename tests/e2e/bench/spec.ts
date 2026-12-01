@@ -88,6 +88,26 @@ export interface BenchTask {
      * every ml.sh ask is denied. Needs a UI `surface`. Part of the task's hash.
      */
     shell?: { files?: Record<string, string>; manifests?: Record<string, unknown>[] };
+    /**
+     * Files attached to the run's first message, as a person attaches them from the HUD: the run's session holds them and
+     * a worker-hosted run's Python reads them under /files/attached/ (a text file the message can hold whole is also
+     * framed into it, FILE_INLINE_MAX). Needs a UI `surface`. Their bytes are part of the task's hash.
+     */
+    files?: { name: string; type: string; text: string }[];
+    /**
+     * Entries put in the SECRET REGISTRY before the run, as Settings, Secrets stores them (`ml_secret_registry` in
+     * `chrome.storage.local`): every crossing into a script or the model then scrubs each value to `[REDACTED:<NAME>]`.
+     * A fixture's value is a fixed fake string, never a real credential. Part of the task's hash (names and the values' sha).
+     */
+    secrets?: { name: string; value: string }[];
+    /**
+     * Files at rest in the run's `/files/agent/` before its first model call, keyed `agent/<path>` (the TEST-ONLY
+     * `agentFiles` of `__mlStartUserRunForTest`): a state no attachment produces, such as a hidden `.env` or a file whose
+     * registered value reads masked. Needs a UI `surface`. Part of the task's hash (paths and the texts' sha).
+     */
+    agentFiles?: Record<string, string>;
+    /** The page's viewport and device pixel ratio (Playwright's 1280 x 720 at 1 otherwise). Also an `apply` effect. */
+    display?: { width: number; height: number; dpr?: number };
     /** a SECOND measured turn in the same session */
     followup?: string;
     /**
@@ -211,6 +231,10 @@ export function defineInterview(def: Omit<InterviewDef, "kind">): InterviewDef {
 
 /** What a combination of dimension values DOES to a run. Returned by the spec's `apply`. */
 export interface CellEffects {
+    /** query parameters added to the task's `start` route for this cell (a page drawn per cell, e.g. a font size) */
+    startParams?: Record<string, string | number>;
+    /** the page's viewport and device pixel ratio for this cell (see BenchTask.display) */
+    display?: { width: number; height: number; dpr?: number };
     /**
      * esbuild `--define` values for a VARIANT BUILD of the extension. An experimental dimension belongs
      * here rather than in the product's config: the build takes ~25ms, and a hypothesis that may well
