@@ -113,7 +113,7 @@ test("RED TEAM: an authorization callback's URL reaches the model whole — the 
     assert.ok(await until(() => !r.live()), "the turn ends");
     assert.equal(r.adoptions(), 1, "the uncovered arrival passes: the run moved onto the tab");
     const last = readText(r.bodies().at(-1));
-    assert.match(last, /this run had no tab; its navigate opened tab "app\.example" \((https:\/\/app\.example\/callback\?code=CODE123&state=st456)\), and the run is on it now/,
+    assert.match(last, /this run had no tab; its navigate opened the tab at (https:\/\/app\.example\/callback\?code=CODE123&state=st456), and the run is on it now/,
         "MEASURED, for Shane: the note carries the landed URL with its query, so an authorization code is sent to the model");
     // What the card named, and nothing more: the person approved app.example/login.
     const card = r.cards().find((e) => e.tool === "navigate");
@@ -126,7 +126,7 @@ test("RED TEAM: a fragment is not withheld either — an implicit flow's access 
     await answerCard(r);
     assert.ok(await until(() => !r.live()), "the turn ends");
     const last = readText(r.bodies().at(-1));
-    assert.match(last, /\(https:\/\/app\.example\/start#access_token=TOK123&token_type=bearer&state=st456\)/,
+    assert.match(last, /the tab at https:\/\/app\.example\/start#access_token=TOK123&token_type=bearer&state=st456,/,
         "MEASURED, for Shane: navigatedNote takes the tab's URL whole, fragment included (the arrival judge unfragments it first)");
 });
 
@@ -140,7 +140,7 @@ test("RED TEAM: an identity-provider landing is an uncovered arrival — the run
     assert.equal(r.adoptions(), 1, "no policy covers idp.example, so the arrival passes (TABLESS_RUN.md, part 3)");
     assert.ok(r.pageCalls().some(([, m]) => m.payload.name === "scroll"), "the read ran on the page the tab landed on");
     assert.equal(r.cards().filter((e) => e.tool !== "navigate").length, 0, "and it was asked of nobody: an uncovered arrival raises no card, and a read-only call none of its own");
-    assert.match(readText(r.bodies().at(-1)), /its navigate opened tab "idp\.example" \(https:\/\/idp\.example\/auth\?client_id=c1&redirect_uri=/,
+    assert.match(readText(r.bodies().at(-1)), /its navigate opened the tab at https:\/\/idp\.example\/auth\?client_id=c1&redirect_uri=/,
         "the model is told it is on the identity provider, by its full URL");
     const arrival = (await r.runLog()).filter((e) => e.subsystem === "policy");
     assert.equal(arrival.length, 0, "no policy record: an uncovered arrival writes none");
