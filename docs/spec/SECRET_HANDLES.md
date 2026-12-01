@@ -1833,6 +1833,21 @@ Joined faking costs about 0.3 µs a cell and is nearly flat in F (the 2026-11-29
 300,000 joined cells: 91 ms at F = 1, 117 ms at F = 200). The Arrow handed over in place of a Parquet file is
 uncompressed and transferred to the Python worker, not copied.
 
+A text read whole (a `dereference` with no pipe, a stored text) is faked twice, once by `derefWhole`'s mask and once by
+the wire's answer. Measured 2026-12-01, Node on this laptop, F = 2, median of five runs of 20:
+
+| One faked megabyte | Per fake |
+| --- | --- |
+| ASCII, no match | 0.8 ms |
+| one non-ASCII character, no match | 1.8 ms |
+| mixed text with 100 matches | 2.6 ms |
+
+A whole dereference of a stored megabyte through the wire, including the read and the copy, costs about 8 to 10 ms a
+call (191 calls in a cell, ASCII and one non-ASCII character). Most of a fake is `byteString`, the bytes as one
+character per byte for the native search. It first built that string from character codes, at about 12 ms a megabyte
+and so 24 ms a call, and `tests/ml-wire.test.mjs`'s loop of unpiped dereferences ran past its 30 s cap on CI. It now
+decodes natively: all-ASCII bytes as they are, any other bytes widened to UTF-16 code units 0 to 255.
+
 **A cell a page started** (`ml.pythonExec` from a page script). The page supplied its hoisted rows, and it gets back the
 cell's `stdout`, `value` and `inputTables` as the cell saw them: the fakes. Nothing is restored on the way back, for two
 reasons:
@@ -1849,9 +1864,9 @@ reasons:
 - A value under 8 bytes, and any match that is not an occurrence, reads as `*` at its length. So two distinct short
   values of one length compare equal in code, and a join, a group or a `set` on them merges them.
 - A fake in code's output draws no pill and has no count line. Ruling 101 gives a fake no marker, so the person sees
-  `RDCT…` in a result with nothing marking it. Marking it for the person is an open design, owner to be assigned by the coordinator. Finding a
-  fake by matching text would break the pill's rule (a pill only at a recorded cut), since code that learned a session's
-  fake can print it and forge a pill.
+  `RDCT…` in a result with nothing marking it. Marking it for the person is an open design, owner to be assigned by the
+  coordinator. Finding a fake by matching text would break the pill's rule (a pill only at a recorded cut), since code
+  that learned a session's fake can print it and forge a pill.
 - A Parquet or Arrow table that holds a value and has a column of a type listed above, or a column name that holds a
   value, cannot be read by code at all.
 - A page with an approved origin can test a list of strings against the registered values in one call. Its own
@@ -1861,8 +1876,8 @@ reasons:
   are different forms of one value get different fakes, so the page does not learn that they belong together. Each
   call's fakes are its own (`page:<handle>`, a new handle per cell), so a fake is not compared across calls. Attempts
   are not bounded. The scrub's known limits state the one-guess form (a page's own text quoted back in an error); this
-  form tests a whole list per call, with no model in the loop. Whether it stays a limit, or a page's own hoisted rows
-  are served unfaked, is Shane's decision; e4's oracle row pins today's behaviour.
+  form tests a whole list per call, with no model in the loop. It stays a stated limit (Shane, 2026-12-01), and e4's
+  oracle row pins it.
 
 **Known limits.** This replaces, for code, "an approved script that reads it and transforms it before printing" (the
 scrub's known limits above). Code reads every worker-served input faked, so a value it transforms is the fake. What
