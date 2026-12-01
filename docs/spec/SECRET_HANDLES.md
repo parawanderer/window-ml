@@ -24,7 +24,7 @@ characters, matched as written and in its JSON, percent, base64 and shell forms)
 | A session row leaving the worker (lists, search, the hub, the HUD) | `[REDACTED:<NAME>]` | built (ruling 61) |
 | Bytes read from `/files` (`ml.fs`, Python's mount) | an occurrence of a registered value reads as its session fake, every other byte of a match as `*`, so sizes and offsets hold; a fake or marker written back to its own file is restored | built (#2205, rulings 100 and 101) |
 | A file's NAME under `/files` that holds a registered value | the listing shows it with its registered values masked, as the file block of the turn does, and a shown name opens its file | built (#2166) |
-| A GitHub token, registered or not | `[a GitHub token]`, by its shape | built, the one pattern there is |
+| A GitHub token, registered or not | `[a GitHub token]`, by its shape, in what crosses `scrubSecrets` (a tool result and an error bound for the model or a page, the stored render the sidebar and both exports draw) and in a file's name under `/files` (`maskName`); a file's bytes read from `/files` show it as `*`, and a live output's view (`forLive`) shows it until the step settles. Not in what the person or a page sends (the turn, its files' text, the page context, a page's own model request) until ruling 39's detector: "Known limits" below | built for those paths, the one pattern there is |
 | Any other unregistered key shape (`sk-`, `AKIA`, a JWT, a PEM block, URL userinfo) | the value | not built (scrub PR 2; ruling 39's detector for the person's input) |
 | A value in a password field of a page | the value | ruled (30), not built |
 | A value of a hidden file that a program the person allowed prints | the value, unless it is registered | open design ("Open questions", below) |
@@ -252,6 +252,11 @@ on real captured output in its PR.
   - what the run keeps beside a tool result (`forStored`, the loop's `scrubStored`): the tool's Out render, which the
     sidebar and both exports draw, and so a pointer's fuller capture, which a later `@tool:` read hands a script or the
     model. Every string in it is scrubbed as the result is, without the count line; image data is not scanned;
+  - the tool's In render, each place it is emitted: the in-flight step's (`preIn`), the approval card's and the settled
+    step's. A page-side render copies page text into it (an element's accessible name or text as an action's `target`,
+    an `elements` In's `items[].text`), and a fetch's redirected URL, a new tab's address, a setting card and a package
+    card are written there too. The whole descriptor crosses `forStored`, failing closed to none. A step stored before
+    this: "Sessions stored before this", below;
   - a nested ask as the step's event keeps it ([`sw-asks.ts`](../../src/sw/sw-asks.ts), `forStored` through
     `AskRun.keep`, ruled 2026-11-19): its facts, why it asks, the person's note and the call's outcome, each failing
     closed to withheld. The session server and so the chat page, the phone and a backfill, the store, the DevTools
@@ -395,11 +400,11 @@ line for what was cut inside. `strippedInside` reaches the chat page, the phone 
 - the JSON export carries the counts;
 - a step stored before it has none.
 
-Still without a pill: the stored Out render and `ml.sh` spans (`forStored`, each string scrubbed apart), the live stream
-(`forLive`, which scrubs after the stream's clip and holds a tail; the settled step draws the pill), session rows
-(`forRow`), the run log (`forPerson`), `ml.current.tasks`' tail column, the mount's stand-ins (rulings 100/101: a match
-that is an occurrence reads as its name's `RDCT…` fake, and one that is not, a form under 8 bytes, a GitHub token or a
-partial overlap, reads `*`; neither carries a marker, so neither draws a pill), and the config's `[API key]`
+Still without a pill: the stored In and Out renders and `ml.sh` spans (`forStored`, each string scrubbed apart), the
+live stream (`forLive`, which scrubs after the stream's clip and holds a tail; the settled step draws the pill), session
+rows (`forRow`), the run log (`forPerson`), `ml.current.tasks`' tail column, the mount's stand-ins (rulings 100/101: a
+match that is an occurrence reads as its name's `RDCT…` fake, and one that is not, a form under 8 bytes, a GitHub token
+or a partial overlap, reads `*`; neither carries a marker, so neither draws a pill), and the config's `[API key]`
 placeholders (not registered secrets).
 
 ## Open questions
@@ -741,6 +746,13 @@ held as `@file:"pasted text"` is the person's message and stays one row, scrubbe
 **Sessions stored before this.** A session stored before this lands holds the person's turns unscrubbed. Such a turn
 is scrubbed when it crosses to the model on a resume (`forModelHistory`), with every exemption absent, and is not
 rewritten at rest; re-scrubbing stored sessions is the later slice "The scrub as built" names.
+
+A step stored before its In render crossed the stored scrub keeps that In as the page drew it: an action's `target` (a
+selector's element and `@focus`), an `elements` In's `items[].text`, a fetch's redirected `target`, a new tab's address,
+a setting card and a package card can hold a registered value. The model never read it (a `@tool:<id>:in` read is the
+call's arguments), but three surfaces still show it: the sidebar, the JSON export and the Markdown/PDF export. What the
+person can do today: delete the session, or rotate the value. The later re-scrub of stored sessions covers the store,
+the view and both exports together.
 
 **What the model reads.** The placeholder in place, and one line after the turn in the wording tool results use
 (`redactedNote`), with names or kinds and a count, so the model does not think the person typed a placeholder.
