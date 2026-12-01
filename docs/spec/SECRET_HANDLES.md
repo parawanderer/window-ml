@@ -1904,7 +1904,9 @@ reasons:
   call's fakes are its own (`page:<handle>`, a new handle per cell), so a fake is not compared across calls. Attempts
   are not bounded. The scrub's known limits state the one-guess form (a page's own text quoted back in an error); this
   form tests a whole list per call, with no model in the loop. It stays a stated limit (Shane, 2026-12-01), and e4's
-  oracle row pins it.
+  oracle row pins it. A registry value is at least 8 characters (`REGISTRY_MIN_VALUE`), so a candidate equal to one
+  always comes back as a fake; a `*` comes back only for a config field's shorter form (the server's host name, from 4
+  characters, or the model filter's) or a GitHub token.
 
 **Known limits.** This replaces, for code, "an approved script that reads it and transforms it before printing" (the
 scrub's known limits above). Code reads every worker-served input faked, so a value it transforms is the fake. What
