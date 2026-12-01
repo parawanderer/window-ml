@@ -245,7 +245,7 @@ export function fakeStrings(strings: readonly string[], forms: readonly FakedFor
 /** Two keys of one object read the same once registered values are replaced, so the object cannot be served
  *  (ruling 133, "Object keys"). */
 export class FakedKeysClash extends Error {
-    constructor(path: string) { super(`the answer has two keys at ${path || "its top"} that read the same once registered values are replaced`); this.name = "FakedKeysClash"; }
+    constructor(path: string) { super(`the answer has two keys at ${path || "its top"} that read the same once registered values are replaced, so it is not read`); this.name = "FakedKeysClash"; }
 }
 
 /** Bytes masked as {@link fakeSecretBytes} masks them, in a copy. */

@@ -13,8 +13,23 @@ export class TableNotFaked extends Error {
     constructor(column: string, what: string) { super(`column ${column} is ${what}, which cannot be served with registered values replaced, so this table is not read.`); this.name = "TableNotFaked"; }
 }
 
-/** Arrow's type ids (apache-arrow's `Type` enum) for the kinds faked here. */
-const ARROW = { Binary: 4, Utf8: 5, LargeBinary: 19, LargeUtf8: 20, BinaryView: 23, Utf8View: 24, Dictionary: -1 } as const;
+/** Arrow's type ids (apache-arrow's `Type` enum, the base id a concrete type reports) by what this module does with
+ *  a column of that type. Every id is in exactly one list; an id in none (a run-end-encoded column, a type added
+ *  later) refuses the read. */
+const ARROW = {
+    /** Text, faked in place over the values joined: Utf8, LargeUtf8. */
+    text: new Set([5, 20]),
+    /** Bytes, faked in place value by value: Binary, LargeBinary, FixedSizeBinary. */
+    bytes: new Set([4, 19, 15]),
+    /** View types, whose short values sit inside the views: searched, and a value in one refuses the read. */
+    views: new Set([23, 24]),
+    /** Containers, whose children are visited: List, Struct, Union, FixedSizeList, Map, LargeList; a Dictionary (-1)
+     *  is visited through its dictionary. */
+    containers: new Set([12, 13, 14, 16, 17, 21, -1]),
+    /** Not searched (a stated limit: the scrub matches text, and a printed number still crosses the output scrub):
+     *  Null, Int, Float, Bool, Decimal, Date, Time, Timestamp, Interval, Duration. */
+    unsearched: new Set([1, 2, 3, 6, 7, 8, 9, 10, 11, 18]),
+} as const;
 
 /**
  * Fake the values of a variable-width column in place: each value's bytes, `offsets[i]` to `offsets[i + 1]`. Text is
@@ -60,18 +75,36 @@ const anyFaked = (strings: readonly string[], forms: readonly FakedForm[]): bool
 
 /** One node of a decoded Arrow column, as apache-arrow's `Data` holds it. */
 interface ArrowData {
-    type: { typeId: number; toString(): string };
+    type: { typeId: number; byteWidth?: number; toString(): string };
     offset: number; length: number;
     values?: Uint8Array; valueOffsets?: ArrayLike<number | bigint>;
     children?: ArrowData[];
     dictionary?: { data: ArrowData[] };
 }
 
+/** An Arrow field as the schema holds it: its name, its metadata, and its children's. */
+interface ArrowField { name: string; metadata?: Map<string, string>; type: { children?: readonly ArrowField[] } }
+
 /**
- * Fake an Arrow IPC table (file or stream) in place. Each Utf8 and LargeUtf8 column, a dictionary's values and those
- * nested in a list or a struct, is faked over its values joined; each Binary and LargeBinary value alone. A column
- * name, or a view type's value, that holds a value refuses the read; so does a column whose values the reader did not
- * read where they lie (a compressed body): a fake there would not reach the bytes handed over.
+ * Refuse a table whose column names or metadata hold a registered value: they reach the cell in the schema, where a
+ * fake cannot be put without rewriting it.
+ * @param names every column name, nested ones included
+ * @param metadata every metadata key and value, the schema's and each field's
+ * @param forms the session's forms with their fakes
+ * @throws {TableNotFaked} naming the first such name, or saying the metadata holds one
+ */
+function refuseHeldNames(names: readonly string[], metadata: readonly string[], forms: readonly FakedForm[]): void {
+    const faked = fakeStrings(names, forms);
+    const named = names.findIndex((n, i) => faked[i] !== n);
+    if (named >= 0) throw new TableNotFaked(JSON.stringify(faked[named]), "named with a registered value");
+    if (anyFaked(metadata, forms)) throw new TableNotFaked("metadata", "a schema's or a field's metadata holding a registered value");
+}
+
+/**
+ * Fake an Arrow IPC table (file or stream) in place. Every column is decided by its TYPE ({@link ARROW}): text and
+ * bytes are faked where they lie, nested ones included; a view type that holds a value, a column of a type in no list,
+ * and a column whose values the reader did not read where they lie (a compressed body) refuse the read, as does a
+ * column name or a metadata string that holds a value. Numbers, decimals, dates and booleans are not searched.
  * @param buffer the IPC bytes, changed in place
  * @param forms the session's forms with their fakes
  * @throws {TableNotFaked} as above
@@ -79,25 +112,29 @@ interface ArrowData {
 export async function fakeArrow(buffer: ArrayBuffer, forms: readonly FakedForm[]): Promise<void> {
     const { tableFromIPC, makeVector } = await import("apache-arrow");
     const table = tableFromIPC(new Uint8Array(buffer));
-    const names: string[] = [];
-    const nameAll = (fields: readonly { name: string; type: { children?: readonly { name: string; type: unknown }[] } }[]) => {
-        for (const f of fields) { names.push(f.name); if (f.type.children) nameAll(f.type.children as typeof fields); }
-    };
-    nameAll(table.schema.fields as never);
-    const named = names.findIndex((n, i) => fakeStrings(names, forms)[i] !== n);
-    if (named >= 0) throw new TableNotFaked(JSON.stringify(fakeSecretText(names[named], forms)), "named with a registered value");
+    const names: string[] = [], metadata: string[] = [];
+    const meta = (m: Map<string, string> | undefined) => { for (const [k, v] of m ?? []) metadata.push(k, v); };
+    const walk = (fields: readonly ArrowField[]) => { for (const f of fields) { names.push(f.name); meta(f.metadata); if (f.type.children) walk(f.type.children); } };
+    meta(table.schema.metadata);
+    walk(table.schema.fields as unknown as ArrowField[]);
+    refuseHeldNames(names, metadata, forms);
     const seen = new Set<unknown>();
     const visit = (d: ArrowData, column: string): void => {
         if (seen.has(d)) return;
         seen.add(d);
         const id = d.type.typeId;
-        if (id === ARROW.Utf8 || id === ARROW.LargeUtf8 || id === ARROW.Binary || id === ARROW.LargeBinary) {
-            if (!d.values || !d.valueOffsets) return;
+        if (ARROW.text.has(id) || ARROW.bytes.has(id)) {
+            if (!d.values) return;
             if (d.values.buffer !== buffer) throw new TableNotFaked(column, `${d.type} stored compressed`);
-            fakeSpans(d.values, d.valueOffsets, d.offset, d.offset + d.length, forms, id === ARROW.Utf8 || id === ARROW.LargeUtf8);
-        } else if (id === ARROW.Utf8View || id === ARROW.BinaryView) {
+            // A fixed-size binary has no offsets: value i is the `byteWidth` bytes at i × `byteWidth`.
+            const width = d.type.byteWidth ?? 0;
+            const offsets = id === 15 ? Float64Array.from({ length: d.offset + d.length + 1 }, (_, i) => i * width) : d.valueOffsets;
+            if (offsets) fakeSpans(d.values, offsets, d.offset, d.offset + d.length, forms, ARROW.text.has(id));
+        } else if (ARROW.views.has(id)) {
             const got = [...makeVector(d as never)].map((v) => v == null ? "" : typeof v === "string" ? v : new TextDecoder().decode(v as Uint8Array));
             if (anyFaked(got, forms)) throw new TableNotFaked(column, String(d.type));
+        } else if (!ARROW.containers.has(id) && !ARROW.unsearched.has(id)) {
+            throw new TableNotFaked(column, `${d.type}, a type this read does not search`);
         }
         for (const c of d.children ?? []) visit(c, column);
         for (const c of d.dictionary?.data ?? []) visit(c, column);
@@ -150,8 +187,11 @@ export async function fakeParquet(buffer: ArrayBuffer, forms: readonly FakedForm
     const tree = parquetSchema(meta);
     const columns = tree.children.map((c) => parquetKind(c.element, !c.children.length));
     const names = columns.map((c) => c.name);
-    const named = names.findIndex((n, i) => fakeStrings(names, forms)[i] !== n);
-    if (named >= 0) throw new TableNotFaked(JSON.stringify(fakeSecretText(names[named], forms)), "named with a registered value");
+    // Every name in the schema, nested ones included, and the file's key-value metadata (pandas' own among it).
+    const everyName: string[] = [];
+    const walk = (n: typeof tree) => { for (const c of n.children) { everyName.push(c.element.name); walk(c); } };
+    walk(tree);
+    refuseHeldNames(everyName, (meta.key_value_metadata ?? []).flatMap((kv) => [kv.key, kv.value ?? ""]), forms);
     const texty = columns.filter((c) => c.kind === "utf8" || c.kind === "binary" || c.kind === null);
     if (!texty.length) return { format: "parquet", buffer };
     const read = async (cols: string[]) => (await parquetReadObjects({ file: buffer, columns: cols, utf8: false })) as Record<string, unknown>[];

@@ -6,7 +6,7 @@ import { hasHeaderRow, looksArrowFile, looksParquet, parseDelimited, sniffDelimi
 import type { TableSource } from "../contract";
 import { WireError } from "../sw/ml-wire-serve";
 import { fakeStoredTable, TableNotFaked } from "./table-fake";
-import type { FakedForm } from "../secret-fake";
+import { fakeSecretText, type FakedForm } from "../secret-fake";
 
 type Cell = string | number | boolean | null;
 
@@ -70,7 +70,8 @@ export async function tableAnswerBytes(answer: unknown, deps: TableAnswerDeps): 
         } catch (e) {
             if (e instanceof TableNotFaked) {
                 const label = (a.value?.source as { label?: unknown } | undefined)?.label;
-                return fail("Failed", `ml.table(${JSON.stringify(typeof label === "string" ? label : String(data.label ?? ""))}): ${e.message}`);
+                // The source is the code's own text, faked too, so the refusal holds no registered value.
+                return fail("Failed", `ml.table(${JSON.stringify(fakeSecretText(typeof label === "string" ? label : String(data.label ?? ""), forms))}): ${e.message}`);
             }
             return fail("Failed", `ml.table could not read the stored table: ${(e as Error)?.message ?? e}`);
         }

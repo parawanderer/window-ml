@@ -258,6 +258,41 @@ test("Arrow: a column named with a registered value is refused, naming it by its
     await assert.rejects(fakeStoredTable("arrow-file", bufOf(tableToIPC(t, "file")), FORMS), (e) => e instanceof TableNotFaked && e.message.includes(fakeOf) && !e.message.includes(VALUE));
 });
 
+test("Arrow: a value split across two adjacent cells is faked in neither, and no cell is changed by its neighbour", async () => {
+    const half = VALUE.length / 2;
+    const cells = ["filler", VALUE.slice(0, half), VALUE.slice(half), "filler"];
+    const t = tableFromArrays({ token: vectorFromArray(cells, new Utf8()) });
+    const out = await fakeStoredTable("arrow-file", bufOf(tableToIPC(t, "file")), FORMS);
+    assert.deepEqual([...tableFromIPC(new Uint8Array(out.buffer)).getChild("token")], cells, "each cell as a read of it alone, which matches nothing");
+    const whole = tableFromArrays({ token: vectorFromArray(["x", VALUE, "y"], new Utf8()) });
+    const w = await fakeStoredTable("arrow-file", bufOf(tableToIPC(whole, "file")), FORMS);
+    assert.deepEqual([...tableFromIPC(new Uint8Array(w.buffer)).getChild("token")], ["x", fakeOf, "y"], "the neighbours of a faked cell are untouched");
+});
+
+test("Arrow: a FixedSizeBinary column is faked value by value; metadata holding a value refuses the read", async () => {
+    const { FixedSizeBinary, Field, Schema, Table, RecordBatch, makeData, Struct } = await import("apache-arrow");
+    const width = new TextEncoder().encode(VALUE).length;
+    const values = new Uint8Array(width * 3);
+    values.set(new TextEncoder().encode("x".repeat(width)), 0);
+    values.set(new TextEncoder().encode(VALUE), width);
+    values.set(new TextEncoder().encode("y".repeat(width)), width * 2);
+    const type = new FixedSizeBinary(width);
+    const field = new Field("fsb", type, false);
+    const ipcOf = (schema) => bufOf(tableToIPC(new Table([new RecordBatch(schema, makeData({ type: new Struct(schema.fields), length: 3, nullCount: 0, children: [makeData({ type, length: 3, nullCount: 0, data: values })] }))]), "file"));
+    const out = await fakeStoredTable("arrow-file", ipcOf(new Schema([field])), FORMS);
+    const col = tableFromIPC(new Uint8Array(out.buffer)).getChild("fsb");
+    assert.equal(new TextDecoder().decode(col.get(1)), fakeOf);
+    assert.equal(new TextDecoder().decode(col.get(0)), "x".repeat(width));
+    await assert.rejects(fakeStoredTable("arrow-file", ipcOf(new Schema([field], new Map([["note", `a ${VALUE}`]]))), FORMS), (e) => e instanceof TableNotFaked && /metadata/.test(e.message) && !e.message.includes(VALUE));
+    const tagged = new Field("fsb", type, false, new Map([[VALUE, "1"]]));
+    await assert.rejects(fakeStoredTable("arrow-file", ipcOf(new Schema([tagged])), FORMS), (e) => e instanceof TableNotFaked && /metadata/.test(e.message));
+});
+
+test("Parquet: key-value metadata holding a value refuses the read, even when no cell holds one", async () => {
+    const pq = parquetWriteBuffer({ columnData: [{ name: "token", data: ["filler"], type: "STRING" }], kvMetadata: [{ key: "note", value: `a ${VALUE}` }] });
+    await assert.rejects(fakeStoredTable("parquet", pq, FORMS), (e) => e instanceof TableNotFaked && /metadata/.test(e.message) && !e.message.includes(VALUE));
+});
+
 test("Parquet: handed over as it is when no cell holds a value; as an Arrow stream, faked, when one does", async () => {
     const clean = parquetWriteBuffer({ columnData: [{ name: "order", data: order, type: "INT64" }, { name: "token", data: token.map(() => "filler"), type: "STRING" }] });
     const c = await fakeStoredTable("parquet", clean, FORMS);

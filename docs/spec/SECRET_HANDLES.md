@@ -1684,6 +1684,12 @@ transforms is the fake. BUILT.
 **A read of the live page stays raw.** Model-written `exec` reading the page sees the page's own text, unfaked, and a
 page-built run's page still holds the real rows it hoisted. The worker serves neither, so neither is covered.
 
+**A page-hosted run's pointers are not faked** (ruled (b), coordinator, 2026-12-01). A run whose loop lives in the page
+(`window.ml.agent`, `ml-agent-run.ts`) keeps its pointers in the page, holding what the page was answered: a `fetch_url`
+answer's `data` to a page is not scrubbed (the scrub's known limits above). So code that run executes in the page's main
+world reads them unfaked. The same read in a run the worker hosts is faked ("Where the mask sits", 4). e4's row 1h pins
+both.
+
 **The inputs.** All of these are faked:
 - `ml.table` of a page table, of a URL in the run's fetch cache, of a stored whole (`@tool:` past the preview), or of a
   Google Sheet.
@@ -1749,10 +1755,21 @@ behind those places.
    `table-fake.ts` `fakeStoredTable`). The forms come from `FILES_SECRET_FORMS` under the client's key. The store keeps
    what the server sent: delimited text, Arrow (file or stream) or Parquet.
    - *Delimited text* is faked in place with `fakeSecretBytes`.
-   - *Arrow* is faked in place. apache-arrow's IPC reader hands out views onto the bytes it was given, and a fake keeps
-     its value's byte length, so each value is overwritten where it lies and no offset moves. This covers each Utf8 and
-     LargeUtf8 column, a dictionary's values, and strings nested in a list or a struct, faked over their values joined;
-     and each Binary and LargeBinary value, faked alone. Nothing is decoded into rows or encoded again.
+   - *Arrow* is faked in place. apache-arrow's IPC reader hands out views onto the bytes it was given, and every fake
+     has its value's byte length (a fake is drawn at the form's UTF-8 length, and a match that is not an occurrence
+     becomes as many `*` bytes), so each value is overwritten where it lies and no offset moves. A match never spans two
+     cells: text values are joined by NUL with no form holding NUL, and bytes are faked value by value, so a value split
+     across two adjacent cells is not faked in either, which is the stated limit below, and no cell is changed by a
+     match in its neighbour. Every column is decided by its Arrow TYPE (`table-fake.ts` `ARROW`), each type in exactly
+     one list:
+     - searched as text, joined, in place: Utf8, LargeUtf8;
+     - searched as bytes, value by value, in place: Binary, LargeBinary, FixedSizeBinary;
+     - searched, and a value in one refuses the read: Utf8View, BinaryView (their short values sit inside the views);
+     - visited through their children, so each of the types above nested under them is handled as it is at the top:
+       List, LargeList, FixedSizeList, Struct, Map, Union, and a Dictionary through its dictionary;
+     - not searched: Null, Int, Float, Bool, Decimal, Date, Time, Timestamp, Interval, Duration (a stated limit, below);
+     - any other type (run-end-encoded, a type added later) refuses the read.
+     Nothing is decoded into rows or encoded again.
    - *Parquet* is handed over as it is when no string or binary cell holds a registered value: its string and binary
      columns are decoded with `hyparquet` and checked. When a cell does hold one, the whole table is decoded, faked, and
      handed to the cell as an Arrow IPC stream built from the decoded columns. The cell gets a table either way, never
@@ -1772,12 +1789,15 @@ back by their offsets, not by a split, so a value holding a NUL byte keeps its p
 *Binary cells.* An Arrow Binary column, and a Parquet `BYTE_ARRAY` column with no string annotation (read as bytes,
 `utf8: false`), are faked value by value with `fakeSecretBytes`. Bytes cannot be joined, since any byte may occur.
 
-*Where a fake cannot be put.* The read is refused, and nothing is served unfaked, in three cases:
+*Where a fake cannot be put.* The read is refused, and nothing is served unfaked, in these cases:
 - A Parquet table holds a value and has a column with no lossless Arrow form here: a decimal, a date or time, an INT96,
   a fixed-length array, an integer of another width, or a nested or repeated column.
-- An Arrow column's values were not read where they lie (a compressed body), or a view type (Utf8View, BinaryView) holds
-  a value.
-- Either format has a column name that holds a value.
+- An Arrow column's values were not read where they lie (a compressed body), a view type holds a value, or a column is
+  of a type in none of the lists above.
+- Either format has a column name, nested ones included, that holds a value.
+- Metadata holds a value: an Arrow schema's or a field's metadata (key or value), or a Parquet file's key-value metadata
+  (pandas' own among it). They reach the cell in the schema, where a fake cannot be put without rewriting it, so they
+  are searched and refuse rather than being faked.
 
 The refusal reads "ml.table(<source>): column <name> is <type>, which cannot be served with registered values replaced,
 so this table is not read."
@@ -1787,8 +1807,8 @@ session with no forms" is not the condition: a cell that holds a value is.
 
 *Object keys.* Two keys of one object can fake to the same text: two distinct values under 8 bytes, of one length, both
 read as the same `*` run. They are not merged, and neither is dropped. The answer fails with "the answer has two keys at
-<path> that read the same once registered values are replaced" (`FakedKeysClash`). A table's column names are a list, so
-two such names are both kept, as written.
+<path> that read the same once registered values are replaced, so it is not read" (`FakedKeysClash`). A table's column
+names are a list, so two such names are both kept, as written.
 
 *Unreadable forms.* Every read in the list above fails with "the registered secrets could not be read, so this read is
 withheld.", and no value crosses, as for an attached file.
@@ -1837,8 +1857,10 @@ reasons:
 **Known limits.** This replaces, for code, "an approved script that reads it and transforms it before printing" (the
 scrub's known limits above). Code reads every worker-served input faked, so a value it transforms is the fake. What
 reaches code unfaked:
-- A value no form matches: an all-digit registered value held in a number cell (a number is not a string, and is passed
-  as it is), a value split across two cells or two answers, or a spelling not among its forms.
+- A value no form matches: a value split across two cells or two answers, or a spelling not among its forms.
+- A value held as a number, a decimal, a date or a boolean (an all-digit registered value in a number column, say):
+  these columns are not searched, since the scrub matches text and such a cell is not text. A cell that prints one still
+  crosses the output scrub, which matches its printed text.
 - An error's text. It crosses through `forPage`, not through the fake, and holds only what the worker or the code wrote.
 - The live page, as stated above.
 
