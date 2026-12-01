@@ -210,8 +210,9 @@ Learned against real servers.
 - Cross-origin `<img>` without CORS **taints the canvas**, so pixel readback
   fails even for already-rendered images — hence image fetching goes through the
   background worker, not a canvas.
-- `sampling` placement (`applySampling`, values vetted by `validSampling`, which drops what is not a finite number in
-  range): the ollama route puts all six in `options` (`temperature`, `top_k`, `top_p`, `min_p`, `seed`,
+- `sampling` placement (`applySampling`; `samplingIssue` (contract-chat.ts) refuses an unknown key, a wrong type or a
+  value out of range, on the page in `ml.chat`/`createChat`/`ml.step`/`ml.agent`, in `prepareRequest` and in the
+  START_RUN payload check, so a bad value is never sent as the server's default while reported as set): the ollama route puts all six in `options` (`temperature`, `top_k`, `top_p`, `min_p`, `seed`,
   `repeat_penalty`). The openai route puts all six in `params`, the channel `num_ctx` and `think` use: OpenWebUI's
   `apply_params_to_form_data` moves `params` into `options` for a model it serves from Ollama (where a top-level
   `temperature`, `top_p` or `seed` is dropped by `convert_payload_openai_to_ollama`), and copies each to the top level

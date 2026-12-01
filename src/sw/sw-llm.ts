@@ -9,6 +9,7 @@ import type { JsonSchema } from "../contract";
 import { clipClear, secretsOf } from "../secret-scrub";   // a quoted body is cut clear of the config's secrets
 import type { MlConfig, ApiFormat, ProtoMode } from "../contract/contract-config";
 import type { NeutralMessage, ToolCall, LlmResult, TokenUsage, GenPhase, Sampling } from "../contract/contract-chat";
+import { samplingIssue } from "../contract/contract-chat";
 import type { LoadedModel, ServerTool } from "../contract/contract-server";
 import type { LiveToolCall } from "../contract/contract-debug";
 import type { FetchLlmPayload } from "../contract/contract-messages";
@@ -18,25 +19,6 @@ import { generatesText, producesEmbeddings } from "../contract/contract-server";
 import { loadedFrom } from "../resource/resource-events";
 import { createFrameReader } from "../protostream";
 import { Frame } from "../proto/chat.gen";
-
-/** The sampling settings that are usable: a finite number in range per key, `seed` an integer. Anything else (a
- *  string, NaN, an object, a value out of range) is dropped without a word, so a bad value costs that one setting and
- *  never the call.
- *  @param raw what the caller passed as `sampling`
- *  @returns the kept keys, or null when none is left */
-export function validSampling(raw: unknown): Sampling | null {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-    const r = raw as Record<string, unknown>;
-    const out: Sampling = {};
-    const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-    if (num(r.temperature) && r.temperature >= 0) out.temperature = r.temperature;
-    if (num(r.topK) && Number.isInteger(r.topK) && r.topK >= 0) out.topK = r.topK;
-    if (num(r.topP) && r.topP >= 0 && r.topP <= 1) out.topP = r.topP;
-    if (num(r.minP) && r.minP >= 0 && r.minP <= 1) out.minP = r.minP;
-    if (num(r.seed) && Number.isInteger(r.seed)) out.seed = r.seed;
-    if (num(r.repeatPenalty) && r.repeatPenalty > 0) out.repeatPenalty = r.repeatPenalty;
-    return Object.keys(out).length ? out : null;
-}
 
 // The wire body we assemble for a chat request (grows per format/options).
 interface ChatBody {
@@ -746,9 +728,11 @@ export async function prepareRequest(payload: FetchLlmPayload, signal?: AbortSig
         format.applyMaxTokens(body, config.agentStepMaxTokens);
     }
 
-    // Sampling: only the keys that survive validation, placed per format (applySampling).
-    const sampling = validSampling(payload.sampling);
-    if (sampling) format.applySampling(body, sampling);
+    // Sampling: refused when any key is unknown, the wrong type or out of range (samplingIssue), never sent as the
+    // server's default while reported as set; otherwise every key given is placed per format (applySampling).
+    const samplingProblem = samplingIssue(payload.sampling);
+    if (samplingProblem) throw new Error(samplingProblem);
+    if (payload.sampling && Object.values(payload.sampling).some((v) => v !== undefined)) format.applySampling(body, payload.sampling);
 
     // Ollama runtime options: context window (num_ctx) + GPU layers (num_gpu, 0 =
     // force CPU). extend:"utility" fills these from the utility-model config;

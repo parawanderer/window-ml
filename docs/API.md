@@ -42,7 +42,7 @@ different endpoints — so no single format does everything:
 | Feature | OpenWebUI (`openai`) | Ollama-native (`ollama`) |
 | --- | :---: | :---: |
 | Chat · streaming (`onToken`) · structured output (`schema`) | ✅ | ✅ |
-| `think` · `maxTokens` · vision/OCR (`ml.read`) · client-side tools (`ml.step`/`ml.agent`) | ✅ | ✅ |
+| `think` · `maxTokens` · `sampling` · vision/OCR (`ml.read`) · client-side tools (`ml.step`/`ml.agent`) | ✅ | ✅ |
 | Server-side tools (`toolIds`) · RAG · web search · `sources` provenance | ✅ | ❌ |
 | `numCtx` (context window) · `numGpu:0` (Force-CPU, incl. `extend:"utility"`) | ✅² | ✅ |
 | VRAM readout / evict (`ml.ps` / `ml.unload`) | ✅¹ | ✅¹ |
@@ -96,10 +96,22 @@ Options (all optional, both for `chat` and `createChat`):
   `num_predict`); `null` omits it. Bounds a runaway generation so it can't peg
   the model. `ml.agent`'s auto-wired vision tool caps itself this way by default.
 - `sampling` — how the model picks tokens: `{ temperature?, topK?, topP?, minP?, seed?, repeatPenalty? }`.
-  `temperature` >= 0 (0 is greedy), `topK` integer >= 0, `topP` and `minP` in [0, 1], `seed` an integer
-  (fixes the random draw, for repeatable runs), `repeatPenalty` > 0 (above 1 discourages repeats). An absent key
-  leaves the server's default; a value of the wrong type or out of range is dropped without an error; `null`
-  sends none. Also accepted by `ml.step` and `ml.agent` (every step). `createChat` keeps it for each turn.
+  `temperature` >= 0 (0 asks for the most likely token each time), `topK` integer >= 0 (0 turns the limit off),
+  `topP` and `minP` in [0, 1], `seed` an integer, `repeatPenalty` > 0 (above 1 discourages repeats). An absent key
+  is not sent, so the server's default applies; `null` sends none. An unknown key, a value of the wrong type or one
+  out of range rejects the call with a `TypeError` naming the field and its range, and nothing is sent. Also
+  accepted by `ml.step` and `ml.agent` (every step). `createChat` keeps it for each turn.
+
+  Both API formats send every key given, under the same wire names: `temperature`, `top_k`, `top_p`, `min_p`,
+  `seed`, `repeat_penalty`. `ollama` puts them in the request's `options`; `openai` puts them in `params`, which
+  OpenWebUI moves into `options` for a model it serves from Ollama and copies to the top level of the request for
+  any other connection. No key is dropped on the way out. A server that refuses a key (some cloud models refuse
+  `temperature`, or `temperature` with `topP`; an OpenAI-style provider may not know `top_k`, `min_p` or
+  `repeat_penalty`) answers with its own error, which reaches the caller scrubbed like any server error; nothing
+  retries without the key.
+
+  A seed is a request, not a guarantee: the same seed and settings ask the server for the same draw, but a server
+  may ignore the seed, and batching, a different quantisation or GPU arithmetic can still change a reply.
 - `extend` — config profile this call inherits: `"default"` (the saved default
   model — same as omitting it) or `"utility"` (the small **utility model** plus
   its saved context/Force-CPU). Works as `{ ...profile, ...explicit }`: an

@@ -1,6 +1,7 @@
 // run-payload-check.ts — the shape a page's run-control payload (START_RUN, RESUME_RUN, INJECT_MESSAGE, PAGE_CANCEL_RUN) must have before the worker registers anything for it.
 
 import { LEXICAL_METRICS } from "../contract/contract-config";
+import { samplingIssue } from "../contract/contract-chat";
 
 /** The bounds a run-control payload is held to. Each is well past what `startPayload` (run-assembly.ts) builds. */
 export const RUN_PAYLOAD_LIMITS = {
@@ -88,7 +89,7 @@ const rebuild = shape({
  *  only, so an unknown value shows and blocks the gate as "ui" does (redteam-page-run-builtby.test.mjs). */
 const START_FIELDS: Record<string, Check> = {
     runId: (v, at) => runIdError(v, at), task: str, systemPrompt: str, tools: listOf(RUN_PAYLOAD_LIMITS.tools, tool),
-    model: optional(strOrNull), think: optional(boolOrNull), sampling: optional(obj), display: optional(obj), origin: optional(obj), builtBy: optional(oneOf(["worker"])),
+    model: optional(strOrNull), think: optional(boolOrNull), sampling: optional((v, at) => samplingIssue(v, at)), display: optional(obj), origin: optional(obj), builtBy: optional(oneOf(["worker"])),
     stream: optional(bool), autoApprovePython: optional(bool), autoApproveReadonly: optional(bool),
     // Retired (a same-origin as-you fetch is free, docs/spec/POLICIES.md "One free tier"): still accepted, and dropped, so a
     // run persisted before the upgrade resumes.

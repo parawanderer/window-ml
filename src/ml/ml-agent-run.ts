@@ -26,7 +26,7 @@ import { makeBackgroundTaskPromise } from "../bridge";
 import { BUILD_INFO } from "../build-info.gen";
 import { setCdpEnabled } from "../tools/builtin-tools";
 import { agentRegistry, resetSubcallUsage, handleRegistry, emitDebug, enterAgentRun, exitAgentRun, subcallUsage } from "../bus";
-import { type MlApi, type MlTool, type ApprovalRequest, type ApprovalDecision, type AgentResult, shortHash, type MlAgentHandle, type NeutralMessage, type RenderDescriptor, type ToolFeedback, type TokenUsage, hintSession, type DerefRead, type ToolRenderInput, outputCapEscalated, type Sampling } from "../contract";
+import { type MlApi, type MlTool, type ApprovalRequest, type ApprovalDecision, type AgentResult, shortHash, type MlAgentHandle, type NeutralMessage, type RenderDescriptor, type ToolFeedback, type TokenUsage, hintSession, type DerefRead, type ToolRenderInput, outputCapEscalated, type Sampling, assertSampling } from "../contract";
 import { pageWorldRefusal } from "../tools/tool-details";
 import { setPierceClosedShadow, externalSheetIds, isCurrentPage, elLine, errText } from "../dom/dom";
 import { type AgentControl, sameOriginNav, sameOriginFetch } from "./ml-agent";
@@ -148,6 +148,7 @@ export const agent = async function(this: MlApi, task: string, { host = null, to
      *  worker hosts it, which needs the site's agent level. */
     host?: "page" | null;
 } = {}): Promise<AgentResult> {
+    assertSampling("ml.agent", sampling);
     // Resume a run held in this tab: reuse its stored loop (same toolset/system/model +
     // accumulated messages), appending `task` as a follow-up user turn under the SAME hash,
     // so the sidebar/HUD keep it as one conversation. Only page-hosted runs register here;

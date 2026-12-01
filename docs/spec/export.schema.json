@@ -271,10 +271,10 @@
     },
     "Sampling": {
       "type": "object",
-      "description": "How the model picks each next token. Every field is optional and an absent one leaves the server's own default, so `{ temperature: 0, seed: 1 }` is a repeatable run. A value of the wrong type or out of range is dropped by the worker, never an error.",
+      "description": "How the model picks each next token. Every field is optional and an absent one is not sent, so the server's own default applies. A value of the wrong type or out of range, or an unknown key, rejects the call with an error naming the field. Both API formats send all six (docs/API.md). A server that refuses a key answers with its own error, which reaches the caller like any server error; nothing retries without the key.",
       "properties": {
         "temperature": {
-          "description": "randomness of each pick, >= 0; 0 is greedy, higher is more varied",
+          "description": "randomness of each pick, >= 0; 0 asks for the most likely token each time, higher is more varied",
           "type": "number"
         },
         "topK": {
@@ -290,7 +290,7 @@
           "type": "number"
         },
         "seed": {
-          "description": "integer random seed; the same seed with the same prompt and settings repeats the reply (on a server that honours it)",
+          "description": "integer random seed. The same seed and settings ask the server for the same draw; a server may ignore it, and batching, another quantisation or GPU arithmetic can still change the reply",
           "type": "number"
         },
         "repeatPenalty": {

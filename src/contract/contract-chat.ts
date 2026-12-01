@@ -224,11 +224,12 @@ export interface LlmResult {
  *  Explicit options always override the profile ({ ...profile, ...explicit }). */
 export type ExtendProfile = "default" | "utility";
 
-/** How the model picks each next token. Every field is optional and an absent one leaves the server's own default,
- *  so `{ temperature: 0, seed: 1 }` is a repeatable run. A value of the wrong type or out of range is dropped by the
- *  worker, never an error. */
+/** How the model picks each next token. Every field is optional and an absent one is not sent, so the server's own
+ *  default applies. A value of the wrong type or out of range, or an unknown key, rejects the call with an error naming
+ *  the field. Both API formats send all six (docs/API.md). A server that refuses a key answers with its own error,
+ *  which reaches the caller like any server error; nothing retries without the key. */
 export interface Sampling {
-    /** randomness of each pick, >= 0; 0 is greedy, higher is more varied */
+    /** randomness of each pick, >= 0; 0 asks for the most likely token each time, higher is more varied */
     temperature?: number;
     /** pick only among the K most likely tokens, an integer >= 0; 0 turns the limit off */
     topK?: number;
@@ -236,10 +237,49 @@ export interface Sampling {
     topP?: number;
     /** drop tokens less likely than this fraction of the most likely one, in [0, 1] */
     minP?: number;
-    /** integer random seed; the same seed with the same prompt and settings repeats the reply (on a server that honours it) */
+    /** integer random seed. The same seed and settings ask the server for the same draw; a server may ignore it, and
+     *  batching, another quantisation or GPU arithmetic can still change the reply */
     seed?: number;
     /** penalty on repeating tokens already in the text, > 0; 1 is none, above 1 discourages repeats */
     repeatPenalty?: number;
+}
+
+/** Each sampling key with the range it must be in, as the error names it. */
+const SAMPLING_RANGES: Record<keyof Sampling, [(n: number) => boolean, string]> = {
+    temperature: [(n) => n >= 0, "a number >= 0"],
+    topK: [(n) => Number.isInteger(n) && n >= 0, "an integer >= 0"],
+    topP: [(n) => n >= 0 && n <= 1, "a number in [0, 1]"],
+    minP: [(n) => n >= 0 && n <= 1, "a number in [0, 1]"],
+    seed: [(n) => Number.isInteger(n), "an integer"],
+    repeatPenalty: [(n) => n > 0, "a number > 0"],
+};
+
+/**
+ * What is wrong with a `sampling` option, or null when it may be sent: null and undefined send none; otherwise a plain
+ * object whose every key is one of the six with a finite number in its range. The page side (ml.chat, ml.step,
+ * ml.agent) and the worker both call this, so a bad value is refused wherever it enters, never sent as the server's
+ * default while reported as set.
+ * @param raw what the caller passed
+ * @param at the option's name in the message
+ * @returns the first problem, naming the field and its range, or null
+ */
+export function samplingIssue(raw: unknown, at = "sampling"): string | null {
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw !== "object" || Array.isArray(raw)) return `${at} must be an object of temperature, topK, topP, minP, seed, repeatPenalty`;
+    for (const [k, v] of Object.entries(raw)) {
+        if (v === undefined) continue;
+        const range = Object.prototype.hasOwnProperty.call(SAMPLING_RANGES, k) ? SAMPLING_RANGES[k as keyof Sampling] : null;
+        if (!range) return `${at}.${k} is not a sampling setting (temperature, topK, topP, minP, seed, repeatPenalty)`;
+        if (typeof v !== "number" || !Number.isFinite(v) || !range[0](v)) return `${at}.${k} must be ${range[1]} (got ${typeof v === "number" ? v : typeof v})`;
+    }
+    return null;
+}
+
+/** Throw a TypeError naming the call when `sampling` is not one that may be sent ({@link samplingIssue}): a bad argument,
+ *  refused before anything reaches the worker. */
+export function assertSampling(call: string, sampling: unknown): void {
+    const problem = samplingIssue(sampling);
+    if (problem) throw new TypeError(`${call}: ${problem}`);
 }
 
 /** Everything a chat call can be asked for: which model, how much context, whether to stream, what shape to

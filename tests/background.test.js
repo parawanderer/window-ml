@@ -5226,6 +5226,18 @@ test("sampling: the openai format puts all six keys in params, none top-level (O
     for (const k of ["temperature", "top_k", "top_p", "min_p", "seed", "repeat_penalty"]) assert.ok(!(k in body), `${k} not top-level`);
 });
 
+// One row per format per key: the wire name and channel docs/API.md states for each.
+const SAMPLING_WIRE = [["temperature", "temperature", 0.3], ["topK", "top_k", 20], ["topP", "top_p", 0.8], ["minP", "min_p", 0.1], ["seed", "seed", 11], ["repeatPenalty", "repeat_penalty", 1.2]];
+for (const [fmt, cfg, channel] of [["ollama", ollamaCfg, "options"], ["openai", {}, "params"]]) {
+    for (const [key, wire, value] of SAMPLING_WIRE) {
+        test(`sampling: ${fmt} sends ${key} alone as ${channel}.${wire}`, async () => {
+            const body = await sendSampling(cfg, { [key]: value });
+            assert.deepEqual(body[channel], { [wire]: value });
+            assert.ok(!(wire in body), `${wire} not top-level`);
+        });
+    }
+}
+
 test("sampling: only the keys that are set are sent, and temperature 0 and seed 0 count as set", async () => {
     const o = await sendSampling(ollamaCfg, { temperature: 0, seed: 0 });
     assert.deepEqual(o.options, { temperature: 0, seed: 0 });
@@ -5233,17 +5245,29 @@ test("sampling: only the keys that are set are sent, and temperature 0 and seed 
     assert.deepEqual(b.params, { temperature: 0, seed: 0 });
 });
 
-test("sampling: wrong types and out-of-range values are dropped, never thrown", async () => {
-    const bad = { temperature: -1, topK: 1.5, topP: 1.5, minP: -0.1, seed: 1.5, repeatPenalty: 0 };
-    for (const cfg of [{}, ollamaCfg]) {
-        const body = await sendSampling(cfg, bad);
-        for (const k of ["temperature", "top_p", "top_k", "min_p", "seed", "repeat_penalty", "params", "options"]) assert.ok(!(k in body), `${k} dropped`);
+test("sampling: an unknown key, a wrong type or an out-of-range value is refused with an error naming the field, and nothing is sent", async () => {
+    const cases = [
+        [{ temperature: -1 }, /sampling\.temperature must be a number >= 0 \(got -1\)/], [{ topK: 1.5 }, /sampling\.topK must be an integer >= 0/],
+        [{ topK: -1 }, /sampling\.topK must be an integer >= 0/], [{ topP: 1.5 }, /sampling\.topP must be a number in \[0, 1\]/],
+        [{ minP: -0.1 }, /sampling\.minP must be a number in \[0, 1\]/], [{ seed: 1.5 }, /sampling\.seed must be an integer/],
+        [{ seed: "1" }, /sampling\.seed must be an integer \(got string\)/], [{ repeatPenalty: 0 }, /sampling\.repeatPenalty must be a number > 0/],
+        [{ temperature: NaN }, /sampling\.temperature must be/], [{ topP: Infinity }, /sampling\.topP must be/], [{ minP: {} }, /sampling\.minP must be/],
+        [{ repeatPenalty: null }, /sampling\.repeatPenalty must be/], [{ top_p: 0.5 }, /sampling\.top_p is not a sampling setting/],
+        [{ temperature: 0.5, topP: 2 }, /sampling\.topP/], ["greedy", /sampling must be an object/], [5, /sampling must be an object/], [[1], /sampling must be an object/],
+        [true, /sampling must be an object/],
+    ];
+    for (const cfg of [{}, ollamaCfg]) for (const [sampling, want] of cases) {
+        let fetched = false;
+        const bg = loadBackground({ config: baseConfig(cfg), onFetch: () => { fetched = true; return jsonResponse({ choices: [{ message: { content: "ok" } }], message: { content: "ok" } }); } });
+        const res = await bg.send({ type: "FETCH_LLM", payload: { messages: [{ role: "user", content: "hi" }], sampling } });
+        assert.match(res.error ?? "", want, `${JSON.stringify(sampling)} on ${cfg.apiFormat ?? "openai"}`);
+        assert.equal(fetched, false, `${JSON.stringify(sampling)}: nothing sent`);
     }
-    const junk = { temperature: "hot", topK: NaN, topP: Infinity, minP: {}, seed: "1", repeatPenalty: null };
-    assert.ok(!("options" in await sendSampling(ollamaCfg, junk)));
-    for (const s of ["x", 5, [1], true]) assert.ok(!("params" in await sendSampling({}, s)));
-    const mixed = await sendSampling(ollamaCfg, { temperature: 0.5, topP: 2, topK: 0, minP: 1 });
-    assert.deepEqual(mixed.options, { temperature: 0.5, top_k: 0, min_p: 1 });
+});
+
+test("sampling: the boundary values of each range are accepted", async () => {
+    const body = await sendSampling(ollamaCfg, { temperature: 0, topK: 0, topP: 1, minP: 0, seed: -3, repeatPenalty: 0.01 });
+    assert.deepEqual(body.options, { temperature: 0, top_k: 0, top_p: 1, min_p: 0, seed: -3, repeat_penalty: 0.01 });
 });
 
 test("sampling: absent or null sampling leaves the request body identical to one without it", async () => {

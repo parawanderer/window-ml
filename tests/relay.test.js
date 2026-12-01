@@ -1016,3 +1016,16 @@ test("ml.chat, createChat and ml.step forward sampling, and send no key when it 
     await world.ml.step([{ role: "user", content: "x" }]);
     assert.ok(!("sampling" in payloads.at(-1)));
 });
+
+test("ml.chat, createChat, a history's chat and ml.step refuse a bad sampling as a bad argument naming the field, and send nothing", async () => {
+    const sent = [];
+    const world = loadPageWorld({ onRuntimeMessage: (msg) => { if (msg.payload && msg.payload.messages) sent.push(msg.payload); return { data: "ok" }; } });
+    const bad = (call, field) => (e) => e.name === "TypeError" && e.message.startsWith(`${call}: sampling.${field}`);
+    await assert.rejects(world.ml.chat("hi", { sampling: { temperature: -1 } }), bad("ml.chat", "temperature"));
+    assert.throws(() => world.ml.createChat({ sampling: { seed: "1" } }), bad("ml.createChat", "seed"));
+    const h = world.ml.createChat({});
+    await assert.rejects(h.chat("a", { sampling: { topP: 2 } }), bad("ml.chat", "topP"));
+    await assert.rejects(world.ml.step([{ role: "user", content: "x" }], { sampling: { top_k: 5 } }), bad("ml.step", "top_k"));
+    await assert.rejects(world.ml.step([{ role: "user", content: "x" }], { sampling: "greedy" }), (e) => e.name === "TypeError" && /^ml\.step: sampling must be an object/.test(e.message));
+    assert.equal(sent.length, 0, "nothing reached the worker");
+});

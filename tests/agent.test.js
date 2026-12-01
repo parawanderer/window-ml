@@ -4474,3 +4474,12 @@ test("ml.agent passes sampling to each step (page-hosted) and to START_RUN (work
     await worker.ml.agent("x", { tools: [worker.ml.defineTool({ name: "ping", run: () => "pong" })], vision: false, sampling: s }).catch(() => null);
     assert.deepEqual(worker.runtimeCalls.find(c => c.type === "START_RUN").payload.sampling, s);
 });
+
+test("ml.agent refuses a bad sampling as a bad argument naming the field, before any step or START_RUN", async () => {
+    for (const host of ["page", undefined]) {
+        const w = loadPageWorld({ config: { pageApprovalAllowed: false }, onRuntimeMessage: scriptedModel([reply("done")]) });
+        await assert.rejects(w.ml.agent("x", { ...(host ? { host } : {}), tools: [w.ml.defineTool({ name: "ping", run: () => "pong" })], vision: false, sampling: { minP: 2 } }),
+            (e) => e.name === "TypeError" && e.message.startsWith("ml.agent: sampling.minP must be a number in [0, 1]"));
+        assert.ok(!w.runtimeCalls.some(c => c.type === "FETCH_LLM" || c.type === "START_RUN"), `host ${host ?? "worker"}: nothing sent`);
+    }
+});

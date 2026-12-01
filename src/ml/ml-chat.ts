@@ -11,7 +11,7 @@
 
 import { makeStreamingTaskPromise, makeChatRequest, makeBackgroundTaskPromise } from "../bridge";
 import { debugId, emitDebug, sessionRegistry } from "../bus";
-import { type MlApi, type ChatOptions, type MlHistory, shortHash, type RequestUse, type ExtendProfile, type JsonSchema, type NeutralMessage, type RequestHint, hintSession, type FetchLlmPayload, type SessionRef, type DebugSessionConfig, type StoredSession, type ToolCall, type TokenUsage, type Sampling } from "../contract";
+import { type MlApi, type ChatOptions, type MlHistory, shortHash, type RequestUse, type ExtendProfile, type JsonSchema, type NeutralMessage, type RequestHint, hintSession, type FetchLlmPayload, type SessionRef, type DebugSessionConfig, type StoredSession, type ToolCall, type TokenUsage, type Sampling, assertSampling } from "../contract";
 import { currentRunSession } from "../tools/tool-exec";
 import { validateExtend } from "../tools/validate";
 
@@ -53,6 +53,7 @@ const forkParents = new WeakMap<object, string>(); // state: plumbing
  */
 export const createChat = function(this: MlApi, { system = null, model = null, extend = null, numCtx = null, numGpu = null, think = false, schema = null, toolIds = null, maxTokens = null, sampling = null, save = false, use = undefined }: Pick<ChatOptions, "system" | "model" | "extend" | "numCtx" | "numGpu" | "think" | "schema" | "toolIds" | "maxTokens" | "sampling" | "use"> & { save?: boolean } = {}): MlHistory {
     validateExtend(extend);
+    assertSampling("ml.createChat", sampling);
     const ml = this;
     const chatUse = use;   // who waits for this conversation's replies, if the caller said (RequestHint)
     const history: MlHistory = {
@@ -103,6 +104,7 @@ export const createChat = function(this: MlApi, { system = null, model = null, e
             signal?: AbortSignal | null;
         } = {}): Promise<string | Record<string, unknown>> {
             validateExtend(extend);
+            assertSampling("ml.chat", sampling);
             const userMessage: NeutralMessage = { role: "user", content: prompt };
             if (images.length) {
                 userMessage.images = await Promise.all(
@@ -259,6 +261,7 @@ export const resumeChat = async function(this: MlApi, hash: string): Promise<MlH
  * @returns {Promise<string|Object>} The model's reply.
  */
 export const chat = async function(this: MlApi, prompt: string, options: ChatOptions = {}): Promise<string | unknown> {
+    assertSampling("ml.chat", options.sampling);
     const history = this.createChat(options);
     oneShotChats.add(history);   // no conversation behind it, so no hint session
     return history.chat(prompt, options);
@@ -295,6 +298,7 @@ export const step = async function(messages: NeutralMessage[], { tools = [], mod
      *  in the session of the run whose tool is executing, if any. */
     hint?: RequestHint | null;
 } = {}): Promise<{ content: string; tool_calls: ToolCall[]; reasoning?: string | null; usage?: TokenUsage | null }> {
+    assertSampling("ml.step", sampling);
     const runSession = currentRunSession();
     return makeBackgroundTaskPromise(
         "LLM_REQUEST",
