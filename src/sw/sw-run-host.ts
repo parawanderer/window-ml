@@ -366,7 +366,7 @@ export const GATED_TOOL_NAMES: ReadonlySet<string> = GATED_BUILTINS;
  * The keys a page's START_RUN may not set, at the payload's top level and inside its `rebuild` alike: the person's
  * fields and the sender's (`pageStartPayload`). One list for both levels, so a key added here is stripped at each.
  */
-export const PAGE_STRIPPED_KEYS = ["builtBy", "display", "files", "sends", "origin", "pageOrigin", "pageUrl", "inputScrubbed", "shell", "noTabTold"] as const;
+export const PAGE_STRIPPED_KEYS = ["builtBy", "display", "files", "sends", "origin", "pageOrigin", "pageUrl", "inputScrubbed", "shell", "noTabTold", "startedBy"] as const;
 
 /**
  * A shallow copy of `o` without any of `PAGE_STRIPPED_KEYS`.
@@ -383,7 +383,8 @@ function withoutPersonFields<T extends object>(o: T): T {
  * A page's START_RUN payload as the worker may trust it. A page's payload may ask for MORE gating, never less.
  * - Removed, the worker's to set, at the top level and inside `rebuild` alike (`PAGE_STRIPPED_KEYS`): `builtBy`, `display`, `files` (pointers naming value-store rows), `sends`,
  *   `inputScrubbed` (a page's claim would spare a stored session's raw user turns the scrub on resume), `shell`,
- *   `noTabTold` (a page's claim would keep the no-tab note from its model) and `origin` (the PromptOrigin: a page could stamp its prompt as typed on an extension surface). Only the worker's own `hostRun` call
+ *   `noTabTold` (a page's claim would keep the no-tab note from its model), `startedBy` (a page's claim would make its
+ *   run read as the person's, `runStartedBy`) and `origin` (the PromptOrigin: a page could stamp its prompt as typed on an extension surface). Only the worker's own `hostRun` call
  *   (sw-run-start.ts) marks a run worker-built, and `makeWorkerRun` hands one over; a page's claim would give its run the
  *   worker's tool routing, grants, vision and answer, and lock the run as the person's.
  * - Removed from `tools`: `propose_policy`, which only a run the worker built offers (a page's run asking the person for

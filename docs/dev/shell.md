@@ -236,8 +236,9 @@ disk (ruling 91, H16) is not built.
   so on the session, and `EROFS` or a read-only mount means no folder. The record is the name the host answered with:
   on the saved row (`StoredSessionRow.folder`), or in `chrome.storage.session` (`ml_session_folder:<hash>`) for an
   unsaved session, so an eviction does not make a second folder. Never on `SessionSummary`. `startedBy` is required:
-  anything but `"person"` (sw-runs.ts `runStartedBy`: a run the worker minted, never handed over from a page) mounts
-  nothing and reads no record. Nothing calls it yet.
+  anything but `"person"` (sw-runs.ts `runStartedBy`: the run payload's `startedBy`, written once where the worker
+  minted the id and kept as stored through a resume, a hand-over and a restore) mounts nothing and reads no record. A
+  run stored before `startedBy` existed reads `"page"`. Nothing calls it yet.
 - `stat` gives the facts and a `basis`. `judgeMount(op, facts, to?)` takes every row of the table that applies, and the
   most restrictive wins, refused over asks over free. Inside the uploads folder but outside `attached/`, the uploads
   row stands in for the git rows: the folder is ignored by design, so `gitUndoable` would always be false there. A
