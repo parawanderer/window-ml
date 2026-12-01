@@ -1491,7 +1491,9 @@ coordinator the same day.
     worker started for the person, never for a page-started run or an id a page supplied (the coordinator,
     2026-11-29; the run's `startedBy` is required, read from the worker's own facts, `runStartedBy`). The fact is the
     run payload's `startedBy`, written once where the worker mints the id and never by a resume, a hand-over or a
-    restore; a run stored before it existed reads `"page"` and gets no folder (the coordinator, 2026-11-30). A chat
+    restore; a run stored before it existed reads `"page"` and gets no folder (the coordinator, 2026-11-30). A stated
+    limit: a row a backup or the archive folder brings back is read by its stored payload, so a file whose row says
+    `"person"` gets a folder; the file is the person's own, and restoring it is the person's act. A chat
     session has no folder: a worker chat has one tool (`read_pages`), no `ml.sh` and no cell, so nothing in it reads a
     folder on disk, and `runStartedBy` reads it as `"page"`.
   - A collision, a directory of that name that the session's record does not name (another session whose id shares six
