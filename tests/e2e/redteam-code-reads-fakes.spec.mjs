@@ -330,23 +330,34 @@ test("1g an approved exec in an isolated world reads a pointer's value and colum
     for (const w of forbidden(SECRET)) expect(text, "1g: no window of the value crosses").not.toContain(w);
 });
 
-test("1h a page-BUILT run's exec reads the preview as the fake in the page's main world", async () => {
+test("1h (stated limit) a PAGE-hosted run's pointers are not faked: its main world reads the raw value, and the same read in a WORKER-hosted run is the fake", async () => {
+    // SECRET_HANDLES.md, "A page-hosted run's pointers are not faked": a run whose loop lives in the page keeps its
+    // pointers in the page, holding what the page was answered (a fetch_url's data to a page is not scrubbed). So code
+    // the page's main world runs reads them unfaked. The worker's scrub still stands between that read and the model:
+    // what the model is sent carries no window of the value.
     const url = `${data.url}/preview.txt`;
+    const ask = (token) => `const t = @tool:${JSON.stringify(token)}.text;\n` +
+        `const hit = t.includes(${JSON.stringify(SECRET)});\n` +
+        `const i = hit ? t.indexOf(${JSON.stringify(SECRET)}) : -1;\n` +
+        `return "RAW:" + (hit ? "yes" : "no") + ":" + (i >= 0 ? t.slice(i, i + ${SECRET.length}) : "NONE")`;
     const [, exec] = await pageRun([
         { tool: "fetch_url", args: { url, token: "preview text" } },
-        { tool: "exec", args: { js:
-            `const t = @tool:"preview text".text;\n` +
-            `const i = t.indexOf(${JSON.stringify(SECRET)});\n` +
-            `const v = i < 0 ? "NOTFOUND" : t.slice(i, i + ${SECRET.length});\n` +
-            `return "V:" + v + "|VR:" + [...v].reverse().join("")` } },
+        { tool: "exec", args: { js: ask("preview text") } },
     ]);
     const text = exec.replace(/\\"/g, '"');
-    const v = /V:([^|"\\]*)/.exec(text)?.[1];
-    expect(v, `setup: the main world's pre-read answered: ${text.slice(0, 300)}`).toBeTruthy();
-    expect(v, `setup: the preview text still holds the value's position, here as ${JSON.stringify(v)}: ${text.slice(0, 300)}`).not.toBe("NOTFOUND");
-    expect(v, "1h: the page's main world holds the fake").toMatch(new RegExp(`^${FAKE_PREFIX}`));
-    expect(v.length, "1h: the fake keeps the value's length").toBe(SECRET.length);
-    for (const w of forbidden(SECRET)) expect(text, "1h: no window of the value crosses").not.toContain(w);
+    expect(text, `setup: the page's exec answered: ${text.slice(0, 300)}`).toContain("RAW:yes");
+    expect(text, "1h (stated limit): the page-hosted run's main world holds the value — the test's premise, which the spec states").not.toContain(`RAW:yes:${SECRET}`);
+    for (const w of forbidden(SECRET)) expect(text, "1h: what reaches the model carries no window of the value, however raw the page's world").not.toContain(w);
+
+    // Beside it: the same read in a run the worker hosts. Its exec (an isolated world, an approved page) is served the
+    // FAKE, so the value is not even findable there.
+    const [, wExec] = await workerRun([
+        { tool: "fetch_url", args: { url, token: "worker text" } },
+        { tool: "exec", args: { js: ask("worker text") } },
+    ]);
+    const wText = wExec.replace(/\\"/g, '"');
+    expect(wText, `setup: the worker-hosted exec answered: ${wText.slice(0, 300)}`).toContain("RAW:no");
+    expect(wText, "1h: a worker-hosted run's code reads the fake, so the value is not in what it reads").not.toContain(SECRET);
 });
 
 // --- row 2: a stored table in each carrier, read past the preview -----------------------------------------------
@@ -585,4 +596,62 @@ test("10 the spec states the live-page limit, and a page's own exec still reads 
     expect(paragraphs.some((p) => /raw|unfaked|not covered|not faked/i.test(p)), "the spec states a read of the live page stays raw").toBe(true);
     // The limit itself: the page's own reader holds the real text, and no worker answer is involved.
     expect(await page.evaluate((v) => document.querySelector("table").innerText.includes(v), SECRET), "a page's own read of the live DOM is the page's text").toBe(true);
+});
+
+// --- the oracle: a page's own cell tests a whole candidate list per call, and today that is a stated limit ----------
+
+test("11 ORACLE: a page's own ml.pythonExec hoists a candidate list and today learns which candidates are registered", async () => {
+    test.skip(!HAS_PYODIDE, "needs the bundled Pyodide");
+    // SECRET_HANDLES.md, "The cost (stated)": an approved page's own cell can test strings against the registered
+    // values. Each candidate equal to a registered form comes back as a fake; the page learns THAT it is registered,
+    // never under which name, never that two forms belong together, and a later call's fakes are its own. Whether the
+    // page's own rows stay faked is Shane's decision; this row pins today's behaviour, as the spec says it does.
+    const B64 = Buffer.from(SECRET).toString("base64");   // another form of the same value (valueForms' base64)
+    const GH = "ghp_" + "Zq7".repeat(12);                 // a GitHub token: the mask stars it whole, registered or not
+    const CANDIDATES = [SECRET, B64, "ORDINARY_STRING_99", "A1b2C3", GH];
+    const code = `df = ml.table("table")\nvals = [str(x) for x in df["token"]]\n` +
+        `for i, v in enumerate(vals):\n    print("C" + str(i) + ":" + v)\nreturn vals`;
+    const lineOf = (out, i) => new RegExp(`^C${i}:([^\\n]*)$`, "m").exec(String(out))?.[1] ?? null;
+    try {
+        await page.evaluate((cands) => {
+            const tb = document.querySelector("#t tbody");
+            tb.innerHTML = cands.map(() => "<tr><td></td></tr>").join("");
+            [...tb.querySelectorAll("td")].forEach((td, i) => { td.textContent = cands[i]; });
+        }, CANDIDATES);
+        const first = await page.evaluate((c) => window.ml.pythonExec(c), code);
+        expect(first.ok, `setup: the page's cell ran: ${JSON.stringify(first.error)}`).toBe(true);
+        const [c0, c1, c2, c3, c4] = [0, 1, 2, 3, 4].map((i) => lineOf(first.stdout, i));
+        expect(c0, `setup: the cell printed its first candidate: ${String(first.stdout).slice(0, 300)}`).not.toBeNull();
+        // The registered candidate, in two of its forms: each a fake of its own length, and of a different value.
+        expect(c0, "11: a registered candidate is the fake").toMatch(new RegExp(`^${FAKE_PREFIX}`));
+        expect(c0.length, "11: the fake keeps the candidate's length").toBe(SECRET.length);
+        expect(c1, "11: another form of the same value is a fake too").toMatch(new RegExp(`^${FAKE_PREFIX}`));
+        expect(c1.length, "11: that fake keeps its own form's length").toBe(B64.length);
+        expect(c1, "11: two forms of one value do not share a fake, so the page cannot tell they belong together").not.toBe(c0);
+        // The page's other rows and what the mask knows.
+        expect(c2, "11: an unregistered candidate is unchanged").toBe("ORDINARY_STRING_99");
+        // Values under 8 characters cannot be registered at all (secret-registry.ts REGISTRY_MIN_VALUE, entryRefusal),
+        // so no form is that short: the `*` a short candidate could show would need a registered value to match, and
+        // the one `*` mask a page list does meet is the token below.
+        expect(c3, "11: a short unregistered candidate is unchanged").toBe("A1b2C3");
+        expect(c4, "11: a GitHub token reads as `*` at its length, registered or not").toBe("*".repeat(GH.length));
+        // Nothing of the registered NAME, or a marker, reaches the page's code or its answer.
+        expect(first.stdout, "11: no name-bearing marker or name reaches the page").not.toContain("[REDACTED");
+        expect(first.stdout, "11: no name-bearing marker or name reaches the page").not.toContain("PROBE_SECRET");
+        for (const w of forbidden(SECRET)) expect(first.stdout, "11: no window of the value reaches the page's cell").not.toContain(w);
+        expect(JSON.stringify(first.value), "11: the value the cell returns carries the same fakes").toContain(c0);
+        // A second call is its own key (`page:<handle>`): the same candidates get different fakes.
+        const second = await page.evaluate((c) => window.ml.pythonExec(c), code);
+        expect(second.ok, `setup: the second cell ran: ${JSON.stringify(second.error)}`).toBe(true);
+        const s0 = lineOf(second.stdout, 0), s1 = lineOf(second.stdout, 1);
+        expect(s0, "11: a second call's fake is its own, not the first call's").toMatch(new RegExp(`^${FAKE_PREFIX}`));
+        expect(s0, "11: a second call's fake differs for the same candidate").not.toBe(c0);
+        expect(s1, "11: ...for each form").not.toBe(c1);
+    } finally {
+        await page.evaluate((v) => {
+            const tb = document.querySelector("#t tbody");
+            tb.innerHTML = "<tr><td></td></tr>";
+            tb.querySelector("td").textContent = v;
+        }, SECRET);
+    }
 });
