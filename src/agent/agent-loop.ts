@@ -339,7 +339,7 @@ export interface AgentLoopOptions { tools: ToolMeta[]; maxSteps?: number | (() =
     /** Called once at run start with a resolver for this run's `@tool:` pointers. The host binds it into the
      *  ToolContext so `ml.dereference` inside an approved exec reads THIS run's outputs — and only while a
      *  tool of this run is executing. The loop owns the store, so it is the only place that can hand this out. */
-    tokenSink?: (resolve: (ref: string, pipe?: string | string[], limits?: PipeLimits) => DerefRead) => void;
+    tokenSink?: (resolve: (ref: string, pipe?: string | string[], limits?: PipeLimits, mask?: (v: TokenValue) => TokenValue) => DerefRead) => void;
     /** Called once at run start with a way to SNAPSHOT this run's context, for `ml.current` in a read-only `exec`
      *  (docs/spec/CURRENT_CONTEXT.md). The same arrangement as `tokenSink`, for the same reason: the loop is the only
      *  thing holding the messages and what it recorded about each, so it hands out the reader. The host adds what
@@ -787,7 +787,9 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
     };
     // Hand the resolver to the host (see tokenSink). Throws exactly what the tool would return, so a failed
     // read inside exec surfaces the same MemoryFault / pipe error the model sees from the tool itself.
-    opts.tokenSink?.((ref: string, pipe?: string | string[], limits?: PipeLimits): DerefRead => {
+    // `mask` is code's (worker-readonly-ml.ts `derefWhole`, ruling 133): the value faked before any pipe reads it, so
+    // the pipe, the meta and the answer all read the fake.
+    opts.tokenSink?.((ref: string, pipe?: string | string[], limits?: PipeLimits, mask?: (v: TokenValue) => TokenValue): DerefRead => {
         // An attached file: what it is, and the key of what code reads, never the text: a text file's bytes as
         // attached (`data`, which derefWhole masks), a PDF's read document. The read is the worker's (derefWhole),
         // which can wait on the store; a caller that cannot is refused there (preReadsFor).
@@ -798,8 +800,9 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
             const file = { name: f.name, type: f.type, bytes: f.bytes, turn: f.turn, ...(isTextFile(f) ? { lines: f.lines } : { pages: f.pages }) };
             return { value: `${fileRef(f)} ${quoteName(f.name)}: attached by the person. ${fileKindSaid(f)}.`, meta: { id: f.id, tool: "attached", kind: "text", step: 0, value: isTextFile(f) ? f.data : f.doc, file } };
         }
-        const { value: v, matched, score } = tokenStore.resolveRef(ref, opts.labelMatch);
-        if (!v) throw new Error(memoryFault(ref, tokenStore.nearest(ref), seq));
+        const { value: found, matched, score } = tokenStore.resolveRef(ref, opts.labelMatch);
+        if (!found) throw new Error(memoryFault(ref, tokenStore.nearest(ref), seq));
+        const v = mask ? mask(found) : found;
         // A soft label match travels BESIDE the value, never inside it: the caller here is a script that will
         // parse/split/pipe what it gets back, so a note appended to the value would corrupt the data.
         const warning = matched

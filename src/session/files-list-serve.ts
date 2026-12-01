@@ -23,6 +23,8 @@ export interface FilesListEntry {
     realName?: string;
     hiddenBy?: string;
     unhide?: "remove" | "show";
+    /** on a handle folder under `attached/` holding exactly one entry, a file: that file, with no `only` of its own */
+    only?: Omit<FilesListEntry, "only">;
 }
 
 /** One page: its entries, the cursor of the next, and at the root how many files the session holds. */
@@ -99,7 +101,19 @@ export function filesListServer(deps: FilesListDeps) {
                 const detail = opts.detail === true;
                 try { page = await ch.opendir(path, { limit, ...(cursor !== undefined ? { cursor } : {}), ...(detail ? { detail } : {}) }); }
                 catch (e) { return refusal((e as { code?: unknown })?.code); }
-                const entries: FilesListEntry[] = page.entries.map((e) => ({ name: e.name, kind: e.kind, size: e.size, mtimeMs: e.mtimeMs, hidden: e.hidden, readonly: e.readonly, ...(detail ? detailOf(e) : {}) }));
+                const row = (e: DirPage["entries"][number]): FilesListEntry => ({ name: e.name, kind: e.kind, size: e.size, mtimeMs: e.mtimeMs, hidden: e.hidden, readonly: e.readonly, ...(detail ? detailOf(e) : {}) });
+                const entries: FilesListEntry[] = page.entries.map(row);
+                // A handle folder holds one file by construction (the loader makes each `<handle>/`, a cell cannot), so a
+                // listing of `attached/` carries it and the browser draws one row. Read through the same reader by the
+                // shown name: a name two folders share is refused there, and that folder is drawn as a folder.
+                if (path === "attached") {
+                    for (const [i, e] of page.entries.entries()) {
+                        if (e.kind !== "dir") continue;
+                        let inner;
+                        try { inner = await ch.opendir(`attached/${e.name}`, { limit: 2, ...(detail ? { detail } : {}) }); } catch { continue; }
+                        if (inner.entries.length === 1 && inner.next === undefined && inner.entries[0].kind === "file") entries[i].only = row(inner.entries[0]);
+                    }
+                }
                 // A page past the byte bound is listed again shorter: the reader's cursor is opaque, so the server
                 // never cuts a page itself. A name is at most 255 characters, so 500 rows fit and this is a guard.
                 if (JSON.stringify(entries).length > FILES_LIST_PAGE_BYTES && limit > 1) {

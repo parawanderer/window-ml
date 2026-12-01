@@ -5,6 +5,8 @@ import { binaryKind } from "../sw/body-read";
 import { hasHeaderRow, looksArrowFile, looksParquet, parseDelimited, sniffDelimiter } from "../table/table-data";
 import type { TableSource } from "../contract";
 import { WireError } from "../sw/ml-wire-serve";
+import { fakeStoredTable, TableNotFaked } from "./table-fake";
+import { fakeSecretText, type FakedForm } from "../secret-fake";
 
 type Cell = string | number | boolean | null;
 
@@ -31,10 +33,12 @@ export const ML_TABLE_FILE_MAX = 64 * 1024 * 1024;
 /** How much of a file's head decides its delimiter and header: enough lines for `sniffDelimiter` and `hasHeaderRow`. */
 const HEAD_BYTES = 64 * 1024;
 
-/** What the relay needs of the offscreen document: a stored value's bytes and format, and a whole `/files/` file. */
+/** What the relay needs of the offscreen document: a stored value's bytes and format, a whole `/files/` file, and the
+ *  cell's forms with their fakes (FILES_SECRET_FORMS), which throws when they cannot be read. */
 export interface TableAnswerDeps {
     stored(key: string): Promise<{ format: string; buffer: ArrayBuffer }>;
     file(path: string): Promise<ArrayBuffer>;
+    forms(): Promise<readonly FakedForm[]>;
 }
 
 type Answer = { seq?: number; value?: { source?: unknown; data?: Record<string, unknown> } & Record<string, unknown>; error?: unknown } & Record<string, unknown>;
@@ -55,11 +59,20 @@ export async function tableAnswerBytes(answer: unknown, deps: TableAnswerDeps): 
     if (!a || !data || (data.kind !== "value" && data.kind !== "file")) return { answer };
     const fail = (code: string, message: string) => ({ answer: { seq: a.seq, error: { code, message } } });
     if (data.kind === "value") {
+        // A stored table reaches the cell faked (ruling 133): read here, from the store, which keeps what the server sent.
+        let forms: readonly FakedForm[];
+        try { forms = await deps.forms(); } catch { return fail("Failed", "ml.table: the registered secrets could not be read, so this read is withheld."); }
         try {
-            const { format, buffer } = await deps.stored(String(data.key));
+            const stored = await deps.stored(String(data.key));
+            const { format, buffer } = await fakeStoredTable(stored.format, stored.buffer, forms);
             const { key: _key, ...rest } = data;
             return { answer: { ...a, value: { ...a.value, data: { ...rest, format } } }, buffer };
         } catch (e) {
+            if (e instanceof TableNotFaked) {
+                const label = (a.value?.source as { label?: unknown } | undefined)?.label;
+                // The source is the code's own text, faked too, so the refusal holds no registered value.
+                return fail("Failed", `ml.table(${JSON.stringify(fakeSecretText(typeof label === "string" ? label : String(data.label ?? ""), forms))}): ${e.message}`);
+            }
             return fail("Failed", `ml.table could not read the stored table: ${(e as Error)?.message ?? e}`);
         }
     }

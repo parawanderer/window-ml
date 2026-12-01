@@ -7,9 +7,13 @@ import { readFileSync } from "node:fs";
 import { normalizeRepoUrl, writeBuildInfo, dirtyPathsFromStatus } from "../scripts/gen-build-info.mjs";
 
 test("normalizeRepoUrl: scp-style, ssh, and https remotes all become a clean public HTTPS URL", () => {
+    assert.equal(normalizeRepoUrl("git@github.com:wanderdev0/window-ml.git"), "https://github.com/wanderdev0/window-ml");
+    assert.equal(normalizeRepoUrl("ssh://git@github.com/wanderdev0/window-ml.git"), "https://github.com/wanderdev0/window-ml");
+    assert.equal(normalizeRepoUrl("https://github.com/wanderdev0/window-ml.git"), "https://github.com/wanderdev0/window-ml");
+    assert.equal(normalizeRepoUrl("https://github.com/wanderdev0/window-ml"), "https://github.com/wanderdev0/window-ml");
+    // The owner is carried through as the remote names it, never rewritten: a clone whose origin still names the old
+    // owner stamps the old owner, and self-source then trusts that repo (the PR's "own repo" note).
     assert.equal(normalizeRepoUrl("git@github.com:parawanderer/window-ml.git"), "https://github.com/parawanderer/window-ml");
-    assert.equal(normalizeRepoUrl("ssh://git@github.com/parawanderer/window-ml.git"), "https://github.com/parawanderer/window-ml");
-    assert.equal(normalizeRepoUrl("https://github.com/parawanderer/window-ml.git"), "https://github.com/parawanderer/window-ml");
     assert.equal(normalizeRepoUrl("https://github.com/parawanderer/window-ml"), "https://github.com/parawanderer/window-ml");
     assert.equal(normalizeRepoUrl(""), "");
     assert.equal(normalizeRepoUrl(undefined), "");

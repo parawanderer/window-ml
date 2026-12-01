@@ -9,6 +9,7 @@
 import { ValueStore, ValueTooLarge, ValueMissing, type ValueFormat, type ValueRow } from "../pointers/value-store";
 import type { StoredReadPlan } from "../table/table-plan";
 import { cachedStoredColumns } from "../table/table-decode-cache";
+import { fakeValue, type FakedForm } from "../secret-fake";
 import type { FetchedBody } from "./sw-fetch";
 import { recordHousekeeping } from "./sw-housekeeping";
 import { DEFAULT_CONFIG } from "../contract/contract-config";
@@ -167,14 +168,22 @@ export async function valueHolders(key: string): Promise<string[] | null> {
 }
 
 /** Named columns of a stored table, every row up to the plan's limit, from the worker's decode of the bytes as stored
- *  (decoded on the first read, `table-decode-cache.ts`). The store is asked first on every read, so a value that is gone
- *  throws the store's ValueMissing (with its reason) even while its decode is cached; the decoder's error for an
- *  unknown column or an oversized read. */
-export async function readStoredColumns(key: string, names: string[], opts: { delimiter?: string; headerless?: boolean }, plan: StoredReadPlan = {}): Promise<{ rowCount: number; columns: Record<string, unknown[]> }> {
+ *  (decoded on the first read, `table-decode-cache.ts`), as code reads them: each registered value in a cell replaced
+ *  by the session's fake (ruling 133). The decode is cached as stored; the fake is made on each read. The store is asked
+ *  first on every read, so a value that is gone throws the store's ValueMissing (with its reason) even while its decode
+ *  is cached; the decoder's error for an unknown column or an oversized read.
+ *  @param forms the reading run's session's forms with their fakes (`sessionFakeForms`), or null when they could not be
+ *    read, and then nothing is read */
+export async function readStoredColumns(key: string, names: string[], opts: { delimiter?: string; headerless?: boolean }, forms: readonly FakedForm[] | null, plan: StoredReadPlan = {}): Promise<{ rowCount: number; columns: Record<string, unknown[]> }> {
+    if (!forms) throw new Error("the registered secrets could not be read, so this read is withheld.");
     const s = values();
     if (!s) throw new Error("there is no value store in this context");
     const { row, blob } = await s.get(key);
-    return cachedStoredColumns(row.blob ?? row.key, () => blob.arrayBuffer(), row.format, names, opts, plan);
+    const read = await cachedStoredColumns(row.blob ?? row.key, () => blob.arrayBuffer(), row.format, names, opts, plan);
+    // The column names are the caller's own, so only the cells are faked: a list per column, never an object's keys.
+    const columns: Record<string, unknown[]> = {};
+    for (const [name, cells] of Object.entries(read.columns)) columns[name] = fakeValue(cells, forms);
+    return { rowCount: read.rowCount, columns };
 }
 
 /** A session is gone: release what it held, except the rows named in `keep`. */

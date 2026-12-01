@@ -7,7 +7,7 @@ worse than one that says so.
 Nothing here is a hard requirement to *use* the extension. Everything degrades: the affected features
 either turn themselves off or say "unknown", and the rest of the extension is unaffected.
 
-## Ollama — `parawanderer/ollama`, branch `slop`
+## Ollama — `wanderdev0/ollama`, branch `slop`
 
 Formerly `local/ps-gpu-attribution`; that branch name is stale. Parts of it are upstream as
 **#18197** (per-device `/api/ps` plus three fixes), **#18198** (VRAM prediction from measured loads) and
@@ -208,7 +208,7 @@ Where the whole call differs from the fragments, and what the client does about 
 Raw captures from the deployed build, replayed by `tests/background-stream-calls.test.js`:
 `tests/fixtures/tool-call-deltas/`.
 
-## OpenWebUI — `parawanderer/open-webui`, branch `ml/tool-execute-api`
+## OpenWebUI — `wanderdev0/open-webui`, branch `ml/tool-execute-api`
 
 Two commits ahead of upstream: `POST /api/v1/tools/id/{id}/execute`, which runs exactly the callable the
 chat pipeline would — local tools, OpenAPI tool servers, and MCP servers — so an external client can
@@ -275,7 +275,7 @@ Most of this runs against stock Ollama + stock OpenWebUI. Three capabilities do 
 broken:
 
 - **`GET /api/info`** (machine capacity) and **`gpus[]` on `/api/ps`** (which card a model is on, and how
-  a split is divided) come from `parawanderer/ollama`, branch `slop` (the old `local/ps-gpu-attribution`
+  a split is divided) come from `wanderdev0/ollama`, branch `slop` (the old `local/ps-gpu-attribution`
   name is stale). Stock Ollama
   doesn't serve `/api/info` at all — OpenWebUI answers with its SPA's HTML, which is why a non-JSON body
   is read as "unknown", never as an error. Without them `ml.info()` is `null`, the panel draws no ceiling
@@ -315,7 +315,7 @@ broken:
   `tests/runner-activity.test.mjs` asserts against it directly rather than against shapes written here —
   two of its cases are ones nobody would have invented: an idle runner still reporting occupancy, and a
   generation containing no prefill sample at all.
-- **`POST /api/v1/tools/id/{id}/execute`** comes from `parawanderer/open-webui`, branch
+- **`POST /api/v1/tools/id/{id}/execute`** comes from `wanderdev0/open-webui`, branch
   `ml/tool-execute-api` — it runs the callable the chat pipeline would, so an external client can
   drive its own loop over OpenWebUI-configured tools. **The extension does not call it yet**: server
   tools go through upstream's `tool_ids` + `function_calling` loop (hence the `SERVER_TOOL_MODES` probe).

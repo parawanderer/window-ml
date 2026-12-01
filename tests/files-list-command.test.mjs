@@ -80,6 +80,29 @@ test("listSessionFiles passes a refusal on and throws on any answer not of the s
     }
 });
 
+test("listSessionFiles keeps `only` on a handle folder of attached/, rebuilt as an entry: no `only` inside, detail fields only with detail", T, async () => {
+    const only = { name: "a***.txt", kind: "file", size: 3, mtimeMs: 9, hidden: true, readonly: true, realName: "a-secret.txt", hiddenBy: "pol-1", unhide: "remove", only: { name: "x" }, key: "k1" };
+    const dirE = { name: "h1", kind: "dir", size: 0, mtimeMs: 9, hidden: false, readonly: true, only };
+    const via = (opts) => listSessionFiles(HASH, "attached", opts, { send: async () => ({ ok: { entries: [dirE], ...(opts.detail ? { detail: true } : {}) } }) });
+    const six = { name: "a***.txt", kind: "file", size: 3, mtimeMs: 9, hidden: true, readonly: true };
+    assert.deepEqual((await via({})).ok.entries[0].only, six, "a hub device: the shown name alone");
+    assert.deepEqual((await via({ detail: true })).ok.entries[0].only, { ...six, realName: "a-secret.txt", hiddenBy: "pol-1", unhide: "remove" });
+});
+
+test("listSessionFiles drops `only` off attached/, on a file, when it is not a file, or not an entry's shape; the entry stays", T, async () => {
+    const f = { name: "a", kind: "file", size: 1, mtimeMs: 1, hidden: false, readonly: true };
+    const d = (only) => ({ name: "h", kind: "dir", size: 0, mtimeMs: 1, hidden: false, readonly: true, only });
+    const via = async (path, entries) => (await listSessionFiles(HASH, path, {}, { send: async () => ({ ok: { entries } }) })).ok.entries;
+    assert.equal("only" in (await via("agent", [d(f)]))[0], false, "another directory");
+    assert.equal("only" in (await via("attached", [{ ...f, only: f }]))[0], false, "on a file");
+    assert.equal("only" in (await via("attached", [d({ ...f, kind: "dir" })]))[0], false, "not a file");
+    for (const bad of [null, "a", { ...f, size: "1" }, { name: "a", kind: "file" }]) {
+        const [e] = await via("attached", [d(bad)]);
+        assert.equal("only" in e, false, JSON.stringify(bad));
+        assert.equal(e.name, "h");
+    }
+});
+
 // --- files.list: detail goes to this browser's own pages, decided by the sender ---
 
 test("files.list asks for detail only when the sender is this browser: the default sender and an explicit one yes, a hub device never, and a field of the command cannot change it", T, async () => {

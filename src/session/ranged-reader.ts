@@ -303,18 +303,21 @@ export class RangedReader {
     /**
      * A channel on a volume, with no session until the offscreen document sets one.
      * @param volume which tree it reads
+     * @param opts `formsOnce`: the secrets' forms are asked once per session for the channel's life, not at each call; for
+     *  a channel that answers one request and is disposed (a `files.list` page), never one code holds
      */
-    openChannel(volume: VolumeName): FilesChannel {
+    openChannel(volume: VolumeName, opts: { formsOnce?: boolean } = {}): FilesChannel {
         const vol = this.volumes[volume];
         if (!vol) throw new Error(`no volume ${String(volume)}`);
-        return this.channel(vol);
+        return this.channel(vol, opts.formsOnce === true);
     }
 
     /** {@link openChannel}'s channel, over a resolved volume. */
-    private channel(vol: Volume): FilesChannel {
+    private channel(vol: Volume, formsOnce: boolean): FilesChannel {
         const reader = this;
         let session: string | null = null;
         let disposed = false;
+        let formsKept: { s: string; forms: readonly FakedForm[] } | undefined; // state: cache — formsOnce's answer, for the channel's one request
         const fds = new Map<number, ReadFd>(); // state: plumbing — the channel's open descriptors, closed at its end
         const txns = new Map<Txn, string>(); // state: plumbing — the channel's open transactions, by session
 
@@ -374,10 +377,13 @@ export class RangedReader {
         };
         /** The rule's answer for one path, hidden when the rule throws or rejects. */
         const isHidden = async (s: string, p: string): Promise<boolean> => { try { return await reader.hidden(s, p); } catch { return true; } };
-        /** The secrets' forms now, asked at each call that shows or matches a name; malformed is a failed call. */
+        /** The secrets' forms now, asked at each call that shows or matches a name (once a session on a `formsOnce`
+         *  channel); malformed is a failed call, and is not kept. */
         const formsNow = async (s: string): Promise<readonly FakedForm[]> => {
+            if (formsKept?.s === s) return formsKept.forms;
             const forms = await reader.source.secretForms(s);
             if (!Array.isArray(forms) || forms.some((x) => !x || typeof x.find !== "string")) throw new Error("malformed forms");
+            if (formsOnce) formsKept = { s, forms };
             return forms;
         };
         /** Tell the splice's watcher; a report must not fail a commit that landed. */

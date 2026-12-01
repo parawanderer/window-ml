@@ -44,7 +44,7 @@ export function residencyOf(m: LoadedModel): ModelResidency {
 // re-reported as `loading` with zeros while a DIFFERENT model loaded, then back to its full figure 2ms
 // later — with the server's own top-level `vram_used` unchanged at 94,171,928,982 through every frame.
 //
-// FIXED SERVER-SIDE since (parawanderer/ollama `slop`, deployed as ollama-slop:latest). The cause was
+// FIXED SERVER-SIDE since (wanderdev0/ollama `slop`, deployed as ollama-slop:latest). The cause was
 // narrower and worse than it looked: `state: "loading"` meant "I could not take this runner's lock just
 // now", and ordinary traffic holds that lock — a request finishing, an expiry being reset, another model
 // being admitted. `vram_used` disagreed because device discovery never consulted it. A `loading` row now

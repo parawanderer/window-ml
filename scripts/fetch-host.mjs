@@ -17,7 +17,7 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const PIN = new URL("../tools/host-dist.json", import.meta.url);
-const REPO = "parawanderer/window-ml-host";
+const REPO = "wanderdev0/window-ml-host";
 
 /** Every target a release publishes. A new one is a code change here, in the pin's shape and in the release.yml. */
 const TARGETS = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-apple-darwin"];

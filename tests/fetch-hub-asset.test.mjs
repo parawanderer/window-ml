@@ -175,8 +175,8 @@ test("the download route's own bytes and shasum line are used when it answers fi
         assert.equal(Buffer.from(got.archive).toString("utf8"), "first try\n");
         assert.equal(asked.filter((u) => u.includes("/releases/download/") && !u.endsWith(".sha256")).length, 1, "only one pair, no retry needed");
         // The name is the asset's own: the URL is exactly `<tag>/<asset.name>`, never a second `.tar.gz`.
-        assert.equal(asked[0], "https://github.com/parawanderer/window-ml-hub/releases/download/v0.4.3/wmlhub-x86_64-unknown-linux-gnu.tar.gz");
-        assert.equal(asked[1], "https://github.com/parawanderer/window-ml-hub/releases/download/v0.4.3/wmlhub-x86_64-unknown-linux-gnu.tar.gz.sha256");
+        assert.equal(asked[0], "https://github.com/wanderdev0/window-ml-hub/releases/download/v0.4.3/wmlhub-x86_64-unknown-linux-gnu.tar.gz");
+        assert.equal(asked[1], "https://github.com/wanderdev0/window-ml-hub/releases/download/v0.4.3/wmlhub-x86_64-unknown-linux-gnu.tar.gz.sha256");
         assert.deepEqual(sleeps, [], "first try: nothing waited");
     } finally {
         globalThis.fetch = real;
