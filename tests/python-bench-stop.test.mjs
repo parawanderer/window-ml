@@ -35,9 +35,9 @@
 //
 // FOURTH sighting, and the instrument (2026-12-01): #2216's `test (node 26)` hung the same row at the same place —
 // "handler=1 beacon=1 stop=1 left2ms=22 answer=0" — and that line's reading was wrong. CPython's emscripten helper
-// READS the interrupt slot, stores 0 back, and only then calls `PyErr_SetInterruptEx`, which trips nothing while the
-// Python SIGINT handler is ignore/default or does not raise (Modules/signalmodule.c:1898): the probe made the loss
-// deterministic with `signal.signal(SIGINT, SIG_IGN)` and with a handler that returns, both RAN-TO-END with the
+// READS the interrupt slot, stores 0 back, and only then calls `PyErr_SetInterruptEx`, which raises nothing when the
+// Python SIGINT handler ignores SIGINT or returns without raising (Modules/signalmodule.c:1898): the probe made the
+// loss deterministic with `signal.signal(SIGINT, SIG_IGN)` and with a handler that returns, both RAN-TO-END with the
 // slot read. So `left2ms` names a read, never a delivery. The loop row's script now reports, through the chunk
 // hook, the SIGINT handler it saw before the beacon, that the beacon print returned, that the loop was reached,
 // and any unraisable the interpreter dropped; `wipes` counts run()'s own zeros. The writer's success is the CELL's
@@ -139,10 +139,10 @@ const WRITER_SRC = `
     const { workerData } = require('node:worker_threads');
     const a = new Int32Array(workerData.sab);
     const beacon = new Int32Array(workerData.beacon);
-    // The caller's progress slots, when it keeps any: whether this thread wrote at all (stop), how long after it
-    // started the slot was READ (left2ms, 0 while never read), and whether the CELL answered (answer). A guard that
-    // freezes the main thread reads these.
-    const st = workerData.progress ? new Int32Array(workerData.progress) : null;
+    // The caller's progress slots — REQUIRED: whether this thread wrote at all (stop), how long after it started the
+    // slot was READ (left2ms, 0 while never read), and whether the CELL answered (answer). A guard that freezes the
+    // main thread reads these, and a writer with no answer slot cannot tell an ending from a hang.
+    const st = new Int32Array(workerData.progress);
     const at = workerData.at;
     const names = workerData.names ?? [];
     const t0 = Date.now();
@@ -154,7 +154,7 @@ const WRITER_SRC = `
         if (!written) {
             if (Atomics.load(beacon, 0)) {           // the script's beacon printed: its blocking section is running
                 Atomics.store(a, 0, 2);              // the ONE write — after the start wipe, before the end wipe
-                if (st) Atomics.store(st, at.stop, 1);
+                Atomics.store(st, at.stop, 1);
                 written = true;
             } else {
                 Atomics.wait(beacon, 0, 0, 5);       // sleep until the beacon store wakes us, or 5 ms
@@ -163,10 +163,10 @@ const WRITER_SRC = `
         }
         if (Atomics.load(a, 0) !== 2) {
             // The slot was READ. NOT proof the stop landed (2026-12-01): CPython's emscripten helper zeroes the slot
-            // when it looks at it and only then asks PyErr_SetInterruptEx, which trips nothing while the script owns
-            // SIGINT — the CI hang's left2ms=22 was a read with no delivery. Success is the CELL answering.
-            if (!left2ms) { left2ms = Date.now() - t0; if (st) Atomics.store(st, at.left2ms, left2ms); }
-            if (!st) break;                          // no slots (the backstop child): a read is all it can judge
+            // when it looks at it and only then asks PyErr_SetInterruptEx, which raises nothing when the script has
+            // taken SIGINT (SIG_IGN, or a handler that returns) — the CI hang's left2ms=22 was a read with no
+            // delivery. Success is the CELL answering.
+            if (!left2ms) { left2ms = Date.now() - t0; Atomics.store(st, at.left2ms, left2ms); }
             Atomics.wait(st, at.answer, 0, 5);       // sleep until the cell answers, or 5 ms — the deadline still turns
             if (Atomics.load(st, at.answer)) { success = true; break; }
             continue;
@@ -177,7 +177,7 @@ const WRITER_SRC = `
         // The line names WHICH case: never reached the beacon, the slot was read and the script did not end (a stop
         // consumed and lost, or a loop that cannot end), or the slot was never read (inside C, or the script ended
         // without its reader running). The slots after it are the frozen thread's account (the file guard's account).
-        const slots = st ? names.map((n, i) => ' ' + n + '=' + Atomics.load(st, i)).join('') : '';
+        const slots = names.map((n, i) => ' ' + n + '=' + Atomics.load(st, i)).join('');
         const why = !written
             ? 'the script never reached its beacon within ' + workerData.failAfterMs + 'ms'
             : left2ms
@@ -317,7 +317,7 @@ test("the writer's backstop SIGKILLs the whole process, so a blocked main thread
         const { Worker } = require('node:worker_threads');
         new Worker(${JSON.stringify(WRITER_SRC)}, {
             eval: true,
-            workerData: { sab: new SharedArrayBuffer(4), beacon: new SharedArrayBuffer(4), failAfterMs: 200 },
+            workerData: { sab: new SharedArrayBuffer(4), beacon: new SharedArrayBuffer(4), failAfterMs: 200, progress: new SharedArrayBuffer(${PROGRESS.byteLength}), at: ${JSON.stringify(P)} },
         });
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
     `], { timeout: 10_000, encoding: "utf8" });
@@ -385,14 +385,20 @@ test("a stop written while a Python loop runs ends it with KeyboardInterrupt, an
         r = await cell([
             "import signal, sys",
             "sys.unraisablehook = lambda u: print('WML-UNRAISABLE', repr(u.exc_value), flush=True)",
-            "print('WML-GETSIG', repr(signal.getsignal(signal.SIGINT)), flush=True)",
-            `print('${BEACON}', flush=True)`,
-            "print('WML-PRE-LOOP', flush=True)",
-            "_i = 0",
-            "while True:",
-            "    _i += 1",
-            "    if _i == 1:",
-            "        print('WML-IN-LOOP', flush=True)",
+            // This hook belongs to THIS cell only. Left installed it would also see the later rows' cells, where a
+            // dropped signal would print into their stdout (the `doesNotMatch(/KeyboardInterrupt/)` rows read it);
+            // the KeyboardInterrupt passes through the finally and the hang path is SIGKILLed whole.
+            "try:",
+            "    print('WML-GETSIG', repr(signal.getsignal(signal.SIGINT)), flush=True)",
+            `    print('${BEACON}', flush=True)`,
+            "    print('WML-PRE-LOOP', flush=True)",
+            "    _i = 0",
+            "    while True:",
+            "        _i += 1",
+            "        if _i == 1:",
+            "            print('WML-IN-LOOP', flush=True)",
+            "finally:",
+            "    sys.unraisablehook = sys.__unraisablehook__",
         ].join("\n"));
     } finally {
         done(); // the writer is spent (one write), and its backstop must not outlive the row
