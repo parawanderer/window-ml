@@ -190,6 +190,14 @@ export const DEFAULT_HOLDS: readonly { id: string; label: string }[] = [
     { id: "default:linked-template", label: "a template a held name resolves to" },
 ];
 
+/** What a card and an ask call each default rule when a path it holds is named: "hidden by <words>". */
+export const DEFAULT_RULE_WORDS: Readonly<Record<string, string>> = {
+    "default:dotenv": "the default rule for .env files",
+    "default:credential-files": "the default rule for .netrc, .git-credentials and .pgpass",
+    "default:link-target": "the default rule for a file a held name links to",
+    "default:linked-template": "the default rule for a template a held name links to",
+};
+
 /** The dotenv names that are templates and so are not held by `default:dotenv`. */
 export const DOTENV_TEMPLATES = [".env.example", ".env.sample", ".env.template"];
 

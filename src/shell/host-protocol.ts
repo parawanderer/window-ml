@@ -473,6 +473,9 @@ export class HostClient {
         return this.call("start", envelope === undefined ? { id } : { id, envelope });
     }
     discard(id: string): Promise<Record<string, never>> { return this.call("discard", { id }); }
+    /** Expand a pattern within the roots (PROTOCOL.md, "`glob`"): the matches relative to `cwd`, sorted, and whether the
+     *  host stopped at `limit` or its walk's bounds before it had them all. */
+    glob(a: { cwd: string; pattern: string; limit?: number }): Promise<{ matches: string[]; truncated: boolean }> { return this.call("glob", a); }
     /** The owner table (PROTOCOL.md, `status`). Reading it consumes the `ended` records it returns. */
     status(): Promise<HostStatus> { return this.call("status"); }
     /**

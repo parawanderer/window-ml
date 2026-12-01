@@ -118,7 +118,8 @@ export interface MlSh {
      *  when the host reported nothing (unknown, never "none"); `protectedChangedTruncated` means the list was cut.
      *  `hiddenSecrets` lists the files (`.env`, `.netrc`, …) the sandbox held unreadable for this call, at most 16, with
      *  `hiddenSecretsMore` the count past them: a program that loads one without naming it fails (EPERM on macOS, EACCES on
-     *  Linux), and naming one as a path argument asks to read it, and always asks.
+     *  Linux), and naming one as a path argument asks to read it, and always asks. Where the propose_files_rule tool is
+     *  offered, its effect "show" asks the person to release one for later calls.
      *  When `ml.current.runtime.capabilities` reports `shellTilde`, an argument or `cwd` that is `~` or starts with `~/`
      *  begins at the home directory; nothing else is expanded. The expanded path is checked like any other: a `cwd` of
      *  `~` is refused (`CwdOutsideRoots`) unless home is inside a workspace folder.
