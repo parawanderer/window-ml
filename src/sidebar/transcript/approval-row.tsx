@@ -1,5 +1,6 @@
 // approval-row.tsx — the answer row every approval card draws: approve, deny, deny with a note, keep where a call has
-// grants, and "Always allow" where a call asks only because its program reveals other processes.
+// grants, "Always allow" where a call asks only because its program reveals other processes, and a hiding rule's
+// "This session" and "Always" (propose_files_rule).
 
 import { useState, useRef } from "preact/hooks";
 import { Dialog } from "../dialog";
@@ -17,10 +18,15 @@ import { cursorTipOn } from "../ui-kit";
  *
  * Pure and exported so a test can read the sentences without rendering an approval.
  */
-export function approvalMechanics({ grants, arrival, always }: { grants: boolean; arrival?: "ask" | "deny"; always?: string }): string[] {
+export function approvalMechanics({ grants, arrival, always, filesRule }: { grants: boolean; arrival?: "ask" | "deny"; always?: string; filesRule?: { always: boolean } }): string[] {
     // A run held on the page its tab arrived on (src/sw/nav-arrival.ts): the answers are about the page, not a call.
     if (arrival === "deny") return ["Go back returns the tab to the page before. The run carries on there.", "End run stops the run here."];
     if (arrival === "ask") return ["Approve lets the run act on this page, and as you on its origin, for the rest of the run.", "Deny takes the tab back to the page before. The run carries on there."];
+    if (filesRule) return [
+        "This session adds the rule to this session only.",
+        ...(filesRule.always ? ["Always adds it for every session, now and later. Remove it on the policy page to undo."] : []),
+        "Deny adds nothing. The run carries on and the agent may try another way.",
+    ];
     return [
         "Approve runs this one call. The agent asks again the next time it wants something.",
         "Deny refuses this call. The run carries on and the agent may try another way.",
@@ -41,13 +47,16 @@ export function approvalMechanics({ grants, arrival, always }: { grants: boolean
  * to something you read once. A dialog costs nothing until it is asked for and nothing after it is dismissed. The
  * control is deliberately not a warning colour: nothing is wrong, there is simply more to know.
  */
-export function ApprovalRow({ grants, decide, arrival, dismissOnly, always }: { grants: boolean; decide: (ok: boolean, persist?: boolean, feedback?: string) => void; arrival?: "ask" | "deny"; dismissOnly?: boolean;
+export function ApprovalRow({ grants, decide, arrival, dismissOnly, always, filesRule }: { grants: boolean; decide: (ok: boolean, persist?: boolean, feedback?: string) => void; arrival?: "ask" | "deny"; dismissOnly?: boolean;
     /** The program a third answer, "Always allow", lists in `shellRevealsAllow` before approving; absent draws no such answer. */
-    always?: { program: string; allow: () => void } }) {
+    always?: { program: string; allow: () => void };
+    /** A hiding rule's card (`filesRuleAnswers`): Approve reads "This session", and "Always" (approve with `persist`) is
+     *  drawn only where the card offers it. */
+    filesRule?: { always: boolean } }) {
     const [why, setWhy] = useState(false);
     const [saying, setSaying] = useState(false);
     const note = useRef<HTMLTextAreaElement>(null);
-    const lines = approvalMechanics({ grants, arrival, ...(always ? { always: always.program } : {}) });
+    const lines = approvalMechanics({ grants, arrival, ...(always ? { always: always.program } : {}), ...(filesRule ? { filesRule } : {}) });
     const list = <ul class="appr-why-list">{lines.map((l) => <li key={l}>{l}</li>)}</ul>;
     return (
         <>
@@ -70,7 +79,8 @@ export function ApprovalRow({ grants, decide, arrival, dismissOnly, always }: { 
                     <button class="appr-btn no appr-deny-more" aria-label="Deny with a message" aria-haspopup="dialog"
                         onClick={() => setSaying(true)}><IconChevron /></button>
                 </span>
-                <button class="appr-btn yes" onClick={() => decide(true)}>Approve</button>
+                <button class="appr-btn yes" onClick={() => decide(true)}>{filesRule ? "This session" : "Approve"}</button>
+                {filesRule?.always ? <button class="appr-btn yes remember appr-always" onClick={() => decide(true, true)}>Always</button> : null}
                 {grants ? <button class="appr-btn yes remember" onClick={() => decide(true, true)}>Keep</button> : null}
                 {always ? <button class="appr-btn yes remember appr-always" onClick={always.allow}>Always allow {always.program}</button> : null}
                 </>}

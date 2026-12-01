@@ -89,6 +89,7 @@ const rebuild = shape({
 const START_FIELDS: Record<string, Check> = {
     runId: (v, at) => runIdError(v, at), task: str, systemPrompt: str, tools: listOf(RUN_PAYLOAD_LIMITS.tools, tool),
     model: optional(strOrNull), think: optional(boolOrNull), display: optional(obj), origin: optional(obj), builtBy: optional(oneOf(["worker"])),
+    startedBy: optional(oneOf(["person"])),
     stream: optional(bool), autoApprovePython: optional(bool), autoApproveReadonly: optional(bool),
     // Retired (a same-origin as-you fetch is free, docs/spec/POLICIES.md "One free tier"): still accepted, and dropped, so a
     // run persisted before the upgrade resumes.

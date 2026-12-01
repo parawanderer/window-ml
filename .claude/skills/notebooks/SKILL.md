@@ -8,12 +8,16 @@ description: Keep a complex multi-file analysis (bench sweeps, model comparisons
 The rules and why: `docs/dev/notebooks.md`. The commands:
 
 ```bash
-node scripts/nb.mjs setup                                # once: the root .venv from notebooks/pyproject.toml
+node scripts/nb.mjs setup                                # once PER CHECKOUT: its own .venv (never symlink one)
 node scripts/nb.mjs make notebooks/bench/<name>.ipynb    # run make-<name>.py, then execute the notebook
 node scripts/nb.mjs run notebooks/bench/<name>.ipynb     # execute only (outputs written back; exit 1 if a cell raised)
 NB_REFRESH=1 node scripts/nb.mjs run …                   # re-extract the pinned inputs from their source
 node scripts/check-notebooks.mjs                         # what the hook and CI check
 ```
+
+`nb: .venv is …, which is not this checkout's` or `wmlnb.extract: … is outside this checkout` means the environment
+came from another clone, so the notebook would read and write that clone's pinned extracts: remove this checkout's
+`.venv` and run `node scripts/nb.mjs setup` here.
 
 Inputs: `wmlnb.find_sweep(name)` for a sweep's folder (any clone), `wmlnb.store()` for the bench store on mlbox as
 DuckDB (views `scores`, `calls`, `price_snapshots`, `box_frames`; pattern: `notebooks/bench/make-store-tour.py`).

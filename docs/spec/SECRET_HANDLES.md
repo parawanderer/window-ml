@@ -24,7 +24,7 @@ characters, matched as written and in its JSON, percent, base64 and shell forms)
 | A session row leaving the worker (lists, search, the hub, the HUD) | `[REDACTED:<NAME>]` | built (ruling 61) |
 | Bytes read from `/files` (`ml.fs`, Python's mount) | an occurrence of a registered value reads as its session fake, every other byte of a match as `*`, so sizes and offsets hold; a fake or marker written back to its own file is restored | built (#2205, rulings 100 and 101) |
 | A file's NAME under `/files` that holds a registered value | the listing shows it with its registered values masked, as the file block of the turn does, and a shown name opens its file | built (#2166) |
-| A GitHub token, registered or not | `[a GitHub token]`, by its shape, in what crosses `scrubSecrets` (a tool result and an error bound for the model or a page, the stored render the sidebar and both exports draw) and in a file's name under `/files` (`maskName`); a file's bytes read from `/files` show it as `*`, and a live output's view (`forLive`) shows it until the step settles. Not in what the person or a page sends (the turn, its files' text, the page context, a page's own model request) until ruling 39's detector: "Known limits" below | built for those paths, the one pattern there is |
+| A GitHub token, registered or not | `[a GitHub token]`, by its shape, in what crosses `scrubSecrets` (a tool result and an error bound for the model or a page, the stored render the sidebar and both exports draw), an `ml.sh.read` range that cuts it included, and in a file's name under `/files` (`maskName`); a file's bytes read from `/files` show it as `*`, and a live output's view (`forLive`) shows it until the step settles. Not in what the person or a page sends (the turn, its files' text, the page context, a page's own model request) until ruling 39's detector: "Known limits" below | built for those paths, the one pattern there is |
 | Any other unregistered key shape (`sk-`, `AKIA`, a JWT, a PEM block, URL userinfo) | the value | not built (scrub PR 2; ruling 39's detector for the person's input) |
 | A value in a password field of a page | the value | ruled (30), not built |
 | A value of a hidden file that a program the person allowed prints | the value, unless it is registered | open design ("Open questions", below) |
@@ -41,7 +41,7 @@ differs by platform. A call run `host-plain` is bound by nothing.
 | Credential directories (`.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.password-store`, Keychains, `.config/gh`, `.config/gcloud`) | not a default of the browser copy | unreadable at any depth | masked under `$HOME` only |
 | `*.pem`, `id_*` and other secret-looking names inside a root | readable | READABLE; `rg pattern .` reads `root/key.pem` | the same |
 | A path a `hide` policy matches | held like a dotenv file; built (#2088) | read and write denied, by a rule after the template allow; built (window-ml-host#58, released in 0.11.0, and #2155) | resolved against the tree when the call starts and each match masked, so a file made later is readable to that call; past 256 matches the spawn fails; built, as for macOS |
-| A path a `show` policy matches | released, readable and writable | released by an allow after the denies, never over a credential directory; built, as above, except a linked template. A DEFECT at host main 4e900a9d (the move-run lane's finding, 2026-11-29, checked by the coordinator): with `.env` a symlink or hardlink to `.env.example`, `show .env.example` releases the template, which POLICIES.md, "Hiding files", refuses. The repair, a window-ml-host PR not yet open: such a `show` is not applied and is reported in `unappliedShows`, and the call still runs | not masked; built, as above, except a linked template, the same DEFECT, and here a read through `.env` reaches the unmasked template |
+| A path a `show` policy matches | released, readable and writable | released by an allow after the denies, never over a credential directory; built, as above. A linked template (`.env` a symlink or hardlink to `.env.example`) was a DEFECT at host main 4e900a9d (the move-run lane's finding, 2026-11-29, checked by the coordinator): `show .env.example` released the template, which POLICIES.md, "Hiding files", refuses. Repaired on window-ml-host's main by its #63 (193ff160, 2026-12-01), not yet released: such a `show` is not applied unless every name reaching that file is shown, it is reported in `unappliedShows`, and the call still runs | not masked; built, as above. A linked template had the same DEFECT, here a read through `.env` reaching the unmasked template; repaired by the same #63. A GAP that remains on Linux: a call can rename or remove a held-name link in a writable root, and the template reads as ordinary from the next call on (that call's own read is refused); window-ml-host#64 |
 | A held path NAMED in a call's marked path argument | not applicable | the call asks; approved, that path's READ is re-allowed for that call, and nothing else | the call asks; approved, the path is readable. Two DEFECTS at host 0.10.0 (the files-host lane's reading of `src/sandbox.rs`, 2026-11-24; the second checked by the coordinator): a named file at a root's top is also WRITABLE, and a named file under a credential directory unmasks the WHOLE directory for that call (`~/.ssh/id_ed25519.pub` named, the private key readable). Both are repaired on window-ml-host's main by its #59 (50430e62, 2026-11-24): a named secret opens only itself, for reading only. Released in 0.11.0 |
 
 - **A hidden file's NAME is listed everywhere, and its content nowhere.** That is Shane's position (2026-11-24): the
@@ -272,11 +272,13 @@ on real captured output in its PR.
 - **The host does not scrub.** A process's held output stays its raw bytes, so a registered value can pass between
   the stages of a pipe on the host (an OS pipe, which never crosses into the worker); it is scrubbed before any script
   or model reads it. `done`'s `sha256` and `size` are over the raw bytes. A scrubbed read says so: a text range comes
-  back with its matches replaced, a binary range as scrubbed bytes with `scrubbed: <n>`, and either may be shorter or
-  longer than `length`.
-- **A cut never lets a prefix through.** A read range is fetched with a margin of the longest registered form on each
-  side and scrubbed whole, and a match that overlaps the range is replaced where it overlaps. A head whose last bytes
-  are the start of a registered form is cut before them, and its `complete` is false.
+  back with its matches replaced, a binary range as scrubbed bytes with `scrubbed: <n>` (registered matches and GitHub
+  tokens alike), and either may be shorter or longer than `length`.
+- **A cut never lets a prefix through.** A read range is fetched with a margin of the longest registered form, and
+  never less than the longest GitHub token (266 characters), on each side and scrubbed whole, and a match that overlaps
+  the range is replaced where it overlaps: a registered form, or a GitHub token matched by its shape. A head whose
+  last bytes are the start of a registered form or of a GitHub token's body is cut before them (for a token, at most
+  `ghp_` and 35 characters, 39 bytes), and its `complete` is false.
 - **The registry**, by name and value, is `ml_secret_registry` in `chrome.storage.local` (never sync), declared in the
   state registry beside its store. It is class secret under [`MODEL_SETTINGS.md`](MODEL_SETTINGS.md) ("Not settings,
   never writable"): never in `GET_CONFIG`, `ml.settings()` or an answer to any page-reachable message, never written by
@@ -300,7 +302,10 @@ on real captured output in its PR.
   `1 secret redacted (PLUG_PASSWORD)`, names and a count, never a value. What the run stores and exports is what the
   model saw, so the sidebar (its live output included), the run log and both exports never hold a registered value
   that arrived after it was registered.
-- **Known limits**: images; what the person or a page sends is scrubbed by registered value only (ruling 39, PR 1: the
+- **Known limits**: `forLive` applies the registered forms only, so a GitHub token that is not registered shows in a
+  live output's stream until the step settles (the settled step, what is stored and what the model reads carry
+  `[a GitHub token]`); ruling 39's shape detector is where that is repaired; images; what the person or a page sends
+  is scrubbed by registered value only (ruling 39, PR 1: the
   turn's words, a right-clicked element, its files' text and the page context a run starts with, behind
   `scrubPersonInput`), so a token in it that is neither registered nor the extension's own key reaches the model until
   the shape detector (ruling 39, PR 3); a value that was transformed or only partly echoed (threat 2); a value
@@ -317,7 +322,8 @@ on real captured output in its PR.
   which one; a registered value at rest in the value store behind a pointer (a `fetch_url` page's whole text, a stored
   table) until PR 2 scrubs it where it is written: every model-bound read of it (a `@tool:` read, a pipe's head, range
   or grep, the output of a script that called `ml.dereference`) crosses the scrub, so what remains is the value at rest
-  and an approved script that reads it and transforms it before printing; a registered value inside an answer's `data`
+  (code reads it faked since ruling 133, so what a script transforms before printing is the fake: "What the worker
+  serves to code is faked (ruling 133)" below); a registered value inside an answer's `data`
   to a page (anything not under an error key) is not scrubbed, since the data is the handler's answer and only the error
   text is the worker's own; `GET_CONFIG`'s answer to a page is not run through the registry, by design, since what keeps
   a secret out of it is `publicConfig`'s fixed key list (`redteam-lifetimes-config.test.mjs`,
@@ -1682,3 +1688,301 @@ the pin. None is scheduled; the red team gets this section as its target before 
 
 The red team's properties are rows 5 and 8, that a page-started caller reaches none of it, and that no reader of a
 masked file exists outside the list in row 2.
+
+### What the worker serves to code is faked (ruling 133)
+
+**The ruling** (Shane, 2026-11-29, in the coordinator's session). What the worker serves to code reaches it with each
+registered value replaced by its same-length fake (ruling 101's `RDCT…`, per name), before code sees it. Code is every
+script the worker answers: a Python cell, an approved `exec` in an isolated world or the page's main world, and a
+survey. The scrub matches a value, not a value changed: a cell that printed a value reversed, split or encoded put it in
+the model's tool result unmarked (redteam-e4's probe table, every row). Now code never holds the value, so anything it
+transforms is the fake. BUILT.
+
+**A read of the live page stays raw.** Model-written `exec` reading the page sees the page's own text, unfaked, and a
+page-built run's page still holds the real rows it hoisted. The worker serves neither, so neither is covered.
+
+**A page-hosted run's pointers are not faked** (ruled (b), coordinator, 2026-12-01). A run whose loop lives in the page
+(`window.ml.agent`, `ml-agent-run.ts`) keeps its pointers in the page, holding what the page was answered: a `fetch_url`
+answer's `data` to a page is not scrubbed (the scrub's known limits above). So code that run executes in the page's main
+world reads them unfaked. The same read in a run the worker hosts is faked ("Where the mask sits", 4). e4's row 1h pins
+both.
+
+**The inputs.** All of these are faked:
+- `ml.table` of a page table, of a URL in the run's fetch cache, of a stored whole (`@tool:` past the preview), or of a
+  Google Sheet.
+- `ml.dereference` of any pointer, a stored whole text included.
+- A stored table's columns, and a page's hoisted tables.
+- Every string a read-only member answers (`ml.ps`, `ml.info`, `ml.models`, `ml.config`, `ml.settings`,
+  `ml.capabilities`, `ml.serverTools`, `ml.getModel`, a cached `ml.fetch`). Here the configured server URL counts as a
+  form of the config field `window-ml-server`.
+
+Files under `/files`, `@file:` and `ml.fs` were already faked by rulings 101 and 132, with the same fake.
+
+**The fake.** `sessionFakeForms(key)` (`sw-fake-key.ts`) gives the forms with their fakes, and `secret-fake.ts` applies
+them. An occurrence becomes its form's fake, and any other match becomes `*`. Byte length and valid UTF-8 are kept. One
+value gives one fake throughout a session.
+
+The key is the run's session. A wire client with no run (a cell a page started) uses `page:<wire client handle>`
+(`fakeKeyOf`, `ml-wire-serve.ts`), and a page-hosted run's column read uses `page:<tab id>`. No session key can equal
+either, so their fakes are their own.
+
+The value store keeps the real bytes. The fake is made where a value is served, so a read past the preview (row 250,000
+of 300,000) is faked like the preview.
+
+Three helpers apply it. `fakeStrings` fakes many strings in one call. `fakeValue` fakes a value's strings, an object's
+keys included, and its bytes value by value; with `wire`, it reads ML_WIRE form (`{ $bytes }`, the `{ "$": … }` wrap).
+`fakeToken` fakes a pointer's value (`worker-readonly-ml.ts`), all but its image, which is pixels.
+
+**Who is served, and through what.**
+
+| Code | Reaches values through |
+| --- | --- |
+| a Python cell: a worker-built run's `python_exec`, a page's `ml.pythonExec` (a page script, or a page-built run's tool), the Python bench | the wire (`onMlCall` → `serveWireCall` → `answerOf`), and the offscreen document's read of a stored table |
+| a survey (the read-only dialect in the worker) | `workerReadonlyMl`: its members, `dereference` through `derefWhole`, a stored table's columns through `columnsFor` |
+| an approved `exec` in an isolated world | `iso-channel.ts`: `deref` (`wholeDerefFor`, `derefWhole`), `columns` (`readStoredColumns`), `settings`, `sh`, `fs` |
+| an approved `exec` in the page's main world | its pre-reads (`preReadsFor` with `whole` false: the resolver's preview) and `VALUE_COLUMNS` (`readStoredColumns`) |
+
+**Where the mask sits.** Each value is faked where it leaves the worker's hands, and the wire's answer is a catch-all
+behind those places.
+
+1. *`workerReadonlyMl`'s members* (`fakedMember`). Each answer is faked synchronously for a member that answers
+   synchronously (`_fetchCached`): `getModel`, `config`, `models`, `capabilities`, `serverTools`, `ps`, `info`,
+   `_fetchCached`, `settings`. The forms are read once before the members are built. A survey and the wire share this
+   host, and an isolated exec's `settings` is faked the same way. The pure members (`pipe`, `jsonPath`, `schema`,
+   `range`) answer only from the code's own arguments.
+2. *`derefWhole`*. It fakes every read before any pipe runs: a stored whole text, an in-memory pointer, a table's
+   preview and meta, an attached file. The run's resolver takes a `mask` (`tokenSink`'s fourth argument), which it
+   applies to the pointer's value before `derefPipe` reads it. So a `grep` for the value finds no line, a pipe cannot be
+   used to test the value one character at a time, and `lines a-b` counts over the text code reads. The model's
+   dereference tool passes no mask, and its read is unchanged. A survey, the wire and an isolated exec read through
+   `derefWhole`.
+3. *`readStoredColumns`* (`sw-values.ts`). It takes the forms as a required argument, and each of its three callers
+   passes its run's: a survey's `columnsFor`, an isolated exec's `columns`, and `VALUE_COLUMNS`. The decode stays cached
+   as stored, and the cells are faked on each read. The column names are the caller's own, so they are not faked.
+4. *`preReadsFor`'s main-world branch* (`sw-run-host.ts`). The resolver's preview is faked as `derefWhole`'s read is.
+5. *The wire's answer* (`ml-wire-serve.ts` `answerOf`, through `ctx.fake`, `sw-ml-wire.ts` `wireFake`). This covers the
+   first answer and the one after an `ask`: every string in the value in wire form, values and object keys alike, and a
+   pointer answer's label.
+   - This is what fakes the `table` member's rows and HTML: a page table, the fetch cache, a Sheet, a pointer's rows, a
+     page's hoisted rows. It also fakes any member added later without being listed.
+   - A value that 1 or 2 already faked passes unchanged. A fake can match a form only if the person registered the fake
+     itself, and it is then faked again, which reveals nothing.
+   - A stored table's key crosses as it is and is read in 6.
+6. *The offscreen document's table read* (`table-answer.ts`, `tableAnswerBytes`, the `value` branch, through
+   `table-fake.ts` `fakeStoredTable`). The forms come from `FILES_SECRET_FORMS` under the client's key. The store keeps
+   what the server sent: delimited text, Arrow (file or stream) or Parquet.
+   - *Delimited text* is faked in place with `fakeSecretBytes`.
+   - *Arrow* is faked in place. apache-arrow's IPC reader hands out views onto the bytes it was given, and every fake
+     has its value's byte length (a fake is drawn at the form's UTF-8 length, and a match that is not an occurrence
+     becomes as many `*` bytes), so each value is overwritten where it lies and no offset moves. A match never spans two
+     cells: text values are joined by NUL with no form holding NUL, and bytes are faked value by value, so a value split
+     across two adjacent cells is not faked in either, which is the stated limit below, and no cell is changed by a
+     match in its neighbour. Every column is decided by its Arrow TYPE (`table-fake.ts` `ARROW`), each type in exactly
+     one list:
+     - searched as text, joined, in place: Utf8, LargeUtf8;
+     - searched as bytes, value by value, in place: Binary, LargeBinary, FixedSizeBinary;
+     - searched, and a value in one refuses the read: Utf8View, BinaryView (their short values sit inside the views);
+     - visited through their children, so each of the types above nested under them is handled as it is at the top:
+       List, LargeList, FixedSizeList, Struct, Map, Union, and a Dictionary through its dictionary;
+     - not searched: Null, Int, Float, Bool, Decimal, Date, Time, Timestamp, Interval, Duration (a stated limit, below);
+     - any other type (run-end-encoded, a type added later) refuses the read.
+     Nothing is decoded into rows or encoded again.
+   - *Parquet* is handed over as it is when no string or binary cell holds a registered value: its string and binary
+     columns are decoded with `hyparquet` and checked. When a cell does hold one, the whole table is decoded, faked, and
+     handed to the cell as an Arrow IPC stream built from the decoded columns. The cell gets a table either way, never
+     the file, so the change of carrier is not seen. The stream is built from typed arrays (`makeData`), because
+     apache-arrow's builders compile code with `new Function`, which the extension's CSP forbids.
+   - Faking inside the cell's interpreter is not an option: an approved cell runs any Python and could replace the
+     masker first.
+7. *A page-started cell's tables* (`sw-python.ts` `hoistedAsRead`). The worker hands back each hoisted table's data
+   faked with the cell's fakes (`tablesRead`), and the page shows those in `inputTables` (`ml-python.ts`), not its own
+   read. A stored table's preview, which the page held and the cell never read, is not shown.
+
+*Joining.* `fakeStrings` and the Arrow values are faked in one call over their text joined by U+0000, then split. A
+registered value may contain U+0000 (the registry refuses no character), so the join is made only when no form contains
+U+0000, and the split's count is checked. If either check fails, each string is faked alone. Arrow values are copied
+back by their offsets, not by a split, so a value holding a NUL byte keeps its place.
+
+*Binary cells.* An Arrow Binary column, and a Parquet `BYTE_ARRAY` column with no string annotation (read as bytes,
+`utf8: false`), are faked value by value with `fakeSecretBytes`. Bytes cannot be joined, since any byte may occur.
+
+*Where a fake cannot be put.* The read is refused, and nothing is served unfaked, in these cases:
+- A Parquet table holds a value and has a column with no lossless Arrow form here: a decimal, a date or time, an INT96,
+  a fixed-length array, an integer of another width, or a nested or repeated column.
+- An Arrow column's values were not read where they lie (a compressed body), a view type holds a value, or a column is
+  of a type in none of the lists above.
+- Either format has a column name, nested ones included, that holds a value.
+- Metadata holds a value: an Arrow schema's or a field's metadata (key or value), or a Parquet file's key-value metadata
+  (pandas' own among it). They reach the cell in the schema, where a fake cannot be put without rewriting it, so they
+  are searched and refuse rather than being faked.
+
+The refusal reads "ml.table(<source>): column <name> is <type>, which cannot be served with registered values replaced,
+so this table is not read."
+
+The same table holding no value reads as it is. The configured server URL is a form in every configured session, so "a
+session with no forms" is not the condition: a cell that holds a value is.
+
+*Object keys.* Two keys of one object can fake to the same text: two distinct values under 8 bytes, of one length, both
+read as the same `*` run. They are not merged, and neither is dropped. The answer fails with "the answer has two keys at
+<path> that read the same once registered values are replaced, so it is not read" (`FakedKeysClash`). A table's column
+names are a list, so two such names are both kept, as written.
+
+*Unreadable forms.* Every read in the list above fails with "the registered secrets could not be read, so this read is
+withheld.", and no value crosses, as for an attached file.
+
+**Dependencies.** None new: `hyparquet` and `apache-arrow` are already dependencies. Each is imported where a table is
+read, but esbuild without code splitting puts both into `dist/offscreen.js`, as it does into `background.js`. That
+bundle is 997 KB at this branch, against 270 KB on main at f750ae30 (measured 2026-11-30). The code is evaluated only
+when a stored table is read, but the bytes are part of the offscreen document's load: it starts about 20 to 30 ms
+later, read from the medians of six alternating runs on a shared machine (the PR's body has the figures).
+
+**The cost** (measured 2026-11-30, Node on this laptop; 300,000 rows × 3 string columns and 1 integer column; F, the
+session's form count, is 2):
+
+| Source | What is done | Total |
+| --- | --- | --- |
+| delimited text | one `fakeSecretBytes` over the bytes | linear in size, one search |
+| Arrow file or stream | the string values faked in place | about 0.07 s |
+| Parquet, no cell holding a value | the string columns decoded and checked; the file handed over | the decode |
+| Parquet, a cell holding a value | decode, fake, an Arrow IPC stream | about 0.32 s |
+
+Joined faking costs about 0.3 µs a cell and is nearly flat in F (the 2026-11-29 measurement, `fakeSecretText` over
+300,000 joined cells: 91 ms at F = 1, 117 ms at F = 200). The Arrow handed over in place of a Parquet file is
+uncompressed and transferred to the Python worker, not copied.
+
+A binary column in a cell (measured 2026-12-01, the built extension in Chromium on this laptop, three runs each; 300,000
+rows, a binary column holding the value in one row and a string column, F = 2):
+
+| `ml.table` of it, in the cell | With the value registered | With nothing registered | Faking a row |
+| --- | --- | --- | --- |
+| Parquet, a BYTE_ARRAY column | 4.2 s | 1.7 s | about 8.5 µs |
+| Arrow, a Binary column | 2.3 s | 1.6 s | about 2.3 µs |
+
+The whole `python_exec` step on the Parquet table, measured from the run (two runs each), takes 8.6 s with the value
+registered and 6.1 s without; a cell that prints one line takes 4.3 s, with or without pandas imported. So faking is
+about a third of that step, not most of it. On a runner about 1.75 times slower, such a cell crosses `python_exec`'s
+15 s default and detaches, and the tool's answer is then the detach notice, not the cell's output. No runner's speed was
+measured against this one, so whether CI's does is not known; the rows on these tables pass `expect_ms` so that it
+does not decide them.
+
+A text read whole (a `dereference` with no pipe, a stored text) is faked twice, once by `derefWhole`'s mask and once by
+the wire's answer. Measured 2026-12-01, Node on this laptop, F = 2, median of five runs of 20:
+
+| One faked megabyte | Per fake |
+| --- | --- |
+| ASCII, no match | 0.8 ms |
+| one non-ASCII character, no match | 1.8 ms |
+| mixed text with 100 matches | 2.6 ms |
+
+A whole dereference of a stored megabyte through the wire, including the read and the copy, costs about 8 to 10 ms a
+call (191 calls in a cell, ASCII and one non-ASCII character). Most of a fake is `byteString`, the bytes as one
+character per byte for the native search. It first built that string from character codes, at about 12 ms a megabyte
+and so 24 ms a call, and `tests/ml-wire.test.mjs`'s loop of unpiped dereferences ran past its 30 s cap on CI. It now
+decodes natively: all-ASCII bytes as they are, any other bytes widened to UTF-16 code units 0 to 255.
+
+**A cell a page started** (`ml.pythonExec` from a page script). The page supplied its hoisted rows, and it gets back the
+cell's `stdout`, `value` and `inputTables` as the cell saw them: the fakes. Nothing is restored on the way back, for two
+reasons:
+- The worker cannot tell a page's own `pythonExec` from a page-built agent run's python tool. Both are `PYTHON_EXEC`
+  from the page, and the run's loop, with its model, lives in the page (e4's rows 5 and 6). Exempting rows the page sent
+  would leave row 5's escape open.
+- Restoring would mean replacing each fake in page-bound output with its value. A page that shows the cell a fake it got
+  elsewhere (a masked `/files` read printed back, a fake from an earlier answer) would then get the value back: a
+  decoder for every fake.
+
+**The cost (stated).**
+- A page's own data that equals a registered value is computed on the fake. A page that needs its own rows exactly reads
+  them itself, since it has them.
+- A value under 8 bytes, and any match that is not an occurrence, reads as `*` at its length. So two distinct short
+  values of one length compare equal in code, and a join, a group or a `set` on them merges them.
+- A fake in code's output draws no pill and has no count line. Ruling 101 gives a fake no marker, so the person sees
+  `RDCT…` in a result with nothing marking it. Marking it for the person is an open design, owner to be assigned by the
+  coordinator. Finding a fake by matching text would break the pill's rule (a pill only at a recorded cut), since code
+  that learned a session's fake can print it and forge a pill.
+- A Parquet or Arrow table that holds a value and has a column of a type listed above, or a column name that holds a
+  value, cannot be read by code at all.
+- A page with an approved origin can test a list of strings against the registered values in one call. Its own
+  `ml.pythonExec` hoists a table of candidates and prints it; each candidate that equals a registered form comes back
+  as a fake, and one under 8 bytes as `*` at its length. The page learns that the candidate is registered, never under
+  which name: a fake is `RDCT` and characters drawn from an HMAC, with nothing of the name in it. Two candidates that
+  are different forms of one value get different fakes, so the page does not learn that they belong together. Each
+  call's fakes are its own (`page:<handle>`, a new handle per cell), so a fake is not compared across calls. Attempts
+  are not bounded. The scrub's known limits state the one-guess form (a page's own text quoted back in an error); this
+  form tests a whole list per call, with no model in the loop. It stays a stated limit (Shane, 2026-12-01), and e4's
+  oracle row pins it. A registry value is at least 8 characters (`REGISTRY_MIN_VALUE`), so a candidate equal to one
+  always comes back as a fake; a `*` comes back only for a config field's shorter form (the server's host name, from 4
+  characters, or the model filter's) or a GitHub token.
+
+**Known limits.** This replaces, for code, "an approved script that reads it and transforms it before printing" (the
+scrub's known limits above). Code reads every worker-served input faked, so a value it transforms is the fake. What
+reaches code unfaked:
+- A value no form matches: a value split across two cells or two answers, or a spelling not among its forms.
+- A value held as a number, a decimal, a date or a boolean (an all-digit registered value in a number column, say):
+  these columns are not searched, since the scrub matches text and such a cell is not text. A cell that prints one still
+  crosses the output scrub, which matches its printed text.
+- An error's text. It crosses through `forPage`, not through the fake, and holds only what the worker or the code wrote.
+- The live page, as stated above.
+
+A value under 8 bytes reads as `*`.
+
+**`ml.sh`.** Unchanged. `ml.sh.run`'s head and `ml.sh.read`'s range are already scrubbed to `[REDACTED:<NAME>]` markers
+as they cross into the script (`sw-shell-call.ts` `scrubbedHead`, `forModel`; `shRead`, `scrubRange` then `forModel`,
+and a binary range's bytes by `bytewise` substitution). They are counted in the answer's `scrubbed`. Their answers pass
+the wire's mask, but a marker is not a form, so the mask finds nothing there and the markers stay.
+
+**Upgrade.** Nothing stored changes. A value stored before this is read faked, and a pointer minted before this still
+resolves: the resolver's mask is an optional fourth argument.
+
+**Rows.**
+- e4's red-team rows, written failing first, in `tests/e2e/redteam-code-reads-fakes.spec.mjs`. Every cell that reads
+  the 300,000-row table passes `expect_ms` and fails on a detached answer, with the answer in the message.
+  - 1a a page's own table reaches a worker cell as the fake;
+  - 1b a URL in the run's fetch cache reaches a worker cell as the fake;
+  - 1c a stored whole past the preview reaches a worker cell as the fake (row 250,000 of 300,000);
+  - 1d a stored whole text through an awaited `ml.dereference` reaches a worker cell as the fake;
+  - 1e the read-only members' strings reach a worker cell as the fake;
+  - 1f a page-built run's python tool reads hoisted rows as the fake;
+  - 1g an approved exec in an isolated world reads a pointer's value and columns as the fake;
+  - 1h (stated limit) a page-hosted run's pointers are not faked: its main world reads the raw value, and the same read
+    in a worker-hosted run is the fake;
+  - 2 a stored table as delimited text, an Arrow file, an Arrow stream and Parquet is faked past the preview, and its
+    other columns are untouched;
+  - 3 a typed Parquet (a Decimal past float64's precision) is served exactly or refused naming the column and type;
+  - 3b the same Parquet in a session with no forms reads as it is, every column exact;
+  - 4 a Parquet BYTE_ARRAY column and an Arrow Binary column are faked value by value, other rows untouched (the cell's
+    output is attached to the result);
+  - 4b a registered value holding U+0000: every string is still faked, and the cell count is unchanged;
+  - 5 a stored text read whole greps empty for the value, and its lines agree with the unfaked text;
+  - 7 unreadable forms: every input fails, and no text of the value crosses;
+  - 8 a page-started cell's stdout, value and `inputTables` carry the fake, and a fake the page sends back is not
+    restored;
+  - 9 (guard) a cell cannot climb into the worker's JavaScript, so the mask is the only path to the value;
+  - 10 the spec states the live-page limit, and a page's own exec still reads the live DOM unmasked;
+  - 11 (stated limit) a page's own `ml.pythonExec` hoists a candidate list and learns which candidates are registered.
+- e4's per-type rows in `tests/redteam-arrow-types.test.mjs`, one per Arrow type id, enumerated from the library:
+  - every concrete class reports one of the base ids this table decides, and the ids this library can write are exactly
+    the decided ones (no type 22 exists here, and a Union cannot enter a schema, so no cell can receive one);
+  - text types (Utf8, LargeUtf8): the cell is the fake, its neighbours and the buffer's length untouched, the value's
+    bytes gone;
+  - bytes types (Binary, LargeBinary, FixedSizeBinary): each value faked at its own length;
+  - view types (Utf8View, BinaryView): a value in one refuses the read, naming the column and the type, never the value,
+    and a clean one is served as it is;
+  - containers (List, LargeList, FixedSizeList, Struct, Map): a value nested in one is faked, at any depth;
+  - a Dictionary is faked through its dictionary: every entry, and the rows that use them;
+  - unsearched types (Null, ints, floats, Bool, Decimal, dates, times, timestamps, durations, intervals) are
+    byte-identical.
+- The builder's rows are in `tests/code-reads-fakes.test.mjs`:
+  - joining with and without U+0000 in a form;
+  - the wire form;
+  - two object keys that fake to the same text refused with the path, and two such column names kept;
+  - an answer with nothing registered in it byte-identical to today's;
+  - every `readStoredColumns` caller passes forms, every wire answer passes the mask, and each of `workerReadonlyMl`'s
+    members is wrapped;
+  - `ml.sh` markers unchanged;
+  - a pipe on a pointer runs over the fake;
+  - Arrow faked in place in each carrier, a dictionary's values, a Binary column, and a column named with a value
+    refused (a compressed body is not tested: no codec is registered here to write one);
+  - Parquet handed over as it is when clean, as Arrow when not, and refused naming a Decimal column;
+  - the upgrade.
+- `byteString` (`tests/secret-mask.test.mjs`): one character per byte on both paths, 0x80 to 0x9f, a leading 0xfe 0xff,
+  and a megabyte each of ASCII, ASCII with one high byte, and mixed text.

@@ -15,7 +15,7 @@ import { defineState } from "../state-registry";
 import type { AskWhy, PersistGrant } from "../contract";
 import { effectiveRows, type PolicyRow, type PolicyInput } from "./sw-policy-view";
 import { filesViewRows } from "./files-hide-view";
-import type { HideEffect, HideEntry } from "../files-hide";
+import { DEFAULT_RULE_WORDS, type HideEffect, type HideEntry } from "../files-hide";
 import { validList, CONSUMERS, GLOBAL_POLICIES_KEY, POLICY_LABEL_MAX } from "./policy-valid";
 import { REVEALS_CAUSE, revealsText } from "../shell/sh-call";
 
@@ -60,6 +60,9 @@ export interface PolicyJudgement {
     /** Set when the `ask` is because a `deny` or an `ask` policy would not run (ruling 108): that policy and why. `by` is
      *  the same policy, so a consumer that names an ask policy by `by.label` names this one; the card says it is broken. */
     brokenAsk?: { policy: StoredPolicy; reason: string };
+    /** Set when the call asks because a path it names is held by a hiding rule: the first such path, and that rule's words
+     *  (`ShPathFact.hiddenRule`). TEXT for the ask, never an input to the decision. */
+    hidden?: { path: string; rule: string };
 }
 
 /** Why an allowing policy is gone: the archive took it, the person removed it, or they edited it (`narrowed`: it no longer
@@ -266,9 +269,10 @@ export function addRunPolicy(runId: string, p: Pick<StoredPolicy, "consumer" | "
     return { ...made };
 }
 
-/** Add a global policy (the person, in Settings); returns it. */
-export function addGlobalPolicy(p: Pick<StoredPolicy, "consumer" | "effect" | "source" | "label">): StoredPolicy {
-    const made: StoredPolicy = { ...p, origin: "person", id: newId(), scope: "global", created: Date.now() };
+/** Add a global policy; returns it. The person's (in Settings) unless `origin` says otherwise: a `files` rule the person
+ *  approved for every session on the model's card is `proposed` (`propose_files_rule`). */
+export function addGlobalPolicy(p: Pick<StoredPolicy, "consumer" | "effect" | "source" | "label"> & { origin?: "person" | "proposed" }): StoredPolicy {
+    const made: StoredPolicy = { ...p, origin: p.origin ?? "person", id: newId(), scope: "global", created: Date.now() };
     globals.push(made);
     saveGlobals();
     return { ...made };
@@ -385,9 +389,10 @@ export function sessionPolicies(hash: string, platform?: string): { rows: Policy
     const scripts = (l: StoredPolicy[]): StoredPolicy[] => l.filter((p) => p.consumer !== "files");
     const session = byRun.get(hash) ?? [];
     const viewed = (l: StoredPolicy[], layer: HideEntry["layer"]) => hideEntries(l, layer).map((e) => { const p = l.find((q) => q.id === e.id)!; return { ...e, label: p.label, origin: p.origin, created: p.created }; });
-    // As for every consumer, a `files` default row is shown only once the consumer has a rule (`effectiveRows`'s convention).
+    // Unlike every other consumer, the four `files` defaults are shown in every session with no rule stored: they hold
+    // files whether or not anyone wrote a rule, and a person reads here what is hidden (POLICIES.md, "Hiding files").
     const g = viewed(globals, "global"), s = viewed(session, "session");
-    return { rows: [...effectiveRows(input(scripts(globals)), input(scripts(session)), BUILTIN_POLICY), ...(g.length || s.length ? filesViewRows(g, s, platform) : [])], builtin: BUILTIN_POLICY };
+    return { rows: [...effectiveRows(input(scripts(globals)), input(scripts(session)), BUILTIN_POLICY), ...filesViewRows(g, s, platform)], builtin: BUILTIN_POLICY };
 }
 
 /** A list's `files` rules as the hide rule reads them, tagged with their layer. */
@@ -471,7 +476,8 @@ export function judgeCall(runId: string | undefined, consumer: PolicyConsumer, f
     if (isCredentialed(facts)) return { decision: undefined, broken };
     // A path argument a hiding rule holds ALWAYS asks: no allow policy and no free tier frees it, and the durable way to
     // read the file is to remove the `hide` (POLICIES.md, "What the host gets").
-    if (namesHidden(facts)) return { decision: undefined, broken };
+    const hidden = hiddenPathOf(facts);
+    if (hidden) return { decision: undefined, broken, hidden };
     // A call to a program that reveals other processes asks unless the person listed it: no allow policy and no free tier
     // answers it, since a policy can be the model's proposal and the list is a gate key (PROGRAM_MANIFEST.md, ruling 31).
     if (revealsUnlisted(facts)) return { decision: undefined, broken };
@@ -485,9 +491,17 @@ export function judgeCall(runId: string | undefined, consumer: PolicyConsumer, f
 const isCredentialed = (facts: Record<string, unknown>): boolean =>
     typeof facts.credential === "object" && facts.credential !== null && (facts.credential as { held?: unknown }).held === true;
 
-/** Whether a call's facts name a path a hiding rule holds (`ShFacts.paths[].hiddenBy`, from the host's `paths[].hiddenBy`). */
-const namesHidden = (facts: Record<string, unknown>): boolean =>
-    Array.isArray(facts.paths) && facts.paths.some((p) => typeof p === "object" && p !== null && typeof (p as { hiddenBy?: unknown }).hiddenBy === "string");
+/** The first path a call's facts name that a hiding rule holds (`ShFacts.paths[].hiddenBy`, from the host's
+ *  `paths[].hiddenBy`), with the rule's words; undefined when none is held. */
+function hiddenPathOf(facts: Record<string, unknown>): { path: string; rule: string } | undefined {
+    if (!Array.isArray(facts.paths)) return undefined;
+    for (const p of facts.paths as { hiddenBy?: unknown; hiddenRule?: unknown; path?: unknown; given?: unknown }[]) {
+        if (typeof p !== "object" || p === null || typeof p.hiddenBy !== "string") continue;
+        const path = typeof p.path === "string" ? p.path : typeof p.given === "string" ? p.given : "a path";
+        return { path, rule: typeof p.hiddenRule === "string" ? p.hiddenRule : DEFAULT_RULE_WORDS[p.hiddenBy] ?? `the hiding rule ${p.hiddenBy}` };
+    }
+    return undefined;
+}
 
 /** Whether a call's facts say its program reveals other processes and is not in `shellRevealsAllow`
  *  (`ShFacts.reveals.allowed` false). */
@@ -616,6 +630,20 @@ export function startLeftWhy(origin: string): AskWhy {
         cause: START_LEFT_CAUSE };
 }
 
+/** The `AskWhy.cause` of a call that names a path a hiding rule holds (POLICIES.md, "What the host gets"). */
+export const HIDDEN_PATH_CAUSE = "hidden-path";
+
+/**
+ * Why a call that names a hidden path asks: no allow policy frees it, and the way to read it later is a `show` or removing
+ * the `hide`.
+ * @param h the path and its rule's words
+ */
+export function hiddenPathWhy(h: { path: string; rule: string }): AskWhy {
+    return { line: `${h.path} is hidden by ${h.rule}, so this call asks.`,
+        detail: "No allow rule frees it. To read it in later calls, approve a show for it or remove the hide.",
+        cause: HIDDEN_PATH_CAUSE };
+}
+
 /** An origin's host for a card line, or the origin as given when it does not parse. */
 function hostOf(origin: string): string {
     try { return new URL(origin).host; } catch { return origin; }
@@ -633,6 +661,7 @@ export function askWhyOf(j: PolicyJudgement): AskWhy | undefined {
         return { line: `Asking because the policy "${speakable(j.by.label)}" asks about calls like this.`,
             detail: `This call needed approval because the policy "${speakable(j.by.label)}" asks the person about calls like it; the call itself did not change.`,
             cause: ASK_POLICY_CAUSE, policy: speakable(j.by.label) };
+    if (j.decision === undefined && j.hidden) return hiddenPathWhy(j.hidden);
     return j.lapsed ? { line: lapsedLine(j.lapsed), detail: lapsedSentence(j.lapsed), cause: j.lapsed.cause, policy: j.lapsed.label } : undefined;
 }
 

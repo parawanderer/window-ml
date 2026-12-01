@@ -233,6 +233,10 @@ wait for the kept-bytes store (§10, step 3), and ask until then. As built:
   delimiter. A reader errno (`EACCES`, `EFBIG`, `ENOENT`) is the call's error code. The worker binds the bytes once as a
   bytearray (`bindTableBytes`, under `_ml_wbuf_<seq>`), the frame builder takes them, and they are dropped after the
   cell if it never did.
+- **Faked** (ruling 133, SECRET_HANDLES.md, "What the worker serves to code is faked"). Every answer's strings, and a
+  stored table's bytes, reach the cell with each registered value replaced by the session's fake: delimited text and
+  Arrow in place, a Parquet table that holds a value as an Arrow IPC stream (`table-fake.ts`), or refused naming a
+  column that cannot carry a fake.
 - **The frame** is built in the cell by `_ml_table_frame` (`python-runtime.ts`): Arrow and Parquet through pyarrow, a
   delimited body re-read by `pd.read_csv` with the delimiter and header already decided (so pandas cannot disagree with
   the JS reader), rows and HTML as the old loader built them. The source facts go on `df.attrs`.

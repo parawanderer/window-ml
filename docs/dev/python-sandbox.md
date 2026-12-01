@@ -54,6 +54,9 @@ charge) are [`docs/spec/ML_TABLE.md`](../spec/ML_TABLE.md); this is where they l
   `pd.read_csv` with the decided `sep`, header and names. It then pops the buffer, and the worker deletes any name left
   in `finally`. The background still refuses a stored key unless the sender is entitled to it: a run active on its tab
   holds it, or the worker disclosed it to that tab (`page:<tabId>`).
+- **A cell reads registered values as fakes** (ruling 133; docs/spec/SECRET_HANDLES.md, "What the worker serves to code
+  is faked"): `ml.table` and every wire answer are faked, and a stored table's carrier may be Arrow where the store
+  holds Parquet (`table-fake.ts` rebuilds one that holds a value).
 
 **A returned DataFrame larger than its 200-row preview becomes a stored table** (slice 6):
 

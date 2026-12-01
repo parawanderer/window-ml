@@ -30,7 +30,7 @@ globalThis.chrome = {
     },
 };
 
-const { resolveHidden, patternRefusal } = await import("../src/files-hide.ts");
+const { resolveHidden, patternRefusal, DEFAULT_HOLDS } = await import("../src/files-hide.ts");
 const { makeHideRule } = await import("../src/session/files-hide-rule.ts");
 const { RangedReader } = await import("../src/session/ranged-reader.ts");
 const { createCommandHandler } = await import("../src/session/session-commands.ts");
@@ -159,6 +159,17 @@ test(`RED TEAM: a refused rule stored by ANY route decides nothing ${LIMIT}`, ()
     ]) assert.deepEqual(resolveHidden("/files/agent/.ssh/id_rsa", [stored, hide]), { hidden: true, by: "h" }, `stored "${stored.source}" (${stored.effect}) released it`);
     assert.deepEqual(resolveHidden("/files/agent/.env", [{ id: "s5", effect: "show", source: "/files/agent/**.env", layer: "session" }]), { hidden: true, by: "default:dotenv" });
     assert.equal(resolveHidden("/files/agent/.env", [{ id: "s6", effect: "show", source: "/files/agent/.env", layer: "session" }]).hidden, false, "positive control: a valid show releases");
+});
+
+// --- the view: the holds a session sees, with no rule of its own ---
+
+test("RED TEAM: a session with no files rule still shows the four default holds, and nothing can remove one", () => {
+    // PR C1 drops the gate that listed a consumer's defaults only once its first rule existed: a person must see what is
+    // held before they can reason about it. A default row is the worker's, not a stored policy, so nothing removes it.
+    const rows = P.sessionPolicies("h-defaults-only").rows.filter((r) => r.consumer === "files");
+    assert.deepEqual(rows.map((r) => [r.layer, r.entry.id]), DEFAULT_HOLDS.map((d) => ["default", d.id]), "the defaults a person can see are not listed before any rule exists");
+    for (const r of rows) assert.equal(r.removal, undefined, `${r.entry.id} is offered as removable`);
+    for (const d of DEFAULT_HOLDS) assert.equal(removeFilesRule("h-defaults-only", d.id, true).removed, false, `${d.id} was removed through the session view`);
 });
 
 // --- the generic policy page cannot drop or neuter a hiding rule ---
