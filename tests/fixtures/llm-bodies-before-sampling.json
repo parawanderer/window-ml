@@ -1,0 +1,149 @@
+{
+  "_about": "FETCH_LLM request bodies as main sent them at cfa17f55, before sampling existed (hint.request stripped). tests/background.test.js asserts an absent sampling still sends exactly these.",
+  "bodies": {
+    "openai/plain": {
+      "model": "default-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "hint": {},
+      "stream": false
+    },
+    "openai/numCtx": {
+      "model": "default-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "max_tokens": 9,
+      "params": {
+        "num_ctx": 4096
+      },
+      "hint": {},
+      "stream": false
+    },
+    "openai/thinkOff": {
+      "model": "default-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "params": {
+        "think": false
+      },
+      "hint": {},
+      "stream": false
+    },
+    "openai/thinkOn": {
+      "model": "default-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "params": {
+        "think": true
+      },
+      "hint": {},
+      "stream": false
+    },
+    "openai/all": {
+      "model": "default-model",
+      "messages": [
+        {
+          "role": "system",
+          "content": "s"
+        },
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "params": {
+        "think": false,
+        "num_ctx": 8192
+      },
+      "max_tokens": 64,
+      "hint": {},
+      "stream": false
+    },
+    "ollama/plain": {
+      "model": "default-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "hint": {},
+      "stream": false
+    },
+    "ollama/numCtx": {
+      "model": "default-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "options": {
+        "num_predict": 9,
+        "num_ctx": 4096
+      },
+      "hint": {},
+      "stream": false
+    },
+    "ollama/thinkOff": {
+      "model": "default-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "think": false,
+      "hint": {},
+      "stream": false
+    },
+    "ollama/thinkOn": {
+      "model": "default-model",
+      "messages": [
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "think": true,
+      "hint": {},
+      "stream": false
+    },
+    "ollama/all": {
+      "model": "default-model",
+      "messages": [
+        {
+          "role": "system",
+          "content": "s"
+        },
+        {
+          "role": "user",
+          "content": "hi"
+        }
+      ],
+      "think": false,
+      "options": {
+        "num_predict": 64,
+        "num_ctx": 8192
+      },
+      "hint": {},
+      "stream": false
+    }
+  }
+}

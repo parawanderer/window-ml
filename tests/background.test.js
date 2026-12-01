@@ -5254,6 +5254,28 @@ test("sampling: absent or null sampling leaves the request body identical to one
     }
 });
 
+test("sampling: an absent, null or empty sampling sends exactly the body main sent before sampling existed, on both formats", async () => {
+    // The fixture was recorded from main at cfa17f55 with the same payloads; a bench cell run before sampling must
+    // mean the same thing after it.
+    const { bodies } = require("./fixtures/llm-bodies-before-sampling.json");
+    const formats = { openai: {}, ollama: ollamaCfg };
+    const msgs = [{ role: "user", content: "hi" }];
+    const payloads = {
+        plain: { messages: msgs },
+        numCtx: { messages: msgs, numCtx: 4096, maxTokens: 9 },
+        thinkOff: { messages: msgs, think: false },
+        thinkOn: { messages: msgs, think: true },
+        all: { messages: [{ role: "system", content: "s" }, ...msgs], numCtx: 8192, maxTokens: 64, think: false },
+    };
+    assert.equal(Object.keys(bodies).length, 10, "every format × payload is in the fixture");
+    for (const [f, cfg] of Object.entries(formats)) for (const [p, payload] of Object.entries(payloads)) for (const sampling of [undefined, null, {}]) {
+        let body;
+        const bg = loadBackground({ config: baseConfig(cfg), onFetch: (c) => { body = c.body; return jsonResponse({ choices: [{ message: { content: "ok" } }], message: { content: "ok" } }); } });
+        await bg.send({ type: "FETCH_LLM", payload: { ...payload, ...(sampling === undefined ? {} : { sampling }) } });
+        assert.deepEqual(JSON.parse(JSON.stringify(withoutRequestId(body))), bodies[`${f}/${p}`], `${f}/${p} with sampling ${JSON.stringify(sampling)}`);
+    }
+});
+
 test("sampling: it merges with num_ctx/num_gpu and think rather than replacing them", async () => {
     let sawBody;
     const bg = loadBackground({
