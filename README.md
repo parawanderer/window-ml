@@ -2,7 +2,7 @@
 
 > **Personal Side Experiment — Not a Product, Portfolio, or Research Agenda**
 >
-> This repository is the raw, uninspected output of an unattended LLM code-generation loop (~521,000 lines across 3,122 commits). It started strictly out of consumer annoyance: testing what happens when you point an agent at broken AI chat wrappers and tell it to build something less irritating.
+> This repository is the raw, uninspected output of an unattended LLM code-generation loop (~606,000 lines across 3,512 commits). It started strictly out of consumer annoyance: testing what happens when you point an agent at broken AI chat wrappers and tell it to build something less irritating.
 >
 > * **No human inspection or maintenance has ever been performed on this code.**
 > * **This is not a software product, engineering portfolio, or my actual research area.** I have no professional interest in browser tooling, sandboxes, or inference plumbing.
@@ -146,9 +146,9 @@ exploring what becomes possible once that cost is close to zero is part of the p
 
 Whether agents can keep a codebase this size working with no person reading or reviewing it is itself one of the
 experiments, and the most interesting one. Until recently it could not have been tried at all: no model could keep
-even a small codebase working on its own. In its first four and a half months this repository reached about 444,000 lines of code, tests and
-docs over 3,122 commits, and about 521,000 counting the relay, the host and what the modified tools add to their
-upstreams (November 18, 2026, from `node scripts/ecosystem.mjs`). 98% of the commits carry a Claude co-author trailer. So far they have, by the only measure I have: the parts I use daily keep working. That is a weak
+even a small codebase working on its own. In its first five months this repository reached about 520,000 lines of code, tests and
+docs over 3,365 commits, and about 606,000 counting the relay, the host and what the modified tools add to their
+upstreams (December 1, 2026, from `node scripts/ecosystem.mjs`). 98% of the commits carry a Claude co-author trailer. So far they have, by the only measure I have: the parts I use daily keep working. That is a weak
 measure. A proper one (regressions I notice, whether adding a piece gets more expensive as the code grows) is not
 defined yet.
 
