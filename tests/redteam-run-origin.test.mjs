@@ -38,9 +38,10 @@ const SITE = "https://site.example/page";
 const ELSEWHERE = "https://unapproved.example/landing";
 const HUD = "chrome-extension://test/sidebar.html";
 const config = { chatUrl: "http://host/api/chat/completions", apiKey: "sk-test-config-key", model: "default-model", apiFormat: "openai", ocrModel: "", debugMode: "off" };
-/** Every name a page might hope the fact is stored under that its payload may legally carry. A page may set all of them
- *  and none may come back "person". (`origin` must be an object and `builtBy` only "worker" in the payload check, so
- *  neither can even carry the string; `origin`/`builtBy` are also the worker's to strip, `PAGE_STRIPPED_KEYS`.) */
+/** The names a page may send hoping to write the fact. `startedBy` is the one the worker reads (the fact's name); the
+ *  rest are unknown fields the payload check deliberately leaves alone, and nothing reads them, so they are sent but not
+ *  asserted on: a page keeping its own extra field is not a way to write the fact. (`origin` must be an object and
+ *  `builtBy` only "worker" in the payload check, so neither can even carry the string.) */
 const CLAIMS = ["startedBy", "runStartedBy", "startedByPerson", "personStarted", "started"];
 
 // --- the worker's own storage, for the restore rows ---
@@ -261,13 +262,16 @@ test("a page's START_RUN with an own __proto__ naming the fact is refused, and r
 test("a page's START_RUN naming the fact changes nothing: not in flight, and not through a restore of its snapshot", T, async () => {
     const w = world({ holdFrom: 0 });
     const claims = Object.fromEntries(CLAIMS.map((k) => [k, "person"]));
-    const payload = { runId: "claim1", task: "t", systemPrompt: "s", tools: [], model: "default-model", think: null, maxSteps: 2, autoApprovePython: false, autoApproveReadonly: false, surface: "off", ...claims };
+    const payload = { runId: "claim1", task: "t", systemPrompt: "s", tools: [], model: "default-model", think: null, maxSteps: 2, autoApprovePython: false, autoApproveReadonly: false, surface: "off", ...claims,
+        rebuild: { toolNames: [], model: "default-model", driverSees: false, visionModel: null, groundingModel: null, groundingRange: 1000, pierceClosed: false, cdp: false, crossOrigin: true, ...claims } };
     void w.bg.send({ type: "START_RUN", payload }, { tab: { id: 7, url: SITE }, url: SITE, origin: "https://site.example", frameId: 0 });
     assert.ok(await until(() => w.bg.localStore.ml_bgrun_claim1), "the page's run is snapshotted before its first step");
     assert.equal(await w.startedBy("claim1"), "page", "a page's claim made its own run the person's");
-    // The stored payload, as a restarted worker would read it: no name the page tried came back "person".
+    // The stored payload, as a restarted worker would read it: the fact's name is the worker's to write, at the top level
+    // and inside `rebuild` alike (`PAGE_STRIPPED_KEYS`). The other claimed names are unknown fields nothing reads.
     const stored = plain(w.bg.localStore.ml_bgrun_claim1.p);
-    assert.deepEqual(CLAIMS.filter((k) => stored[k] === "person"), [], "the page's claim is stored in its run's payload");
+    assert.notEqual(stored.startedBy, "person", "the page's claim is stored as its run's fact");
+    assert.notEqual(stored.rebuild?.startedBy, "person", "the page's claim is stored as its run's rebuild's fact");
     // And the restore itself: the same snapshot, the worker restarted.
     await restoredFrom({ ...w.bg.localStore });
     assert.equal(await runs.runStartedBy("claim1"), "page", "a page's claim survived the restore as the fact");
