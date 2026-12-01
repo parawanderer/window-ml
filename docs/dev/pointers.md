@@ -254,6 +254,9 @@ to re-run the step, and never degrades to the preview. `onEvict` is where the ca
 - **Budget.** `valueStoreBudgetMB` (DevTools Settings → Output pointers, default 1024), capped at half of
   `navigator.storage.estimate().quota`. Each eviction is `{ subsystem: "value-store", kind: "evict", reason, key, bytes,
   detail.source }`; a body the whole budget cannot hold is `kind: "refuse"`, and the fetch still answers with its preview.
+- **Code reads a pointer's value faked** (ruling 133; docs/spec/SECRET_HANDLES.md, "What the worker serves to code is
+  faked"): `derefWhole` fakes every read before any pipe runs, so a `dereference` or a pipe from code runs over the
+  session's fakes. The model's own dereference tool passes no mask and reads as before.
 
 Nothing READS a stored value yet: `python_exec` opening one is slice 5. Until then the one reader is the worker's TEST-ONLY
 `globalThis.__mlValues` (`rows()`, `read(key)`, reachable only through `serviceWorker.evaluate`), which

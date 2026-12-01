@@ -77,7 +77,7 @@ const GENRES = {
     // of what a page or the model reads, as each crossing applies it and over a ranged read, and the input that takes one.
     secrets: {
         about: "secrets: the registry, the scrub at each crossing and over a ranged read, and the secret input",
-        files: ["secret-registry.test.mjs", "secret-scrub-crossings.test.mjs", "secret-scrub-range.test.mjs", "secret-input.test.mjs", "secret-mask.test.mjs"],
+        files: ["secret-registry.test.mjs", "secret-scrub-crossings.test.mjs", "secret-scrub-range.test.mjs", "secret-input.test.mjs", "secret-mask.test.mjs", "code-reads-fakes.test.mjs"],
     },
     // `/files` (FILE_ATTACHMENTS.md, "`/files/` read by range, and `ml.fs`"): the ranged reader over the shelf, the
     // offscreen document's source for it, the synchronous channel Python's mount is served over, and the mount itself.
@@ -192,8 +192,8 @@ const GENRES = {
     },
     // The model's proposal tools: a policy or a manifest or library it drafts, the card the person sees, what is stored.
     propose: {
-        about: "propose_policy and propose_manifest (a program manifest or a tier 3 library): the drafts, their cards, what is stored on approval",
-        files: ["propose-library.test.mjs", "propose-library-redteam.test.mjs", "propose-manifest.test.mjs", "python-install.test.mjs", "propose-policy-redteam.test.mjs", "propose-policy.test.mjs"],
+        about: "propose_policy, propose_manifest (a program manifest or a tier 3 library) and propose_files_rule (a hiding rule): the drafts, their cards, what is stored on approval",
+        files: ["files-rule-proposal.test.mjs", "propose-library.test.mjs", "propose-library-redteam.test.mjs", "propose-manifest.test.mjs", "python-install.test.mjs", "propose-policy-redteam.test.mjs", "propose-policy.test.mjs"],
     },
     // The policy store's own tests by name prefix: the worker's ask over a policy, a policy lifted from a call, the model's proposals of one, and the effective view of a session.
     policy: {

@@ -35,6 +35,7 @@ import { toHost } from "../parent-channel";
 import { imagesRefusal, promptLine } from "../../contract/contract-run";
 import { TaskMark } from "./task-mark";
 import { isRefusedPkgCard } from "./pkg-card-view";
+import { filesRuleAnswers } from "./files-rule-card-view";
 
 /* ------------------------------ off-mode card ----------------------------
  * The "card" surface. When debug is OFF but a privileged ml.agent run must be
@@ -628,6 +629,8 @@ export function CardApp() {
                 : pending && pendingStep && !pendingAsk
                 ? (() => {
                     const showGrants = hasPersistGrants(pendingStep.grants);
+                    // A hiding rule's card: Approve is "This session"; "Always" only where the card offers it, never on a key.
+                    const filesRule = filesRuleAnswers(pendingStep.renderIn);
                     return <div class="card-foot card-foot-appr">
                         {pendingStep.askWhy ? <AskWhyLine why={pendingStep.askWhy} /> : null}
                         {showGrants ? <GrantCard grants={pendingStep.grants!} /> : null}
@@ -643,7 +646,8 @@ export function CardApp() {
                                     <button class="appr-btn no appr-deny-more" aria-label="Deny with a message"
                                         {...cursorTipOn("Deny with a message")} onClick={() => { draft.current = ""; setSayingFor(gateKey); }}><IconChevron /></button>
                                 </span>
-                                <button class="appr-btn yes" onClick={() => decide(true)}>Approve <kbd class="kb">⏎</kbd></button>
+                                <button class="appr-btn yes" onClick={() => decide(true)}>{filesRule ? "This session" : "Approve"} <kbd class="kb">⏎</kbd></button>
+                                {filesRule?.always ? <button class="appr-btn yes remember appr-always" onClick={() => decide(true, true)}>Always</button> : null}
                                 {showGrants ? <button class="appr-btn yes remember" title="Approve — and let the agent fetch these URLs WITHOUT approval for the rest of this session (results are cached)" onClick={() => decide(true, true)}>Keep <kbd class="kb">{KEEP_HINT}</kbd></button> : null}
                             </div>}
                     </div>;

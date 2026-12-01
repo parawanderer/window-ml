@@ -142,6 +142,8 @@ export class FakeHost implements SessionHost {
     filesListed = true;
     /** does it list as for this browser's own pages (`detail`: stored names, deciding rules)? Off, as for a hub client */
     filesDetail = true;
+    /** does a listing of `attached/` carry a one-file handle folder's file as `only`? Off, as a runtime from before it */
+    filesOnly = true;
     /** each session's hiding rules, as `policy.files` made them: literal paths only, the fake's whole rule language */
     private filesRules = new Map<SessionKey, { id: string; effect: "hide" | "show"; source: string }[]>();
     private filesRuleSeq = 0;
@@ -329,8 +331,8 @@ export class FakeHost implements SessionHost {
         if (c.cursor != null) { at = /^\d+$/.test(c.cursor) ? Number(c.cursor) : -1; if (at < 0 || at > level!.length) return bad("invalid", "not a cursor this runtime gave"); }
         const n = Math.min(Math.max(1, c.limit ?? this.filesPageSize), this.filesPageSize, 500);
         const detail = this.filesDetail;
-        const entries = level!.slice(at, at + n).map((f): FileListEntry => {
-            const stored = [...storedDir, f.realName ?? f.name].join("/");
+        const entryOf = (f: FakeFsNode, dir: string[]): FileListEntry => {
+            const stored = [...dir, f.realName ?? f.name].join("/");
             const rule = this.ruleFor(key, stored);
             const hidden = rule ? rule.effect === "hide" : !!f.hidden;
             // A node hidden with no session rule stands for a default (`.env`): only a `show` releases it.
@@ -339,6 +341,11 @@ export class FakeHost implements SessionHost {
                 name: f.name, kind: f.children ? "dir" : "file", size: f.size ?? 0, mtimeMs: f.mtimeMs ?? DEMO_MTIME, hidden, readonly: !!f.readonly,
                 ...(detail && f.realName ? { realName: f.realName } : {}), ...(detail ? why : {}),
             };
+        };
+        const entries = level!.slice(at, at + n).map((f): FileListEntry => {
+            const e = entryOf(f, storedDir);
+            const one = f.children?.length === 1 && !f.children[0].children ? f.children[0] : null;
+            return this.filesOnly && c.path === "attached" && one ? { ...e, only: entryOf(one, [...storedDir, f.realName ?? f.name]) } : e;
         });
         const files = (ns: FakeFsNode[]): number => ns.reduce((t, f) => t + (f.children ? files(f.children) : 1), 0);
         const shelf = (name: string) => tree.find((t) => t.name === name)?.children ?? [];

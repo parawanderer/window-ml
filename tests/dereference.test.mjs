@@ -836,7 +836,7 @@ test("a read-only survey in the worker reads an attached file: its pages by pipe
     const { workerReadonlyMl } = await import("../src/sw/worker-readonly-ml.ts");
     const { evalReadonlyInWorker } = await import("../src/sw/sw-readonly.ts");
     const { deref, pdf } = await heldFiles("deref-file-d");
-    const ml = workerReadonlyMl("https://a.example/", deref, "deref-file-d");
+    const ml = workerReadonlyMl("https://a.example/", deref, "deref-file-d", []);
     const r = await evalReadonlyInWorker({ js: `const v = await ml.dereference("@file:${pdf.id}", { pipe: "pages 3 | grep revenue" }); return [v.text, v.file.pages, v.file.name, v.type]` }, { ml });
     assert.equal(r.kind, "answered", JSON.stringify(r));
     assert.match(r.result, /revenue 30/);

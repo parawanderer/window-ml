@@ -95,6 +95,9 @@ defineBuiltinTool({ name: "python_exec", factories: ["src/python/python-tool.ts"
 defineBuiltinTool({ name: "propose_policy", factories: ["src/tools/propose-policy-tool.ts"], gated: true, citable: false, realm: "worker", cardLine: null });
 // propose_manifest asks the person to store a program manifest: always a card, and the worker stores it only from its answer.
 defineBuiltinTool({ name: "propose_manifest", factories: ["src/tools/propose-manifest-tool.ts"], gated: true, citable: false, realm: "worker", cardLine: null });
+// propose_files_rule asks the person to hide or show files under a root: always a card, and the worker adds the rule only
+// from its answer, at the scope the person picked.
+defineBuiltinTool({ name: "propose_files_rule", factories: ["src/tools/propose-files-rule-tool.ts"], gated: true, citable: false, realm: "worker", cardLine: null });
 // python_install asks the person to install a PyPI package: always a card listing every file and its hash, and the worker
 // approves only the rows the card showed.
 defineBuiltinTool({ name: "python_install", factories: ["src/tools/python-install-tool.ts"], gated: true, citable: false, realm: "worker", cardLine: null });

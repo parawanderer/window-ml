@@ -2449,6 +2449,10 @@ html[data-calm] .tt-layer { --notice: var(--accent); --notice-fg: var(--accent-f
 @media (prefers-reduced-motion: reduce) { .fp-row .tri { transition: none; } }
 .fp-kind { color: var(--fg-faint); display: inline-flex; flex: 0 0 auto; }
 .fp-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A one-file handle folder drawn as its file: the folder's name sits right after the file's, dim, and the rest stays right. */
+.fp-one .fp-name { flex: 0 1 auto; }
+/* The handle folder's name after its one file's, dim: where the file lives, as `attached/<handle>/`. */
+.fp-handle { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-right: auto; color: var(--fg-faint); font-size: .86em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fp-size, .fp-time { flex: 0 0 auto; color: var(--fg-faint); font-size: .86em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fp-size { min-width: 4.4em; text-align: right; }
 .fp-notes { display: inline-flex; gap: 4px; flex: 0 0 auto; color: var(--fg-dim); }

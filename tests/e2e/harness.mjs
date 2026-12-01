@@ -65,7 +65,7 @@ async function allowIncognito(/** @type {import("@playwright/test").BrowserConte
  * `sidePanel` opens a DevTools port on a free local port (`cdpEndpoint` in the result), which {@link openSidePanel} needs
  * to reach the extension's views that Playwright's own connection does not list. A spec that never calls it leaves it off.
  */
-export async function launchExtension(/** @type {{ headful?: boolean, dist?: string, args?: string[], incognito?: boolean, userDataDir?: string, sidePanel?: boolean }} */ { dist, headful, args = [], incognito = false, userDataDir = "", sidePanel = false } = {}) {
+export async function launchExtension(/** @type {{ headful?: boolean, dist?: string, args?: string[], incognito?: boolean, userDataDir?: string, sidePanel?: boolean, display?: { width: number, height: number, dpr?: number } | null }} */ { dist, headful, args = [], incognito = false, userDataDir = "", sidePanel = false, display = null } = {}) {
     const cdpPort = sidePanel ? await freePort() : 0;
     // `E2E_DIST` runs a whole spec against a bundle built ELSEWHERE (`node build.mjs --outdir <dir>`), so a suite
     // can test a change while `dist/` is still loaded in a window someone is using — rebuilding it underneath a
@@ -85,6 +85,9 @@ export async function launchExtension(/** @type {{ headful?: boolean, dist?: str
         // the narrated demos), or E2E_HEADFUL=1 for a one-off look at a test.
         headless: !(headful || process.env.E2E_HEADFUL === "1"),
         channel: "chromium",
+        // A page's size and device pixel ratio, for a measurement of what a screenshot shows (the marker bench):
+        // Playwright's default otherwise (1280 x 720 at 1).
+        ...(display ? { viewport: { width: display.width, height: display.height }, deviceScaleFactor: display.dpr ?? 1 } : {}),
         args: [
             `--disable-extensions-except=${DIST}`,
             `--load-extension=${DIST}`,

@@ -470,6 +470,14 @@ function writeAgent(s: Session, d: Sink): void {
             const notes = [ri.reason ? `Always asks: ${ri.reason}.` : "", ri.why ? `The agent says: "${esc(ri.why)}"` : "", ri.synced ? "Applies to every browser signed in to this profile." : ""].filter(Boolean);
             if (notes.length) d.note(notes.join(" "), true);
             renderedIn = true;
+        } else if (st.renderIn && st.renderIn.type === "files-rule") {
+            // propose_files_rule's card as the person saw it: the rule, the reason, and a show's paths, escaped as on the card.
+            const ri = st.renderIn;
+            const esc = (t: string): string => { const s = shownText(t); return s.hidden.length ? `${s.text} [${s.hidden.join(" ")}]` : s.text; };
+            d.inline(ri.title, esc(ri.rule), { code: true });
+            const lines = [esc(ri.reason), ...ri.before, ...(ri.paths ?? []).map(esc), ...ri.after];
+            d.note(lines.join("\n"), true);
+            renderedIn = true;
         } else if (st.renderIn && st.renderIn.type === "action" && st.renderIn.ask) {
             // fetch `ask` mode: a clean In — the URL, the FULL question, and who answered it + the tokens spent
             // (a static export can't hover the raw toggle, so it shows the distilled meta inline; render-in-both).
