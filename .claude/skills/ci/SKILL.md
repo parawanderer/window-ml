@@ -553,7 +553,7 @@ code. The easy fixes (a sleep, a retry, a looser assertion) turn CI green and hi
 
   ```bash
   gh pr view "$PR" --json reviews,comments -q '.reviews[] , .comments[] | "\(.author.login): \(.body[0:200])"'
-  gh api "repos/parawanderer/window-ml/pulls/$PR/comments" -q '.[] | "\(.user.login) \(.path):\(.line): \(.body[0:200])"'   # inline review comments
+  gh api "repos/wanderdev0/window-ml/pulls/$PR/comments" -q '.[] | "\(.user.login) \(.path):\(.line): \(.body[0:200])"'   # inline review comments
   ```
 
   Anything there is answered before the merge: fixed on the branch, or replied to with why not. A bot's comment

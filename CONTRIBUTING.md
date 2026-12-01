@@ -25,7 +25,7 @@ Optional, and only for the things that need them:
 ## 2. Clone
 
 ```bash
-git clone https://github.com/parawanderer/window-ml.git
+git clone https://github.com/wanderdev0/window-ml.git
 cd window-ml
 ```
 
@@ -108,7 +108,7 @@ looks exactly like a change that did nothing.
 ### Putting the app on your own phone (Android)
 
 Nothing to build. Every commit on main is packaged by CI and published as the
-[`android-latest`](https://github.com/parawanderer/window-ml/releases/tag/android-latest) release: open that page on
+[`android-latest`](https://github.com/wanderdev0/window-ml/releases/tag/android-latest) release: open that page on
 the phone, download `window-ml.apk`, and open it. Android asks once whether the browser may install apps.
 
 It is signed with the standard Android debug key, which is all a sideload needs, and means an app already installed
@@ -123,7 +123,7 @@ yourself names no repository and never checks.
 
 ### Using it on a device with no packaged app (an iPad, any browser)
 
-The same client, hosted: **https://parawanderer.github.io/window-ml/**. Open it, and the browser offers to install it
+The same client, hosted: **https://wanderdev0.github.io/window-ml/**. Open it, and the browser offers to install it
 (iOS: Share → Add to Home Screen). It then opens as its own app, with no browser chrome, and works offline: a service
 worker holds its files (`src/chat/pwa/`, stamped into `dist-app/` by `scripts/build-web.mjs`).
 

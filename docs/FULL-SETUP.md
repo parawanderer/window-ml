@@ -74,9 +74,9 @@ security argument rests on.
 | **The extension** | `window.ml` on the page, and everything that matters: the agent loop, the tools, the approvals, the keys | Required |
 | **SearXNG** | web search for OpenWebUI's own tools (step 4) | Optional |
 | **The [Ollama fork](FORKED-BACKENDS.md)** | capacity, per-GPU attribution, activity and the `/api/events` stream, which is what the resource panel draws | Optional. A stock Ollama says "not reported" and the rest still works |
-| **The [llama.cpp fork](https://github.com/parawanderer/llama.cpp)** (`slop`) | what the placement work is fit against: per-layer expert routing recorded from real traffic (`LLAMA_ROUTING_STATS`, read back over `GET /routing`) and the offline `bench/placement` harness, because nothing in a GGUF says how skewed a mixture of experts routes. Also model architectures ahead of upstream: glm5next, its vision tower, and the pieces they need | Required for the placement engine. Otherwise only if you want those models. Point a build at a checkout with `OLLAMA_LLAMA_CPP_SOURCE`; the default fetches upstream at the pin |
+| **The [llama.cpp fork](https://github.com/wanderdev0/llama.cpp)** (`slop`) | what the placement work is fit against: per-layer expert routing recorded from real traffic (`LLAMA_ROUTING_STATS`, read back over `GET /routing`) and the offline `bench/placement` harness, because nothing in a GGUF says how skewed a mixture of experts routes. Also model architectures ahead of upstream: glm5next, its vision tower, and the pieces they need | Required for the placement engine. Otherwise only if you want those models. Point a build at a checkout with `OLLAMA_LLAMA_CPP_SOURCE`; the default fetches upstream at the pin |
 | **The [OpenWebUI fork](FORKED-BACKENDS.md)** | `POST /api/v1/tools/id/{id}/execute`, which runs one configured tool on its own. This is what `ml.dynamicTools` calls, so the agent can run a server tool with arguments it chose instead of handing the whole loop to a model | Needed for `ml.dynamicTools`. Everything else works without it |
-| **[window-ml-hub](https://github.com/parawanderer/window-ml-hub)** | watching or driving a runtime from another device | Optional, step 7 |
+| **[window-ml-hub](https://github.com/wanderdev0/window-ml-hub)** | watching or driving a runtime from another device | Optional, step 7 |
 | **`wmlbox`** | republishes a box's telemetry through a hub | Optional, needs the Ollama fork and a hub |
 
 ## Prerequisites
@@ -250,7 +250,7 @@ await ml.read(document.images[0]);                 // OCR an image on the page
 
 ## 7. Optional: a hub, to watch it from elsewhere
 
-Read this part as a status report rather than a step. [window-ml-hub](https://github.com/parawanderer/window-ml-hub)
+Read this part as a status report rather than a step. [window-ml-hub](https://github.com/wanderdev0/window-ml-hub)
 is a relay that lets a phone or another machine watch and drive a runtime, and it is built to be trusted with
 nothing: runtimes dial out and never listen, every principal is a key, traffic is sealed end to end, and the hub
 sees ciphertext and routing metadata only.
@@ -261,7 +261,7 @@ yet is the extension's own connector**, so no agent in your browser is reachable
 step 5 changes if you run one. Skip this section unless you want the telemetry path or want to read the design.
 
 ```bash
-git clone https://github.com/parawanderer/window-ml-hub && cd window-ml-hub
+git clone https://github.com/wanderdev0/window-ml-hub && cd window-ml-hub
 cp .env.example .env && $EDITOR .env      # set WMLHUB_HUB_NAME
 docker compose up -d
 docker compose exec hub wmlhub invite create
@@ -269,7 +269,7 @@ docker compose exec hub wmlhub invite create
 
 That publishes on `127.0.0.1:8787` only, deliberately: put TLS in front of it before anything reaches it from
 another device. Tailscale and Caddy are both written up, along with registration modes, backups and every setting,
-in [the hub's SELF_HOSTING.md](https://github.com/parawanderer/window-ml-hub/blob/main/docs/SELF_HOSTING.md). The
+in [the hub's SELF_HOSTING.md](https://github.com/wanderdev0/window-ml-hub/blob/main/docs/SELF_HOSTING.md). The
 design and its security argument are in [docs/spec/RUNTIME_HUB.md](spec/RUNTIME_HUB.md).
 
 ## Troubleshooting

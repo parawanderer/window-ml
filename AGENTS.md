@@ -28,7 +28,7 @@ file` finds the path:
 | `hub/` (+ `hub/runtime/`), `pairing/`, `archive/`, `chat/`, `native/`, `proto/` | as named; `hub/runtime/` is this browser AS a runtime |
 | `sidebar/` (+ `resource/`, `transcript/`, `card/`, `code/`, `export/`, `settings/`) | the panel, by view |
 | `gallery/` | the component gallery's page (`gallery.mjs`, the `gallery` skill) |
-| `shell/` | what describes a call to `ml.sh`: program manifests (`manifests/<program>.json`) and `describeCall`; the process host itself is [window-ml-host](https://github.com/parawanderer/window-ml-host) |
+| `shell/` | what describes a call to `ml.sh`: program manifests (`manifests/<program>.json`) and `describeCall`; the process host itself is [window-ml-host](https://github.com/wanderdev0/window-ml-host) |
 | `pdf/` | reading a PDF page by page with pdf.js: the measurements, the classifier, the reader, the worker the offscreen document starts (`pdf-*`) |
 | `backup/` | the backup and archive-folder file format: compression, encryption, keys |
 | `lab/<topic>/` | LAB code: research that lives here but is not for window.ml (`lab/gradient/`). Each topic imports nothing outside its folder (`tests/lab.test.mjs`), has a `docs/spec/` file, and its PRs carry `@lab` |
@@ -284,7 +284,7 @@ CPython), which a green local `npm test` is not. Why each of these: `docs/dev/wo
 
 ## Forked backends (patched servers)
 
-Several capabilities need `parawanderer/ollama` (branch `slop`) or `parawanderer/open-webui` (branch
+Several capabilities need `wanderdev0/ollama` (branch `slop`) or `wanderdev0/open-webui` (branch
 `ml/tool-execute-api`); each is optional and absent means "not reported". **Read `docs/FORKED-BACKENDS.md` before
 assuming a resource-panel field is broken.** Hints go through `wireHint`; **an absent `use` means unknown, never guess.**
 

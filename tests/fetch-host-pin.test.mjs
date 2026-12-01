@@ -173,7 +173,7 @@ test("the four published targets map from their Node keys, and an unknown platfo
     assert.equal(target(), target(`${process.platform}-${process.arch}`), "the default is this machine's key");
     assert.throws(
         () => target("win32-x64"),
-        { message: "no published host build for win32-x64. Build it yourself and set E2E_WMLHOST, or add the target to parawanderer/window-ml-host's release.yml." },
+        { message: "no published host build for win32-x64. Build it yourself and set E2E_WMLHOST, or add the target to wanderdev0/window-ml-host's release.yml." },
     );
 });
 
@@ -243,7 +243,7 @@ function freshPin(over = {}) {
     for (const t of ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-apple-darwin"]) {
         assets[t] = { file: `wmlhost-v0.7.0-${t}.tar.gz`, sha256: "ab".repeat(32) };
     }
-    return { repo: "parawanderer/window-ml-host", tag: "v0.7.0", commit: PEELED, tagObjectSha: TAGOBJ, assets, ...over };
+    return { repo: "wanderdev0/window-ml-host", tag: "v0.7.0", commit: PEELED, tagObjectSha: TAGOBJ, assets, ...over };
 }
 
 /** The pin on disk in the ruled shape (no tagObjectSha). */

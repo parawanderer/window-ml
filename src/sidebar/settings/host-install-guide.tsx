@@ -7,8 +7,8 @@ import { CopyableCode } from "../code-block";
 
 /**
  * The installer guide for one platform, or the reason there is no line for it.
- * @gallery an update, the host is behind {"install":{"ok":true,"tag":"v0.10.0","line":"f=$(mktemp) && curl -fsSL https://github.com/parawanderer/window-ml-host/releases/download/v0.10.0/install.sh -o \"$f\" && echo \"0000000000000000000000000000000000000000000000000000000000000000  $f\" | shasum -a 256 -c - && sh \"$f\" --extension-id abcdefghijklmnopabcdefghijklmnop","undo":"wmlhost uninstall"},"update":{"installed":"0.9.0","pinned":"0.10.0"}}
- * @gallery {"install":{"ok":true,"tag":"v0.10.0","line":"f=$(mktemp) && curl -fsSL https://github.com/parawanderer/window-ml-host/releases/download/v0.10.0/install.sh -o \"$f\" && echo \"0000000000000000000000000000000000000000000000000000000000000000  $f\" | shasum -a 256 -c - && sh \"$f\" --extension-id abcdefghijklmnopabcdefghijklmnop","undo":"wmlhost uninstall"},"answered":false}
+ * @gallery an update, the host is behind {"install":{"ok":true,"tag":"v0.10.0","line":"f=$(mktemp) && curl -fsSL https://github.com/wanderdev0/window-ml-host/releases/download/v0.10.0/install.sh -o \"$f\" && echo \"0000000000000000000000000000000000000000000000000000000000000000  $f\" | shasum -a 256 -c - && sh \"$f\" --extension-id abcdefghijklmnopabcdefghijklmnop","undo":"wmlhost uninstall"},"update":{"installed":"0.9.0","pinned":"0.10.0"}}
+ * @gallery {"install":{"ok":true,"tag":"v0.10.0","line":"f=$(mktemp) && curl -fsSL https://github.com/wanderdev0/window-ml-host/releases/download/v0.10.0/install.sh -o \"$f\" && echo \"0000000000000000000000000000000000000000000000000000000000000000  $f\" | shasum -a 256 -c - && sh \"$f\" --extension-id abcdefghijklmnopabcdefghijklmnop","undo":"wmlhost uninstall"},"answered":false}
  * @group settings
  * @param install the line for this machine, or why none
  * @param answered the last "Check again" found no host (false), or nothing was asked yet (absent)

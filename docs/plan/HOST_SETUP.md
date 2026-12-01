@@ -16,7 +16,7 @@ UI's settings page shows too (Shane, same day, for the hub; the same rule here).
 
 | Piece | State |
 | --- | --- |
-| The host ([window-ml-host](https://github.com/parawanderer/window-ml-host), v0.5.0): `wmlhost install --extension-id <id>` writes the native messaging manifest naming the binary and allowing only that extension; `uninstall` removes it | BUILT; install is a terminal command after `cargo build --release` |
+| The host ([window-ml-host](https://github.com/wanderdev0/window-ml-host), v0.5.0): `wmlhost install --extension-id <id>` writes the native messaging manifest naming the binary and allowing only that extension; `uninstall` removes it | BUILT; install is a terminal command after `cargo build --release` |
 | The extension's side (`src/sw/sw-shell.ts`): the one port, `hello` and the protocol check, `configure` from Settings, a status with a reason (`off`, `no-roots`, `not-installed`, `protocol`, `config`) | BUILT |
 | Settings "Programs (ml.sh)" (`src/sidebar/settings/shell-section.tsx`): the note with the install command carrying THIS browser's extension id, the enable checkbox, the workspace roots, a status line with the reason | BUILT; this is already a front door |
 | A release of the host (a binary to download) | NONE: `gh release list` on the host repo is empty; the only path is `cargo build` |

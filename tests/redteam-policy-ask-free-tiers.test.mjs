@@ -11,13 +11,13 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { jsonResponse, loadBackground, loadPageWorld } = require("./helpers");
+const { jsonResponse, loadBackground, loadPageWorld, ownRepo } = require("./helpers");
 
 const T = { timeout: 30000 };
 const EXT_PAGE = { url: "chrome-extension://test/sidebar.html" };
 const HERE = "https://site.example/inbox?id=3";
 const SAME = "https://site.example/other";
-const SELF = "https://raw.githubusercontent.com/parawanderer/window-ml/main/src/util.ts";
+const SELF = `https://raw.githubusercontent.com/${ownRepo()}/main/src/util.ts`;
 const config = { chatUrl: "http://host/api/chat/completions", apiKey: "sk-test", model: "default-model", apiFormat: "openai", ocrModel: "", debugMode: "off", autoApproveReadonly: true, autoApproveSelfSource: true };
 const plain = (x) => JSON.parse(JSON.stringify(x ?? null));
 const flush = async (n = 8) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };

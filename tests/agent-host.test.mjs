@@ -6,6 +6,8 @@ import { test } from "node:test";
 import { setPythonDialectForTest } from "../src/agent/python-dialect.ts";
 import assert from "node:assert";
 import { runBackgroundAgent } from "../src/agent/agent-host.ts";
+import helpers from "./helpers.js";
+const { ownRepo } = helpers;
 
 // No real membership predicate exists yet, so stand one in: a cell that starts with `return` is INSIDE the dialect, anything else outside.
 setPythonDialectForTest((code) => code.startsWith("return"));
@@ -230,7 +232,7 @@ test("fetch_url of the page the tab is ON is free in every mode, as-you included
 
 test("a fetch_url an ask policy matched asks, past every free tier: the page you are on, same origin, an approved URL, a self-source read", async () => {
     const here = "https://site.example/inbox?id=3", same = "https://site.example/other", seen = "https://seen.example/a", cred = "https://site.example/c";
-    const own = "https://raw.githubusercontent.com/parawanderer/window-ml/main/src/util.ts";
+    const own = `https://raw.githubusercontent.com/${ownRepo()}/main/src/util.ts`;
     const urls = [here, same, seen, cred, own];
     const deps = baseDeps({
         callModel: scriptedModel([
@@ -248,7 +250,7 @@ test("a fetch_url an ask policy matched asks, past every free tier: the page you
 
 test("the control: the same calls with no ask run without asking, which is what the ask overrode", async () => {
     const here = "https://site.example/inbox?id=3", same = "https://site.example/other", seen = "https://seen.example/a";
-    const own = "https://raw.githubusercontent.com/parawanderer/window-ml/main/src/util.ts";
+    const own = `https://raw.githubusercontent.com/${ownRepo()}/main/src/util.ts`;
     const deps = baseDeps({
         callModel: scriptedModel([...[here, same, seen, own].map((url, i) => call("fetch_url", { url }, `c${i}`)), answer("done")]),
         fetchIsCurrentPage: (url) => url === here,

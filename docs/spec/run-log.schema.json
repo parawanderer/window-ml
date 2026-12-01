@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/parawanderer/window-ml/main/docs/spec/run-log.schema.json",
+  "$id": "https://raw.githubusercontent.com/wanderdev0/window-ml/main/docs/spec/run-log.schema.json",
   "title": "window.ml execution log export",
   "description": "One run's mechanics as a FILE, which is what the panel's download writes. A bare array was the obvious thing and is the wrong one: it carries no version, nothing saying which run it is of, and nothing saying when it was taken — all three of which a file read six months later needs and a panel does not. Normative shape, published as `docs/spec/run-log.schema.json` (generated from here; see scripts/gen-export-schema.mjs).",
   "x-schemaVersion": 1,

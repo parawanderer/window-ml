@@ -13,7 +13,7 @@ const PIN = { tag: "v0.10.0", installer: { file: "install.sh", sha256: "ab".repe
 test("macOS and Linux get the pinned installer, its hash checked before it runs, and the id", () => {
     const mac = hostInstall({ os: "mac", arch: "arm64" }, ID, PIN);
     assert.ok(mac.ok);
-    assert.equal(mac.line, `f=$(mktemp) && curl -fsSL https://github.com/parawanderer/window-ml-host/releases/download/v0.10.0/install.sh -o "$f" && echo "${"ab".repeat(32)}  $f" | shasum -a 256 -c - && sh "$f" --extension-id ${ID}`);
+    assert.equal(mac.line, `f=$(mktemp) && curl -fsSL https://github.com/wanderdev0/window-ml-host/releases/download/v0.10.0/install.sh -o "$f" && echo "${"ab".repeat(32)}  $f" | shasum -a 256 -c - && sh "$f" --extension-id ${ID}`);
     assert.equal(hostInstall({ os: "mac", arch: "x86-64" }, ID, PIN).line, mac.line, "Intel Macs: the same line");
     const linux = hostInstall({ os: "linux", arch: "x86-64" }, ID, PIN);
     assert.match(linux.line, /\| sha256sum -c - && sh/);
