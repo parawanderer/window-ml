@@ -313,7 +313,7 @@ Shane asked for it by name (2026-11-23, through the coordinator), ahead of steps
   the others work.]", then, for a run with `python_exec` whose Python namespace the offscreen document does not hold
   (`PY_HAS_RUN`, asked without opening the document), "Its Python namespace was not kept: names defined in earlier
   cells are gone.", then the `navigate` clause for a run that has it (`resumedNoTabNote`, `no-tab.ts`). The URL is
-  printed as every tab-naming note prints one (`noteUrl`: brackets encoded, cut at 300 characters with the cut said;
+  printed as every tab-naming note prints one (`noteUrl`: brackets and parentheses encoded, cut at 300 characters with the cut said;
   MOVE_RUN.md, "How it would work", step 2). Its query and fragment are kept, a stated limit (Shane, 2026-12-01): a
   code or a token in them reaches the model. The URL is
   the page the session was last on, the row's (`summary.page.url`), as its divider's `fromUrl` is: the payload's

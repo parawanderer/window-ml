@@ -134,9 +134,12 @@ the bookkeeping below. A resume of a held run on the tab it is already on stays 
    `[the person moved this run from the tab at <old url> to the tab at <url>; the previous page's state is not
    carried]`. Without it the model acts on a page it thinks it is still on. Each tab is named by its URL only, never its
    title: a title is the page's own words, and inside a note in the worker's words a page could write text the model
-   reads as ours, or close the bracket and open its own (a defect until 2026-12-01). The URL is the browser's, its `[`
-   and `]` percent-encoded, cut to 300 characters with the cut said ("…(N more characters)", `noteUrl`, `no-tab.ts`),
-   since a query string is the page's words too. A stated limit, not a repair (Shane, 2026-12-01): a note's URL is the
+   reads as ours, or close the bracket and open its own (a defect until 2026-12-01). The URL is the browser's, its `[`,
+   `]`, `(` and `)` percent-encoded so it ends neither the note nor a `(…)` the note puts it in, cut to 300 characters
+   with the cut said ("…(N more characters)", never inside an escape; `noteUrl`, `no-tab.ts`), since a query string is
+   the page's words too. "Never its title" is about the note: after a move the destination's title still reaches the
+   model in the turn's page context, as `Title: …` cut to 80 characters (`workerPageContext`, `site-instructions.ts`),
+   on its own line labelled as the page's, as on any turn on a tab. A stated limit, not a repair (Shane, 2026-12-01): a note's URL is the
    browser's, whole up to the cap, so a code in a query or a token in a fragment reaches the model
    (`tests/redteam-signin-chain.test.mjs`, the two STATED LIMIT rows). The same holds for every note that names a tab: a navigate's from no
    tab and the no-tab resume line (TABLESS_RUN.md). The person's surfaces carry no title either: the leave note on the old tab
