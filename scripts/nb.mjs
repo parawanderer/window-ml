@@ -9,7 +9,7 @@
 // the traceback lands in the notebook where it shows which cell failed, and the exit status still says it failed.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, renameSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, renameSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,6 +29,27 @@ export function hasError(nb) {
     return (nb.cells || []).some((c) => (c.outputs || []).some((o) => o.output_type === "error"));
 }
 
+/** Why the notebooks' environment at `root` belongs to ANOTHER checkout, or null when it is this one's (or absent).
+ *  A `.venv` symlinked from another clone, or one whose editable wmlnb points at another clone's `notebooks/src`,
+ *  makes `wmlnb.ROOT` that clone, so a notebook run here reads and writes its pinned extracts THERE. */
+export function venvIssue(root) {
+    const venv = path.join(root, ".venv");
+    if (!existsSync(venv)) return null;
+    const here = realpathSync(root), fix = "run `node scripts/nb.mjs setup` in this checkout, after removing its .venv";
+    const real = realpathSync(venv);
+    if (real !== path.join(here, ".venv")) return `nb: .venv is ${real}, which is not this checkout's (${here}): ${fix}`;
+    const lib = path.join(venv, "lib");
+    for (const py of existsSync(lib) ? readdirSync(lib) : []) {
+        const pth = path.join(lib, py, "site-packages", "_editable_impl_wmlnb.pth");
+        if (!existsSync(pth)) continue;
+        for (const line of readFileSync(pth, "utf8").split("\n").map((l) => l.trim()).filter((l) => l.startsWith("/"))) {
+            const src = existsSync(line) ? realpathSync(line) : line;
+            if (src !== path.join(here, "notebooks", "src")) return `nb: the .venv's wmlnb is ${src}, another checkout's: ${fix}`;
+        }
+    }
+    return null;
+}
+
 function setup() {
     return sh("uv", ["sync", "--project", "notebooks"], { UV_PROJECT_ENVIRONMENT: VENV });
 }
@@ -37,6 +58,8 @@ function run(nbPath) {
     const abs = path.resolve(nbPath);
     if (!existsSync(abs)) { console.error(`nb: no notebook at ${nbPath}`); return 2; }
     if (!existsSync(path.join(VENV, "bin", "jupyter"))) { console.error("nb: no environment yet; run `node scripts/nb.mjs setup`"); return 2; }
+    const issue = venvIssue(ROOT);
+    if (issue) { console.error(issue); return 2; }
     const dir = path.dirname(abs), tmp = `.${path.basename(abs, ".ipynb")}.running.ipynb`;
     const status = sh(path.join(VENV, "bin", "jupyter"), ["nbconvert", "--execute", "--to", "notebook", "--allow-errors",
         `--ExecutePreprocessor.timeout=${TIMEOUT_S}`, "--ExecutePreprocessor.kernel_name=python3",
@@ -51,6 +74,8 @@ function run(nbPath) {
 function make(nbPath) {
     const gen = path.join(path.dirname(nbPath), `make-${path.basename(nbPath, ".ipynb")}.py`);
     if (!existsSync(gen)) { console.error(`nb: no generator at ${gen}`); return 2; }
+    const issue = venvIssue(ROOT);
+    if (issue) { console.error(issue); return 2; }
     const s = sh(path.join(VENV, "bin", "python"), [gen]);
     return s === 0 ? run(nbPath) : s;
 }
