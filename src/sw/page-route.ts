@@ -37,8 +37,12 @@ export const RUN_MOVED = "This session was moved to another tab, so this message
 /** A person's message refused because it was sent from a tab the session was moved off (RUN_MOVED); a {@link PageGone},
  *  so every refusal path that handles one handles it. */
 export class RunMoved extends PageGone {
-    constructor() { super(); this.message = RUN_MOVED; this.name = "RunMoved"; }
+    constructor(message: string = RUN_MOVED) { super(); this.message = message; this.name = "RunMoved"; }
 }
+
+/** The sentence for a person's message sent from a tab the person detached the session from (TABLESS_RUN.md, "As built,
+ *  part 5"): it has no tab now. Names no site. */
+export const RUN_DETACHED = "This session left this tab and has no tab now, so this message was not sent. Continue it on the chat page, or bring it back here with \"Bring a session here\".";
 
 defineState({
     id: "run.builder", scope: "run", realm: "worker", audience: "human", lostOn: ["browser-restart"], heldOnly: true,

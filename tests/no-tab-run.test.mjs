@@ -855,6 +855,116 @@ test("a running turn with no tab, brought to a tab: it moves at its next step, n
     assert.ok(await until(() => r.rows().get(r.hash)?.background === undefined), "the row no longer says no tab");
 });
 
+// --- detaching a run from an open tab (TABLESS_RUN.md, "As built, part 5"): a move to no tab, the tab left open ---
+
+/** Detaches the run from the HUD on `tabId`, as the card's "Detach from this tab" does. */
+const detach = (r, tabId = 7) => r.bg.send({ type: "DETACH_RUN", payload: { runId: r.hash } }, hudOn(tabId));
+/** The system notes the model read that say the person detached the run. */
+const detachedNotes = (body) => (body?.messages ?? []).filter((m) => m.role === "system" && /the person detached this run from its tab/.test(String(m.content)));
+/** What the tab was told on its card when the run left it. */
+const leaveNotes = (r, tabId = 7) => r.bg.tabMessages.filter(([t, m]) => t === tabId && m?.type === "ML_DEBUG_TO_PAGE" && m.event?.kind === "agent-note" && /left this tab/.test(m.event.text ?? ""));
+
+test("detach from the HUD between turns: the run is held with no tab, the tab stays open and is told, the release is armed", T, async () => {
+    const r = await run();
+    assert.ok(await until(() => r.turns() >= 1 && !r.live()));
+    assert.deepEqual(await detach(r), { data: true });
+    assert.ok(await until(() => r.rows().get(r.hash)?.background?.noTab === true), "the row says it is held with no tab");
+    assert.equal(typeof r.rows().get(r.hash).background.releaseAt, "number", "the release deadline is set, as a closed tab's is");
+    assert.equal(r.rows().get(r.hash).page?.url, SITE_URL, "the page it worked on still is its page");
+    assert.equal(r.bg.tabsRemoved.length, 0, "the tab is not closed");
+    const told = leaveNotes(r);
+    assert.equal(told.length, 1, "the tab's card says where it went");
+    assert.match(told[0][1].event.text, /within 10 minutes, its Python names and saved values are let go; its transcript is kept/);
+    const log = (await tabLog(r)).filter((e) => e.kind === "no-tab");
+    assert.deepEqual(log.map((e) => [e.reason, e.detail.wasTab]), [["detached", 7]]);
+});
+
+test("a detached run's next turn has no page, and the model is told once, by URL, that the person detached it", T, async () => {
+    const r = await run();
+    assert.ok(await until(() => r.turns() >= 1 && !r.live()));
+    await detach(r);
+    const sent = r.pageCalls().length;
+    r.script.push(exec);
+    assert.deepEqual(await send(r, "go on"), { ok: true, data: { mode: "turn" } });
+    assert.equal(r.pageCalls().length, sent, "nothing went to the tab it left");
+    assert.ok(toolResults(r.bodies().at(-1)).some((t) => /"exec" needs a page, and this run has no tab/.test(t)));
+    const notes = detachedNotes(r.bodies().at(-1));
+    assert.equal(notes.length, 1);
+    assert.match(notes[0].content, /^\[the person detached this run from its tab \(https:\/\/site\.example\/page\): it has no tab now\./);
+    assert.doesNotMatch(notes[0].content, /"Site"/, "no title");
+    await send(r, "and again", 2);
+    assert.equal(detachedNotes(r.bodies().at(-1)).length, 1, "told once: the note stays in the history, not added again");
+});
+
+test("detach is refused from a page, and from the HUD of a tab the run is not on", T, async () => {
+    const r = await run();
+    assert.ok(await until(() => r.turns() >= 1 && !r.live()));
+    assert.match((await detach(r, 8)).error ?? "", /only from the extension's own surface in the tab it is on/, "tab 8's card names tab 7's run");
+    assert.match((await r.bg.send({ type: "DETACH_RUN", payload: { runId: r.hash } }, shellOn(7))).error ?? "", /Refused/, "the page itself");
+    assert.notEqual(r.rows().get(r.hash)?.background?.noTab, true, "still on its tab");
+    assert.equal(leaveNotes(r).length, 0);
+});
+
+test("a message typed on the tab a run was detached from is refused with where it went, not 'moved to another tab'", T, async () => {
+    const r = await run();
+    assert.ok(await until(() => r.turns() >= 1 && !r.live()));
+    await detach(r);
+    const res = await r.bg.send({ type: "USER_RUN_ACTION", payload: { hash: r.hash, action: "send", text: "still here?", surface: "hud" } }, hudOn(7));
+    assert.match(res.refused ?? res.error ?? "", /left this tab and has no tab now/);
+    assert.doesNotMatch(res.refused ?? res.error ?? "", /moved to another tab/);
+});
+
+test("detached, then brought back to the tab it left: the next turn runs there again", T, async () => {
+    const r = await run();
+    assert.ok(await until(() => r.turns() >= 1 && !r.live()));
+    await detach(r);
+    assert.deepEqual(await r.bg.send({ type: "MOVE_RUN", payload: { runId: r.hash } }, hudOn(7)), { data: true });
+    assert.ok(await until(() => r.rows().get(r.hash)?.background === undefined), `the row no longer says no tab: ${JSON.stringify(r.rows().get(r.hash)?.background)}`);
+    r.script.push(exec);
+    await send(r, "go on");
+    assert.ok(r.bg.tabMessages.some(([t, m]) => t === 7 && m?.type === "RUN_TOOL_IN_PAGE" && m.payload?.name === "exec"), "the exec went to tab 7");
+});
+
+test("detach during a turn from the HUD is queued: the step out finishes on the tab, the next page tool has no page", T, async () => {
+    let release;
+    const held = new Promise((res) => { release = res; });
+    let n = 0;
+    const r = await run({ first: [exec, exec], onExec: async (t) => { if (n++ === 0) await held; return { result: `ran on ${t}` }; } });
+    assert.ok(await until(() => r.pageCalls().length === 1), "the first exec is out, its gate answered on the tab");
+    const answer = await detach(r);
+    assert.match(answer.data?.queued ?? "", /leaves this tab when its current step ends/);
+    assert.notEqual(r.rows().get(r.hash)?.background?.noTab, true, "not detached while the step is out");
+    release();
+    assert.ok(await until(() => !r.live()), "the turn ends");
+    assert.equal(r.pageCalls().length, 1, "the second exec went nowhere");
+    const last = r.bodies().at(-1);
+    assert.ok(toolResults(last).some((t) => /needs a page, and this run has no tab/.test(t)));
+    assert.equal(detachedNotes(last).length, 1, "the model was told at the step boundary");
+    assert.ok(r.bg.tabMessages.some(([t, m]) => t === 7 && m?.type === "RUN_TOOL_IN_PAGE" && m.payload?.finish), "the old page's registration ended");
+    assert.equal(leaveNotes(r).length, 1);
+    assert.ok(await until(() => r.rows().get(r.hash)?.background?.noTab === true));
+    assert.equal(typeof r.rows().get(r.hash).background.releaseAt, "number", "armed at the turn's end");
+});
+
+test("session.resume detached with fromTab detaches a run on an open tab; without it the same run still answers conflict", T, async () => {
+    const r = await run({ first: [], indexedDB: new (require("fake-indexeddb").IDBFactory)(), keep: true });
+    assert.ok(await until(() => !r.live() && r.bodies().length >= 1));
+    const cmd = (id, target) => { r.port.send({ type: "cmd", id, command: { type: "session.resume", session: session(r.hash), target } }); return until(() => r.port.messages.some((m) => m.type === "result" && m.id === id)).then(() => r.port.messages.find((m) => m.type === "result" && m.id === id).result); };
+    // A stale row's first send (part 4's composer, or an old client): no `fromTab`, so it does not pull the run off its tab.
+    assert.equal((await cmd(81, { kind: "detached" })).error?.code, "conflict");
+    assert.notEqual(r.rows().get(r.hash)?.background?.noTab, true);
+    assert.equal((await cmd(82, { kind: "detached", fromTab: true })).ok, true);
+    assert.ok(await until(() => r.rows().get(r.hash)?.background?.noTab === true), "the chip's row detached it");
+    assert.equal(leaveNotes(r).length, 1);
+});
+
+test("the runtime says it can detach a run from its tab (capabilities.detachTab)", T, async () => {
+    const r = await run({ first: [] });
+    r.port.send({ type: "cmd", id: 83, command: { type: "runtime.info", runtime: "local" } });
+    assert.ok(await until(() => r.port.messages.some((m) => m.type === "result" && m.id === 83)));
+    assert.equal(r.port.messages.find((m) => m.type === "result" && m.id === 83).result.data?.capabilities?.detachTab, true);
+});
+
 // --- a run with no tab across a worker eviction ---
 
 test("UPGRADE: a stored snapshot on a tab restores as before, and one with no tab restores held with no tab, on no tab", T, async () => {

@@ -704,6 +704,41 @@ test("services: the first send to a run whose tab closed resumes it with no tab,
     store.dispose();
 });
 
+test("the page chip's No tab row: the fake host detaches a run from its tab only for `fromTab` on a runtime that says detachTab", async () => {
+    const caps = { chat: true, agent: true, tabs: true, detached: true, detachedResume: true };
+    const withTab = () => summary("laptop", "aaaa0001", { status: "capped", page: { url: "https://a.example/", title: "A", tabId: 7 } });
+    const mk = (c) => {
+        const fake = new FakeHost({ runtimes: [runtime("laptop", { capabilities: c })], sessions: [{ summary: withTab(), events: [agentStart("aaaa0001", "t")] }] });
+        const store = new ChatStore(fake);
+        store.start();
+        return { fake, store };
+    };
+    const session = { runtime: "laptop", hash: "aaaa0001" };
+
+    // Without fromTab, today's answer: the run is on a tab, so the resume conflicts.
+    let { fake, store } = mk({ ...caps, detachTab: true });
+    await flush();
+    let r = await fake.send({ type: "session.resume", session, target: { kind: "detached" } });
+    assert.deepEqual([r.ok, r.error?.code], [false, "conflict"]);
+    assert.equal(store.index.value.get("laptop:aaaa0001")?.page?.tabId, 7, "still on its tab");
+
+    // With fromTab: detached, no tab afterwards, held with none.
+    r = await fake.send({ type: "session.resume", session, target: { kind: "detached", fromTab: true } });
+    assert.equal(r.ok, true);
+    await flush();
+    const after = store.index.value.get("laptop:aaaa0001");
+    assert.equal(after.page?.tabId, undefined);
+    assert.equal(after.background?.noTab, true);
+    store.dispose();
+
+    // A runtime that does not say detachTab refuses fromTab the same way: the client never offers the row there.
+    ({ fake, store } = mk(caps));
+    await flush();
+    r = await fake.send({ type: "session.resume", session, target: { kind: "detached", fromTab: true } });
+    assert.deepEqual([r.ok, r.error?.code], [false, "conflict"]);
+    store.dispose();
+});
+
 /* ------------------------------ the page's own view preferences ------------------------------ */
 
 /** A `PlatformPrefs` over a Map, which is all either adapter's is. */

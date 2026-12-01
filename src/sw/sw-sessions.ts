@@ -26,7 +26,7 @@ import { cleanTitle, titleMessages } from "../session/session-title";
 import { defineState } from "../state-registry";
 import { bindTaskRows, refreshTaskRow, syncTaskRows } from "./sw-task-rows";
 import { bgRuns, hydrationDone, isWorkerRun, runHasNoTab, runInboxes, keptOnRebuild, makeWorkerRun, pageValueSession, runControllers, runRebuilds, startingControllers, trackRun, untrackRun, workerRunsStarting } from "./sw-runs";
-import { moveRun } from "./move-run";
+import { detachRun, moveRun, setOnDetached } from "./move-run";
 import { NO_RECEIVER, restoreContentScripts } from "./sw-page-restore";
 import { isExtensionSender } from "./sw-site-access";
 import { fileChunks } from "./sw-file-chunks";
@@ -146,7 +146,7 @@ function localRuntime(): RuntimeInfo {
         // backend behind it); `pythonBench` is MEASURED, because a checkout without the wheels builds a bundle whose
         // bench would fail at run time. `localSettings`: this browser's pages may edit its settings, which only the
         // extension's own pages can (a phone over the hub reports the capability and holds nothing to edit with).
-        capabilities: { chat: true, agent: true, tabs: true, highlight: true, screenshots: true, sideCalls: utilityModelSet, persistence: !!sessionStore, resourcePanel: true, pythonBench: pythonBundled, localSettings: true, switchModel: true, detached: true, detachedResume: true, attachFiles: true, attachPdf: true, listFiles: true, ...archiveCapability(), ...blankStartCapability(), ...shellCapabilities(), ...(attentionCodes().length ? { attention: attentionCodes() } : {}) },
+        capabilities: { chat: true, agent: true, tabs: true, highlight: true, screenshots: true, sideCalls: utilityModelSet, persistence: !!sessionStore, resourcePanel: true, pythonBench: pythonBundled, localSettings: true, switchModel: true, detached: true, detachedResume: true, detachTab: true, attachFiles: true, attachPdf: true, listFiles: true, ...archiveCapability(), ...blankStartCapability(), ...shellCapabilities(), ...(attentionCodes().length ? { attention: attentionCodes() } : {}) },
         // This browser's own pages hold every scope.
         grants: [{ scope: "view" }, { scope: "drive" }, { scope: "approve" }, { scope: "screen" }],
     };
@@ -526,6 +526,13 @@ export function configureSessionCommands(run: RunDeps): void {
             if (snap && p.noTabTold !== note) { snap.moved = note; snap.p = { ...snap.p, noTabTold: note }; }
             void refreshTaskRow(hash);
             return "held";
+        },
+        // DETACH from an open tab (TABLESS_RUN.md, "As built, part 5"), the page chip's way: between turns only.
+        detachFromTab: async (hash) => {
+            if (runControllers.has(hash) || runInboxes.has(hash)) return { refused: "that session is running; detach it when its turn ends" };
+            if (!bgRuns.has(hash)) return "not-held";
+            const r = await detachRun(hash);
+            return "moved" in r ? "detached" : { refused: "refused" in r ? r.refused : r.queued };
         },
         runPolicyLabels: (hash) => runPolicies(hash).map((p) => p.label),
         archivedPolicyLoss,
@@ -1176,6 +1183,8 @@ export function sessionPageMoved(tabId: number, url: string): void {
 export function sessionPageGone(tabId: number, opts: { closed: boolean; noTab?: readonly string[] }): void {
     for (const row of sessionServer.pageGone(tabId, opts)) if (row.saved) sessionStore?.putSummary(row);
 }
+// A run detached from its tab (move-run.ts `detachRun`): its row stops naming the tab, saved as a closed tab's is.
+setOnDetached((hash) => { const row = sessionServer.leftTab(hash); if (row?.saved) sessionStore?.putSummary(row); });
 
 /** Fold one debug event into the index, and save it when the session is one we keep. Never throws: a malformed event
  *  must not break the relay it rides beside, and a full disk must not stop a run.
