@@ -92,14 +92,22 @@ test("RED TEAM (scrub): a secret is masked in EVERY split of the file, at every 
     // the file is measured. The rows above pin one boundary each; this pins all of them. The multi-byte form and the
     // CRLF are here because the reader never decodes: the split is on UTF-8 bytes, and a boundary inside a character
     // has no decoder to fool — what must hold is that neither read answers any fragment of the form's bytes.
+    //
+    // The two GitHub tokens have NO registered form: they are matched by SHAPE (secret-mask.ts, GITHUB_TOKEN), and the
+    // reader's widening must cover the shape's longest reach (maskOverlap's 265) when no form names it. A read widened
+    // by the registered forms alone answers the half of a token the window reached and the other half in the next read.
+    const ghp = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";              // 36 after the prefix
+    const pat = "github_pat_" + "11ABCDEFG0123456789_abcde";                    // 25 after the prefix
     const cases = [
         [SECRET, "left-pad " + SECRET + " right-pad"],
         ["https://chat.example.com:8443/api/", "a https://chat.example.com:8443/api/\r\nb"],
         ["pässwörd-α-β", "x pässwörd-α-β\r\ny"],
+        [ghp, "x " + ghp + " y", []],
+        [pat, "x " + pat + " y", []],
     ];
-    for (const [form, text] of cases) {
+    for (const [form, text, registered] of cases) {
         const content = bytes(text);
-        const forms = [{ find: form }];
+        const forms = registered ?? [{ find: form }];
         const want = wholeMask(content, forms);
         const frags = fragmentsOf(form);
         const { ch } = readerWith(content, forms);
