@@ -1,6 +1,6 @@
 # Spec: artifacts, pages the agent writes and nothing can send anywhere
 
-**Status: spec-wip, nothing built.** Written 2026-10-24 from [issue #320](https://github.com/parawanderer/window-ml/issues/320)
+**Status: spec-wip, nothing built.** Written 2026-10-24 from [issue #320](https://github.com/wanderdev0/window-ml/issues/320)
 (the "agent canvas", refined 2026-10-23 into artifacts) and a design session with @parawanderer the same day. The
 decisions marked RULED are his; everything else is proposed. The spike that answered the open questions is
 [docs/plan/artifacts/SPIKE.md](../plan/artifacts/SPIKE.md) (2026-10-24); what it changed is marked "(spike)" below.

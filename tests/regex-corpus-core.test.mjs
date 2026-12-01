@@ -33,7 +33,7 @@ def wml_regex_verdict(pattern, flags):
 `);
 }, { timeout: 240_000 });
 
-// --- the shipped core against the corpus: no lag at pin ca282158 (parawanderer/cpython #10-#12 shipped) ---
+// --- the shipped core against the corpus: no lag at pin ca282158 (wanderdev0/cpython #10-#12 shipped) ---
 //
 // A todo in LAG IS a pin lag: the fork has the fix, the core in dist/pyodide does not, so it is closed by REBUILDING the
 // core and moving tools/pyodide-dist.json's pin, never by a code change here. Each entry names the fork commit that

@@ -13,7 +13,7 @@ Figures are from an Apple M4 with 10 cores.
   core files and writes a tarball and a build report.
 - **The pin**, `tools/pyodide-dist.json`: the one place Pyodide version, emscripten, ABI, fork commit, patch count and
   artefact (tag, URL, sha256) live. The CI cache key includes it.
-- **The artefact**: a GitHub release on `parawanderer/cpython`, tag `pyodide-<pyodide>-ml-<sha8>`. Currently
+- **The artefact**: a GitHub release on `wanderdev0/cpython`, tag `pyodide-<pyodide>-ml-<sha8>`. Currently
   `pyodide-314.0.3-ml-b0bbaa52`, 14 patches, 6.4 MB. The wheels are stock: the fork changes no object header, so
   `pyodide-lock.json` is the npm package's.
 - **The consumer**: `npm run fetch-pyodide` downloads the core into `pyodide-core/`, verifies the sha256 before

@@ -1,7 +1,7 @@
 # The Pyodide core built from the restricted-mode fork
 
 `python_exec` runs a Pyodide **core** (`pyodide.mjs`, `pyodide.asm.mjs`, `pyodide.asm.wasm`, `python_stdlib.zip`,
-`pyodide-lock.json`) built from `parawanderer/cpython` branch `ml/restricted-mode`, so the dialect's restriction is
+`pyodide-lock.json`) built from `wanderdev0/cpython` branch `ml/restricted-mode`, so the dialect's restriction is
 enforced under wasm and not only in the desktop tests. The wheels stay stock: the fork changes no object header and no
 stable-ABI surface, so the `cp314-pyemscripten_2026_0_wasm32` wheels from the Pyodide CDN keep working.
 

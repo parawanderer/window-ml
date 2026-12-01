@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { jsonResponse, loadBackground } = require("./helpers");
+const { jsonResponse, loadBackground, ownRepo } = require("./helpers");
 
 const T = { timeout: 10000 };
 const config = { chatUrl: "http://host/api/chat/completions", apiKey: "sk-test", model: "default-model", apiFormat: "openai", ocrModel: "", debugMode: "off" };
@@ -219,7 +219,7 @@ test("approvalRouting from a page: \"both\" and an unknown value still show and 
 
 const PY = { name: "python_exec", description: "py", parameters: { type: "object", properties: { code: { type: "string" } } }, requiresApproval: true, capabilities: [] };
 const EXEC = { name: "exec", description: "js", parameters: { type: "object", properties: { js: { type: "string" } } }, requiresApproval: true, capabilities: [] };
-const SELF_SRC = "https://raw.githubusercontent.com/parawanderer/window-ml/main/README.md";
+const SELF_SRC = `https://raw.githubusercontent.com/${ownRepo()}/main/README.md`;
 /** Each flag, the call it would let through without the person, and the config that turns it off. */
 const FLAGS = [
     { flag: "autoApprovePython", call: { name: "python_exec", args: { code: "print(1)" } }, off: { autoApprovePython: false } },
