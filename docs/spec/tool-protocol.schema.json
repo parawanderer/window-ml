@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/parawanderer/window-ml/main/docs/spec/tool-protocol.schema.json",
+  "$id": "https://raw.githubusercontent.com/wanderdev0/window-ml/main/docs/spec/tool-protocol.schema.json",
   "title": "window.ml tool execution frame",
   "description": "One frame of a streaming tool execution, schema version 1. GENERATED from tool-protocol.ts by scripts/gen-export-schema.mjs — do not edit by hand. The TypeScript file is normative; this is its language-neutral twin, for writing a parser or generating models in another language.",
   "x-schemaVersion": 1,

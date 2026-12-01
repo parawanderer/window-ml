@@ -1,7 +1,7 @@
 // redteam-python-regex-backtrack.test.mjs — three exponential-backtracking escapes in the Python read-only dialect's
 // regex gate, reported by [window-ml canvas]. The fork's Lib/restricted.py `risky_regex` is a hand port of the JS
 // `riskyRegex` (src/readonly-exec/limits.ts) and reads pattern syntax the way JS spells it, so a spelling only Python's
-// `re` understands is misread and the cell runs unasked under autoApprovePython. The fix (parawanderer/cpython#11,
+// `re` understands is misread and the cell runs unasked under autoApprovePython. The fix (wanderdev0/cpython#11,
 // 1e35340b: a check on `re._parser`'s own parse tree) is in the shipped core as of pin ca282158, so the three LAG lines
 // this file carried are deleted and the defended assertions run. A future lag re-adds a line: while the core lags, the
 // test reports the escape as a todo and the suite stays green; when a rebuild closes it, the test FAILS with "delete
@@ -38,7 +38,7 @@ let skip = hasPyodide ? false : "no dist/pyodide — run `npm run fetch-pyodide`
 // listed here fails too. The key is the fork commit that fixes it.
 //
 // Empty as of pin ca282158 (1e35340b shipped): the three escapes are closed and their defended assertions run.
-const TREE = "1e35340b"; // parawanderer/cpython#11: the parse-tree check (three exponential escapes)
+const TREE = "1e35340b"; // wanderdev0/cpython#11: the parse-tree check (three exponential escapes)
 const LAG = {};
 
 // --- the harness: one cell through restricted.run_cell, as python-dialect-vectors-wasm.test.mjs runs a vector ---
@@ -219,7 +219,7 @@ test("RED TEAM: re.compile charges nothing — compiling a priced pattern withou
     assert.ok(refused(searched), `the same pattern's search on the priced input is refused: ${JSON.stringify(searched)}`);
 });
 
-// `re.sub` and `re.subn` price their INPUT (arg 2 / `string=`), never their replacement (parawanderer/cpython commit
+// `re.sub` and `re.subn` price their INPUT (arg 2 / `string=`), never their replacement (wanderdev0/cpython commit
 // db7b192065: `regex_check` read `args[1]` as the input for every re function, which for sub/subn is the replacement,
 // so `re.sub('a+b', 'x', 'a' * 300000)` was charged for 'x' and ran 20 s). window-ml's manifests admit only
 // re: [compile, findall, search], so this row lifts sub/subn behind the same `regex_check` the manifests use, as the

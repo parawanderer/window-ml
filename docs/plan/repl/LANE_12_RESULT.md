@@ -6,7 +6,7 @@ the real-cell timing added by the coordinator. All of it is done. Lane 13 stays 
 
 ## What was built
 
-1. **parawanderer/cpython#9**, squash-merged as `0169c4fd` on `ml/restricted-mode` (branch commits `8575f359`, then
+1. **wanderdev0/cpython#9**, squash-merged as `0169c4fd` on `ml/restricted-mode` (branch commits `8575f359`, then
    `b82a1088` after the janitor's review). The janitor reviewed it.
    - A failed insert into the block table trips the run at every site: `mem_record`, `counted_realloc`'s failure
      restore, and a realloc that moved and then failed to record. The last cannot return `NULL` (the old block is

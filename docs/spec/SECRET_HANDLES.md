@@ -22,9 +22,9 @@ characters, matched as written and in its JSON, percent, base64 and shell forms)
 | A model request a page started; an error answered to a page | a bare `[REDACTED]`, no name, no count | built (#1948) |
 | What the person sends (the turn, a right-clicked element, attached text) | `[REDACTED:<NAME>]`, unless the person sent it as is | built by registered value (ruling 39); the shape detector is not |
 | A session row leaving the worker (lists, search, the hub, the HUD) | `[REDACTED:<NAME>]` | built (ruling 61) |
-| Bytes read from `/files` (`ml.fs`, Python's mount) | each byte of a match is `*`, so sizes and offsets hold | built; the per-secret fake value and the write-back (rulings 100, 101) are not |
-| A file's NAME under `/files` that holds a registered value | the listing shows the raw name; the file block of the turn shows it redacted | a defect (the session-store lane's account, 2026-11-24), repaired in the reader |
-| A GitHub token, registered or not | `[a GitHub token]`, by its shape, an `ml.sh.read` range that cuts it included | built, the one pattern there is; a live output's stream shows an unregistered one until the step settles ("Known limits") |
+| Bytes read from `/files` (`ml.fs`, Python's mount) | an occurrence of a registered value reads as its session fake, every other byte of a match as `*`, so sizes and offsets hold; a fake or marker written back to its own file is restored | built (#2205, rulings 100 and 101) |
+| A file's NAME under `/files` that holds a registered value | the listing shows it with its registered values masked, as the file block of the turn does, and a shown name opens its file | built (#2166) |
+| A GitHub token, registered or not | `[a GitHub token]`, by its shape, in what crosses `scrubSecrets` (a tool result and an error bound for the model or a page, the stored render the sidebar and both exports draw), an `ml.sh.read` range that cuts it included, and in a file's name under `/files` (`maskName`); a file's bytes read from `/files` show it as `*`, and a live output's view (`forLive`) shows it until the step settles. Not in what the person or a page sends (the turn, its files' text, the page context, a page's own model request) until ruling 39's detector: "Known limits" below | built for those paths, the one pattern there is |
 | Any other unregistered key shape (`sk-`, `AKIA`, a JWT, a PEM block, URL userinfo) | the value | not built (scrub PR 2; ruling 39's detector for the person's input) |
 | A value in a password field of a page | the value | ruled (30), not built |
 | A value of a hidden file that a program the person allowed prints | the value, unless it is registered | open design ("Open questions", below) |
@@ -41,7 +41,7 @@ differs by platform. A call run `host-plain` is bound by nothing.
 | Credential directories (`.ssh`, `.gnupg`, `.aws`, `.azure`, `.kube`, `.docker`, `.password-store`, Keychains, `.config/gh`, `.config/gcloud`) | not a default of the browser copy | unreadable at any depth | masked under `$HOME` only |
 | `*.pem`, `id_*` and other secret-looking names inside a root | readable | READABLE; `rg pattern .` reads `root/key.pem` | the same |
 | A path a `hide` policy matches | held like a dotenv file; built (#2088) | read and write denied, by a rule after the template allow; built (window-ml-host#58, released in 0.11.0, and #2155) | resolved against the tree when the call starts and each match masked, so a file made later is readable to that call; past 256 matches the spawn fails; built, as for macOS |
-| A path a `show` policy matches | released, readable and writable | released by an allow after the denies, never over a credential directory; built, as above | not masked; built, as above |
+| A path a `show` policy matches | released, readable and writable | released by an allow after the denies, never over a credential directory; built, as above, except a linked template. A DEFECT at host main 4e900a9d (the move-run lane's finding, 2026-11-29, checked by the coordinator): with `.env` a symlink or hardlink to `.env.example`, `show .env.example` releases the template, which POLICIES.md, "Hiding files", refuses. The repair, a window-ml-host PR not yet open: such a `show` is not applied and is reported in `unappliedShows`, and the call still runs | not masked; built, as above, except a linked template, the same DEFECT, and here a read through `.env` reaches the unmasked template |
 | A held path NAMED in a call's marked path argument | not applicable | the call asks; approved, that path's READ is re-allowed for that call, and nothing else | the call asks; approved, the path is readable. Two DEFECTS at host 0.10.0 (the files-host lane's reading of `src/sandbox.rs`, 2026-11-24; the second checked by the coordinator): a named file at a root's top is also WRITABLE, and a named file under a credential directory unmasks the WHOLE directory for that call (`~/.ssh/id_ed25519.pub` named, the private key readable). Both are repaired on window-ml-host's main by its #59 (50430e62, 2026-11-24): a named secret opens only itself, for reading only. Released in 0.11.0 |
 
 - **A hidden file's NAME is listed everywhere, and its content nowhere.** That is Shane's position (2026-11-24): the
@@ -252,6 +252,11 @@ on real captured output in its PR.
   - what the run keeps beside a tool result (`forStored`, the loop's `scrubStored`): the tool's Out render, which the
     sidebar and both exports draw, and so a pointer's fuller capture, which a later `@tool:` read hands a script or the
     model. Every string in it is scrubbed as the result is, without the count line; image data is not scanned;
+  - the tool's In render, each place it is emitted: the in-flight step's (`preIn`), the approval card's and the settled
+    step's. A page-side render copies page text into it (an element's accessible name or text as an action's `target`,
+    an `elements` In's `items[].text`), and a fetch's redirected URL, a new tab's address, a setting card and a package
+    card are written there too. The whole descriptor crosses `forStored`, failing closed to none. A step stored before
+    this: "Sessions stored before this", below;
   - a nested ask as the step's event keeps it ([`sw-asks.ts`](../../src/sw/sw-asks.ts), `forStored` through
     `AskRun.keep`, ruled 2026-11-19): its facts, why it asks, the person's note and the call's outcome, each failing
     closed to withheld. The session server and so the chat page, the phone and a backfill, the store, the DevTools
@@ -272,8 +277,7 @@ on real captured output in its PR.
 - **A cut never lets a prefix through.** A read range is fetched with a margin of the longest registered form, and
   never less than the longest GitHub token (266 characters), on each side and scrubbed whole, and a match that overlaps
   the range is replaced where it overlaps: a registered form, or a GitHub token matched by its shape. A head whose
-  last bytes
-  are the start of a registered form is cut before them, and its `complete` is false.
+  last bytes are the start of a registered form is cut before them, and its `complete` is false.
 - **The registry**, by name and value, is `ml_secret_registry` in `chrome.storage.local` (never sync), declared in the
   state registry beside its store. It is class secret under [`MODEL_SETTINGS.md`](MODEL_SETTINGS.md) ("Not settings,
   never writable"): never in `GET_CONFIG`, `ml.settings()` or an answer to any page-reachable message, never written by
@@ -400,11 +404,11 @@ line for what was cut inside. `strippedInside` reaches the chat page, the phone 
 - the JSON export carries the counts;
 - a step stored before it has none.
 
-Still without a pill: the stored Out render and `ml.sh` spans (`forStored`, each string scrubbed apart), the live stream
-(`forLive`, which scrubs after the stream's clip and holds a tail; the settled step draws the pill), session rows
-(`forRow`), the run log (`forPerson`), `ml.current.tasks`' tail column, the mount's stand-ins (rulings 100/101: a match
-that is an occurrence reads as its name's `RDCT…` fake, and one that is not, a form under 8 bytes, a GitHub token or a
-partial overlap, reads `*`; neither carries a marker, so neither draws a pill), and the config's `[API key]`
+Still without a pill: the stored In and Out renders and `ml.sh` spans (`forStored`, each string scrubbed apart), the
+live stream (`forLive`, which scrubs after the stream's clip and holds a tail; the settled step draws the pill), session
+rows (`forRow`), the run log (`forPerson`), `ml.current.tasks`' tail column, the mount's stand-ins (rulings 100/101: a
+match that is an occurrence reads as its name's `RDCT…` fake, and one that is not, a form under 8 bytes, a GitHub token
+or a partial overlap, reads `*`; neither carries a marker, so neither draws a pill), and the config's `[API key]`
 placeholders (not registered secrets).
 
 ## Open questions
@@ -422,7 +426,7 @@ placeholders (not registered secrets).
   each of which the ruled section answers or states as a limit. The sandbox keeps a hidden file (a dotenv file, a
   credential file, and a path a `hide` policy
   holds once the host applies those entries) unreadable, but a program the person runs can still load it and print
-  a value, and the registry scrub ([#1948](https://github.com/parawanderer/window-ml/pull/1948)) catches only values
+  a value, and the registry scrub ([#1948](https://github.com/wanderdev0/window-ml/pull/1948)) catches only values
   the person registered. The idea: the host parses a hidden file when the call is spawned and sends its STRING LEAVES
   to the worker, which adds them to the session's registry, so an echoed value is scrubbed like a registered one. What
   it would take, and what stands against it:
@@ -464,7 +468,7 @@ placeholders (not registered secrets).
 
 ## Amendments after the scrub (2026-11-18)
 
-Four rulings of Shane's that build on the registry scrub ([#1948](https://github.com/parawanderer/window-ml/pull/1948),
+Four rulings of Shane's that build on the registry scrub ([#1948](https://github.com/wanderdev0/window-ml/pull/1948),
 "The scrub as built"). The coordinator's calls under each are marked as such and were surfaced to Shane. Of this
 section, ruling 39's scrub by registered value and ruling 61 are built; the rest is not (the list under the table at
 the top). Ruling 30's value scrub lands after scrub PR 2, its channel mask with handles; ruling 32 lands before
@@ -657,7 +661,7 @@ calls, each surfaced to Shane:
 reason is the accident: a token pasted with the text around it, a selection that held one, an attached file with a
 key in it. This lifts the known limit "the person's own turn and the page context the run is started with" of "The
 scrub as built" once it is built. The calls below are the coordinator's (plan PR
-[#1966](https://github.com/parawanderer/window-ml/pull/1966)), each surfaced to Shane and theirs to override; the ones
+[#1966](https://github.com/wanderdev0/window-ml/pull/1966)), each surfaced to Shane and theirs to override; the ones
 marked "recommended" are this spec's, still open.
 
 **Two detectors.**
@@ -746,6 +750,13 @@ held as `@file:"pasted text"` is the person's message and stays one row, scrubbe
 **Sessions stored before this.** A session stored before this lands holds the person's turns unscrubbed. Such a turn
 is scrubbed when it crosses to the model on a resume (`forModelHistory`), with every exemption absent, and is not
 rewritten at rest; re-scrubbing stored sessions is the later slice "The scrub as built" names.
+
+A step stored before its In render crossed the stored scrub keeps that In as the page drew it: an action's `target` (a
+selector's element and `@focus`), an `elements` In's `items[].text`, a fetch's redirected `target`, a new tab's address,
+a setting card and a package card can hold a registered value. The model never read it (a `@tool:<id>:in` read is the
+call's arguments), but three surfaces still show it: the sidebar, the JSON export and the Markdown/PDF export. What the
+person can do today: delete the session, or rotate the value. The later re-scrub of stored sessions covers the store,
+the view and both exports together.
 
 **What the model reads.** The placeholder in place, and one line after the turn in the wording tool results use
 (`redactedNote`), with names or kinds and a count, so the model does not think the person typed a placeholder.

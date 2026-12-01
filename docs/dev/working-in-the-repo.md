@@ -379,7 +379,7 @@ spaces in the generated string (see `tests/token-pipe.test.mjs`, memoryFault).
   telling you to stage their generated output.
 
   ```bash
-  cd .. && git clone git@github.com:parawanderer/window-ml.git window-ml-<what-you-are-doing>
+  cd .. && git clone git@github.com:wanderdev0/window-ml.git window-ml-<what-you-are-doing>
   cd window-ml-<what-you-are-doing>
   ln -s ../window-ml/.env .env                       # the backend + key, for USE_ENV=1
   ln -s ../window-ml/pyodide-wheels pyodide-wheels   # 28MB of static wheels, don't re-download

@@ -110,7 +110,7 @@ under JS code and C extensions under Python.
 This tier is the only one that verifies itself. Its cost in JS is the interpretation slowdown: the JS dialect measures
 about 3.2M steps/s, far below native speed. In Python it costs nothing, because the gate is in the runtime
 ([`PYTHON_DIALECT.md`](PYTHON_DIALECT.md)): any pure-Python body reached from a restricted frame is this tier by default. Issue
-[#277](https://github.com/parawanderer/window-ml/issues/277) (a bytecode/WASM compiler for the evaluator) is what
+[#277](https://github.com/wanderdev0/window-ml/issues/277) (a bytecode/WASM compiler for the evaluator) is what
 would shrink that gap, and its ahead-of-time resolution of property names to integer ids is the natural place to
 compile a manifest into: a manifest entry becomes a row in the same table as the built-in whitelist.
 
@@ -448,7 +448,7 @@ file lists has its row.
 
 ## Related
 
-- Issue [#277](https://github.com/parawanderer/window-ml/issues/277): the evaluator as bytecode, which makes tier 3
+- Issue [#277](https://github.com/wanderdev0/window-ml/issues/277): the evaluator as bytecode, which makes tier 3
   affordable and gives manifests a compiled form.
 - [`docs/dev/readonly-exec.md`](../dev/readonly-exec.md): the JS dialect, its halting table and its adversarial-test rule,
   which every manifest-driven extension inherits.

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/parawanderer/window-ml/main/docs/spec/library-manifest.schema.json",
+  "$id": "https://raw.githubusercontent.com/wanderdev0/window-ml/main/docs/spec/library-manifest.schema.json",
   "title": "window.ml library manifest (read-only Python dialect)",
   "description": "A library manifest of the read-only Python dialect (notebooks/python-dialect/data/manifest-*.json, imported by src/python/dialect-data.ts, read by the fork's `restricted.load_manifests`): the functions and methods a library may be called by, each with its effect, what its return value aliases, and its cost (docs/spec/READONLY_LIBRARY_MANIFEST.md). HAND-MAINTAINED, unlike program-manifest.schema.json: there is no TypeScript type or validator for this format in this repository (its reader is the CPython fork), so this is the narrowest shape the four shipped files and their consumer justify. The files are written by notebooks/python-dialect (leafpass.py) and the fork is the authority on what it accepts. Two layouts: a LIBRARY file (numpy, pandas, PIL) names one `module` and the `functions` it exposes; the STDLIB file names several `modules`.",
   "type": "object",

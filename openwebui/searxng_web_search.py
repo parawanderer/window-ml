@@ -2,7 +2,7 @@
 title: SearXNG Web Search
 
 author: window.ml
-git_url: https://github.com/parawanderer/window-ml
+git_url: https://github.com/wanderdev0/window-ml
 
 description: Query a self-hosted SearXNG instance and return the top web results. Unlike OpenWebUI's built-in "Web Search" (which only runs in the UI's agent loop), this is a workspace Tool, so it executes over the external /api/chat/completions API too — i.e. it works from window.ml / other API clients (open-webui issue #12045). Pairs with the "Web Page Fetch & Summarize" tool for drilling into a specific result.
 
