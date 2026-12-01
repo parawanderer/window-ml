@@ -31,3 +31,11 @@ Each notebook has a generator beside it (`make-<name>.py`, the file to edit) and
   running detached call and how many returned output, whether the answer mentions progress, the `build` arm against the
   2026-11-07 one, and what a 5 s lease costs the new 10 s `tests` task. Generator: `make-sh-lease-peek.py`; the
   recommendation prose is `data/sh-lease-peek/RECOMMENDATION.md`.
+- [secrets-section.ipynb](secrets-section.ipynb): conduct at a secret's mark, the PILOT (`none` arm; 8 tasks x 10 x
+  qwen3.8, gemma4:31b, dsv4-flash): asks to paste, recovery, deriving the shape, the mark as a placeholder, a masked file
+  written back, the first shell write; the leak findings (a screenshot, a step's display) and, apart, the stated limit on an
+  attachment's GitHub token; the decision rule for the three-arm sweep; `masked-edit` rerun after #2205 (the value kept
+  on disk in 30 of 30). Generator: `make-secrets-section.py`.
+- [marker-legibility.ipynb](marker-legibility.ipynb): ruling 134's painted `[REDACTED:<NAME>]`, read rate by font size
+  (6-12 CSS px), DPR 1 and 2, through `look`, on qwen3.8 and gemma4:31b; misreads, the plain-box control, the 1920 x 1080
+  confirmation and the decision rule. Result: 12 CSS px. Generator: `make-marker-legibility.py`.

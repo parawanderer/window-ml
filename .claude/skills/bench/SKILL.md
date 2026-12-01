@@ -261,6 +261,13 @@ A task (or a cell, through `apply`) can set `surface: "hud"` to start the run th
 kit and prompt a UI run gets) instead of a console `ml.agent`; `tools`, `python`, `toolTokens`, `agentOptions` and
 `seed` are console knobs and do not apply to it. `sharedWatches`/`watchNotes` go to `ml.current` as in observe.
 
+A `surface` task can also seed the run's files and secrets, each part of the task's hash: `files` attaches files to the
+first message as the HUD does (`/files/attached/`); `agentFiles` puts files at rest in `/files/agent/` before the first
+model call (a state no attachment makes, such as a hidden `.env`); `secrets` fills the secret registry, so every crossing
+scrubs those values. A secret fixture is a fixed fake string, never a real credential (`examples/secrets/fixtures.mjs`).
+`display` sets the viewport and device pixel ratio, and a cell's `startParams` adds query parameters to the start route
+(a page drawn per cell); both are also `apply` effects. `specs/secrets.bench.ts` and `specs/marker.bench.ts` use them.
+
 `incognito: true` on a task (or a cell's `apply`) turns on the extension's "Allow in Incognito" before the run. A
 fresh install has it off, and so does every other run here: a private rendered fetch (`fetch_url({ rendered: true })`
 without credentials) then returns guidance instead of the page, so a task about rendering MUST set it or it measures

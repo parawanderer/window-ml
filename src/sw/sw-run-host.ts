@@ -10,7 +10,8 @@ import { namesJsBridge } from "../python/bridge-names";
 import { evalReadonlyInWorker } from "./sw-readonly";
 import { surveySh, guardSurvey } from "./sw-survey-sh";
 import { endPythonTurn, markPythonBridged, pythonRunBridged } from "./sw-python";
-import { workerReadonlyMl, derefWhole } from "./worker-readonly-ml";
+import { workerReadonlyMl, derefWhole, fakedMember, fakeToken, FORMS_UNREADABLE } from "./worker-readonly-ml";
+import { sessionFakeForms } from "./sw-fake-key";
 import { pipeStages } from "../pointers/token-pipe";
 import { recordRunLog, runLog } from "./sw-run-log";
 import { forModel, forModelHistory, forPage, forLive, forPerson, forStored, forTurn, redactedNote, withAsIs } from "./sw-scrub";
@@ -37,7 +38,7 @@ import { extractGrants, fetchUrlLiterals, tabGrantsForCall } from "./grant-extra
 import { parseInfo } from "../resource/resource-capacity";
 import { cdpClick, cdpShadowResolve, cdpKeyType, cdpEval, releaseDebugger } from "./sw-cdp";
 import { grantsFor, dropCallGrants, serverToolKey, pendingApprovals, grantCredFetch, grantOnceFetch, consentFetch, fetchConsent, resolveApproval } from "./sw-consent";
-import { settingBeforeCard, settingCard, settingFacts, settingMeasureDeps, holdSettingChange, releaseSettingChange, noteSettingDeclined, watchSetting, settingEntries, surveySettings, settingChangedElsewhere, type SettingChange } from "./sw-change-setting";
+import { settingBeforeCard, settingCard, settingFacts, settingMeasureDeps, holdSettingChange, releaseSettingChange, noteSettingDeclined, watchSetting, settingEntries, settingChangedElsewhere, type SettingChange } from "./sw-change-setting";
 import { ASK_POLICY_CAUSE, BROKEN_POLICY_CAUSE, navOnlyWhy, startLeftWhy, judgeCall, fetchFacts, navigateFacts, actFacts, noteAct, dropActs, actsOf, rememberFetchUrls, withPolicies, addRunPolicy, askWhyOf, askedByPolicy, withoutAsked, takeArchiveNotice } from "./sw-policies";
 import { checkProposals, recordedFetches, measureBreadth, breadthNote, measureActBreadth, actBreadthNote, measureSettingBreadth, measureSettingRows, settingBreadthNote, recordedSettingKeys, type PolicyProposal, type SettingBreadth } from "./policy-proposal";
 import { approveManifest, checkManifestProposal, draftCardNote, type CheckedManifest } from "./sw-manifest-proposal";
@@ -192,9 +193,12 @@ function thrownKey(e: unknown): string {
 async function preReadsFor(runId: string, js: string, whole: boolean): Promise<PreRead[]> {
     const fn = derefByRun.get(runId);
     if (!fn) return [];
+    // The main world's preview is faked as `derefWhole`'s read is (ruling 133); forms that cannot be read fail each read.
+    const forms = whole ? null : await sessionFakeForms(runId).catch(() => null);
     return Promise.all(namedReads(expandPointers(js).code).map(async ({ ref, pipe }): Promise<PreRead> => {
         try {
-            const r = whole ? await derefWhole(runId, fn, ref, pipeStages(pipe ?? null)) : fn(ref, pipe);
+            if (!whole && !forms) throw new Error(FORMS_UNREADABLE);
+            const r = whole ? await derefWhole(runId, fn, ref, pipeStages(pipe ?? null)) : fn(ref, pipe, undefined, (v) => fakeToken(v, forms!));
             // What the person attached is not read into the page's own world, for the reason a stored text is not read
             // whole there; the resolver's answer for a file is its description, which must not pass for its text.
             if (!whole && r.meta?.file) return { ref, pipe, error: "An attached file is read only in an isolated world, which this page has none of. Read it with the dereference tool instead." };
@@ -1431,13 +1435,15 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                             // ml.fs, for a script that names it: reads of THIS run's session, on a channel of this exec's own
                             // in the offscreen document (sw-fs-call.ts), closed when the exec ends.
                             const fsCall = execNames(js).fs ? fsCallFor(runId) : undefined;
+                            // What the worker serves the script reaches it faked (ruling 133): its stored columns and settings.
+                            const forms = await sessionFakeForms(runId).catch(() => null);
                             const out = await runIsolatedExec({
                                 tabId, runId, js, how: route.how, reason: route.reason, reads, onStream, documentId: execDoc, sh: !!sh, fs: !!fsCall,
                                 // What the world may ask for while it runs: re-pipes of what it was sent, those stored tables, ml.sh and ml.fs.
-                                serve: isoServer(runId, reads, { deref: wholeDerefFor(runId), holders: valueHolders, columns: readStoredColumns, ...(sh ? { sh } : {}), ...(fsCall ? { fs: fsCall.fs } : {}) }),
+                                serve: isoServer(runId, reads, { deref: wholeDerefFor(runId), holders: valueHolders, columns: (key, names, opts, plan) => readStoredColumns(key, names, opts, forms, plan), ...(sh ? { sh } : {}), ...(fsCall ? { fs: fsCall.fs } : {}) }),
                                 // Made only for a script that names it, as a survey's is (tryReadonly below).
                                 // The person's settings, read now, for a script that names them in a run the worker built.
-                                ...(p.builtBy === "worker" && execNames(js).settings ? { settings: async () => settingEntries(await getConfig()) } : {}),
+                                ...(p.builtBy === "worker" && execNames(js).settings ? { settings: fakedMember("settings", async () => settingEntries(await getConfig()), forms) as () => Promise<Record<string, unknown>> } : {}),
                                 ...(snap && execNames(js).current ? { current: async () => withTasks(withPolicies(withRuntime(await withEnv(await withUserWatches(snap({ model: modelNow(), log: eventsForRun(await runLog.all(), runId) })), tabId, !!p.autoApproveReadonly, !byWorker())), runId), runId) } : {}),
                             }).finally(() => fsCall?.end());
                             // A reading taken after a wait for the person is not simultaneous with one taken before: say so.
@@ -1860,10 +1866,12 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                         : undefined;
                     // The prompt's own condition for naming `ml.sh` (a run the worker built, offered it at its start): a budget trip then names it.
                     const shellOffered = byWorker() && !!p.shell;
+                    // What the survey's members serve reaches it faked (ruling 133), with this run's session's fakes.
+                    const surveyForms = await sessionFakeForms(runId).catch(() => null);
                     const w = await guardSurvey(sh, () => evalReadonlyInWorker(args, {
                         ...(snap ? { current: () => current ?? snap({ model: modelNow(), log }) } : {}),
                         // ml.settings: a free read, only in a run the worker built (decided from its record, never the script).
-                        ml: { ...workerReadonlyMl(tabPageUrl.get(tabId) ?? "", derefByRun.get(runId), runId), ...(byWorker() ? { settings: surveySettings } : {}), ...(sh ? { sh: sh.host } : {}) },
+                        ml: { ...workerReadonlyMl(tabPageUrl.get(tabId) ?? "", derefByRun.get(runId), runId, surveyForms, byWorker()), ...(sh ? { sh: sh.host } : {}) },
                         live,
                         signal: abortCtl.signal,
                         ...(shellOffered ? { shell: true } : {}),
