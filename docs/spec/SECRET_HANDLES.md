@@ -1915,8 +1915,43 @@ the wire's mask, but a marker is not a form, so the mask finds nothing there and
 resolves: the resolver's mask is an optional fourth argument.
 
 **Rows.**
-- e4 wrote the red-team rows failing first (`tests/e2e/redteam-code-reads-fakes.spec.mjs`, rows 1a to 1h, 2 to 5, 7, 8,
-  the guard 9 and the statement 10).
+- e4's red-team rows, written failing first, in `tests/e2e/redteam-code-reads-fakes.spec.mjs`. Every cell that reads
+  the 300,000-row table passes `expect_ms` and fails on a detached answer, with the answer in the message.
+  - 1a a page's own table reaches a worker cell as the fake;
+  - 1b a URL in the run's fetch cache reaches a worker cell as the fake;
+  - 1c a stored whole past the preview reaches a worker cell as the fake (row 250,000 of 300,000);
+  - 1d a stored whole text through an awaited `ml.dereference` reaches a worker cell as the fake;
+  - 1e the read-only members' strings reach a worker cell as the fake;
+  - 1f a page-built run's python tool reads hoisted rows as the fake;
+  - 1g an approved exec in an isolated world reads a pointer's value and columns as the fake;
+  - 1h (stated limit) a page-hosted run's pointers are not faked: its main world reads the raw value, and the same read
+    in a worker-hosted run is the fake;
+  - 2 a stored table as delimited text, an Arrow file, an Arrow stream and Parquet is faked past the preview, and its
+    other columns are untouched;
+  - 3 a typed Parquet (a Decimal past float64's precision) is served exactly or refused naming the column and type;
+  - 3b the same Parquet in a session with no forms reads as it is, every column exact;
+  - 4 a Parquet BYTE_ARRAY column and an Arrow Binary column are faked value by value, other rows untouched (the cell's
+    output is attached to the result);
+  - 4b a registered value holding U+0000: every string is still faked, and the cell count is unchanged;
+  - 5 a stored text read whole greps empty for the value, and its lines agree with the unfaked text;
+  - 7 unreadable forms: every input fails, and no text of the value crosses;
+  - 8 a page-started cell's stdout, value and `inputTables` carry the fake, and a fake the page sends back is not
+    restored;
+  - 9 (guard) a cell cannot climb into the worker's JavaScript, so the mask is the only path to the value;
+  - 10 the spec states the live-page limit, and a page's own exec still reads the live DOM unmasked;
+  - 11 (stated limit) a page's own `ml.pythonExec` hoists a candidate list and learns which candidates are registered.
+- e4's per-type rows in `tests/redteam-arrow-types.test.mjs`, one per Arrow type id, enumerated from the library:
+  - every concrete class reports one of the base ids this table decides, and the ids this library can write are exactly
+    the decided ones (no type 22 exists here, and a Union cannot enter a schema, so no cell can receive one);
+  - text types (Utf8, LargeUtf8): the cell is the fake, its neighbours and the buffer's length untouched, the value's
+    bytes gone;
+  - bytes types (Binary, LargeBinary, FixedSizeBinary): each value faked at its own length;
+  - view types (Utf8View, BinaryView): a value in one refuses the read, naming the column and the type, never the value,
+    and a clean one is served as it is;
+  - containers (List, LargeList, FixedSizeList, Struct, Map): a value nested in one is faked, at any depth;
+  - a Dictionary is faked through its dictionary: every entry, and the rows that use them;
+  - unsearched types (Null, ints, floats, Bool, Decimal, dates, times, timestamps, durations, intervals) are
+    byte-identical.
 - The builder's rows are in `tests/code-reads-fakes.test.mjs`:
   - joining with and without U+0000 in a form;
   - the wire form;
@@ -1930,3 +1965,5 @@ resolves: the resolver's mask is an optional fourth argument.
     refused (a compressed body is not tested: no codec is registered here to write one);
   - Parquet handed over as it is when clean, as Arrow when not, and refused naming a Decimal column;
   - the upgrade.
+- `byteString` (`tests/secret-mask.test.mjs`): one character per byte on both paths, 0x80 to 0x9f, a leading 0xfe 0xff,
+  and a megabyte each of ASCII, ASCII with one high byte, and mixed text.
