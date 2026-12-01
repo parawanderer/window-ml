@@ -319,6 +319,65 @@ test("every model-bound read of a stored whole (a pointer read, a pipe's head, g
     }
 });
 
+// --- the In render: an element's label or text a page-side render copied in, at the START and the DONE ---
+
+/**
+ * A click whose page-side In render copied the element's text, which holds the registered value, in its START (the
+ * loop's `renderFor`) and its DONE (the tool's own `renderIn`).
+ * @returns the START and DONE events
+ */
+async function clickOnTheValue() {
+    const emits = [];
+    let turn = 0;
+    const drawn = () => ({ type: "action", verb: "click", kind: "code", target: `key ${VALUE}`, selector: "code" });
+    await runAgentLoop("go", { tools: [{ name: "click" }], maxSteps: () => 3 }, {
+        callModel: async () => (turn++ === 0 ? { content: "", tool_calls: [{ id: "c1", name: "click", arguments: { selector: "code" } }] } : { content: "done", tool_calls: [] }),
+        approve: async () => true, autoApprove: () => null,
+        buildMessages: (task) => [{ role: "user", content: task }],
+        pushAssistant: (m, msg) => m.push({ role: "assistant", ...msg }),
+        renderFor: async () => drawn(),
+        runTool: async () => ({ result: "Clicked.", renderIn: { ...drawn(), note: `near ${VALUE}` }, renderOut: { type: "elements", items: [{ path: "code", text: `key ${VALUE}` }] } }),
+        pushToolResult: (m, call, content) => m.push({ role: "tool", tool_call_id: call.id, content }),
+        emit: (ev) => emits.push(ev),
+        forModel: async (_n, r) => (await forModel(r)).text,
+        scrubStored: forStored,
+    });
+    return { start: emits.find((e) => e.tool === "click" && e.pending), done: emits.find((e) => e.tool === "click" && e.result != null) };
+}
+
+test("a click whose In render copied the registered value keeps none of it, at the START or the DONE", T, async () => {
+    const { start, done } = await clickOnTheValue();
+    assert.ok(!leaks(start.renderIn.target) && start.renderIn.target.includes(MARK), `START: ${start.renderIn.target}`);
+    for (const k of ["target", "note"]) assert.ok(!leaks(done.renderIn[k]) && done.renderIn[k].includes(MARK), `DONE ${k}: ${done.renderIn[k]}`);
+    assert.equal(done.renderIn.selector, "code", "what has no value is kept");
+});
+
+/**
+ * A session holding one click step with the given In.
+ * @param renderIn the step's In render
+ */
+const sessionWithClick = (renderIn) => ({ hash: "abc12345", kind: "agent", model: "m", tag: "session", createdTs: 1, lastTs: 2, status: "ok", config: {}, turns: [], task: "go", maxSteps: 3,
+    steps: [{ step: 1, seq: 1, ts: 1, tool: "click", arguments: { selector: "code" }, result: "Clicked.", renderIn }], answers: [], summary: "" });
+
+test("neither export of that click holds the registered value", T, async () => {
+    const { done } = await clickOnTheValue();
+    const session = sessionWithClick(done.renderIn);
+    const json = JSON.stringify(sessionToJson(session));
+    assert.ok(!leaks(json) && json.includes(MARK), "the JSON export");
+    assert.ok(!leaks(serializeSession(session).md), "the Markdown export");
+});
+
+test("UPGRADE: a step stored before this keeps its In as stored, in both exports (the stated limit), and a new step is scrubbed", T, async () => {
+    // What the old code stored: the In as the page drew it.
+    const old = { type: "action", verb: "click", kind: "code", target: `key ${VALUE}`, selector: "code" };
+    const { done } = await clickOnTheValue();
+    const session = sessionWithClick(old);
+    session.steps.push({ ...session.steps[0], step: 2, seq: 2, renderIn: done.renderIn });
+    const json = sessionToJson(session);
+    assert.equal(json.session.steps[0].renderIn.target, `key ${VALUE}`, "the old step: not rewritten at rest (SECRET_HANDLES.md, the In render)");
+    assert.ok(!leaks(json.session.steps[1].renderIn.target), "the new step beside it is scrubbed");
+});
+
 // --- the files the sandbox held unreadable: their names are strings of the answer like any other ---
 
 test("a held file whose name holds a registered value is scrubbed in the answer the model reads, the step's span, and both exports", T, async () => {
