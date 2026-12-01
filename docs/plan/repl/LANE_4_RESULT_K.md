@@ -7,7 +7,7 @@ of 2026-10-19 (session-mail `20261019-0940Z-repl-specs-to-repl-lane4-k1-answers.
 
 ## What landed
 
-- **window-ml-host [#8](https://github.com/parawanderer/window-ml-host/pull/8)**, tag `v0.4.0`. `pathArgs[].hash`
+- **window-ml-host [#8](https://github.com/wanderdev0/window-ml-host/pull/8)**, tag `v0.4.0`. `pathArgs[].hash`
   adds `sha256` to the path fact: the hash of the resolved file, after symlinks. `start` and `pipe` hash it again
   and refuse with `PinChanged` if it changed since `spawn`.
 - **window-ml #763.** A manifest with `entrypoint: { path, sha256 }` has no `version`; `ProgramManifest` is a union

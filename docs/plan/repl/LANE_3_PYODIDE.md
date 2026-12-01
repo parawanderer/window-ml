@@ -10,7 +10,7 @@ desktop numbers are in [`LANE_3_RESULT_H.md`](LANE_3_RESULT_H.md); the design is
 
 ## What the series is
 
-The fork is `parawanderer/cpython`, branch `ml/restricted-mode`, head `8f6a50a` (11 commits on `v3.14.2`: slices 1,
+The fork is `wanderdev0/cpython`, branch `ml/restricted-mode`, head `8f6a50a` (11 commits on `v3.14.2`: slices 1,
 2, 4, 5, 6, the two mid-slice landings, the print fix, the lifted-generator removal fix and the address-reuse
 audit's tests; rebased from `v3.14.0` on
 2026-10-19, below). Export it from a clean checkout of that branch:
