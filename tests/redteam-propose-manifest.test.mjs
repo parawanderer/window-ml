@@ -321,9 +321,11 @@ test("RED TEAM: the shell.ran facts (resolved path, fingerprint, placement) neve
     assert.match(r.cards[0].renderIn.note, new RegExp(`${RESOLVED} as it is now \\(fingerprint ${FINGERPRINT}\\)`));
 
     const markers = [RESOLVED, FINGERPRINT, "host-sandbox", "host-plain"];
-    const inAny = (texts) => markers.filter((m) => texts.some((t) => String(t).includes(m)));
-    // What the MODEL read: the tool results. The pin and the resolved path are the person's, on the card.
-    assert.deepEqual(inAny(r.results), [], `shell.ran markers in the model's tool results: ${JSON.stringify(r.results)}`);
+    const inAny = (texts, of = markers) => of.filter((m) => texts.some((t) => String(t).includes(m)));
+    // What the MODEL read: the tool results. The pin and the resolved path are the person's, on the card. The
+    // placement is checked on the proposal's own result: an `ml.sh.run` result carries `ran` by contract.
+    assert.deepEqual(inAny(r.results, [RESOLVED, FINGERPRINT]), [], `shell.ran markers in the model's tool results: ${JSON.stringify(r.results)}`);
+    assert.deepEqual(inAny(r.results.slice(1)), [], `shell.ran markers in the proposal's result: ${JSON.stringify(r.results.slice(1))}`);
     // What a page's main world would see: RUN_TOOL_IN_PAGE payloads. propose_manifest runs in the worker.
     const toPage = r.bg.tabMessages.filter(([, m]) => m.type === "RUN_TOOL_IN_PAGE").map(([, m]) => JSON.stringify(m.payload ?? {}));
     assert.deepEqual(inAny(toPage), [], "shell.ran markers in a RUN_TOOL_IN_PAGE payload");
