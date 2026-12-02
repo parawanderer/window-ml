@@ -242,7 +242,7 @@ tasks"):
   says the lifetime: "Ran past its turn" (`overran`), "Started in the background" (`background`), "Keeps running when
   the browser closes" (`survives`).
 - The summary, as TEXT, never markup or a link: it is model-written. One line, cut by CSS where the row is narrow; the
-  whole line is in its tip.
+  whole line is in its tip, as text (a text node: a string tip is drawn as Markdown).
 - The status, as the transcript's dot and a word: running, done, failed (with `end.code` when it is a number: "failed,
   exit 2"), cancelled, and "not confirmed stopped" for `orphaned`, the one wording wherever a stop went unconfirmed. A
   task the host keeps after the browser closes (5b) is `running` with lifetime `survives`, never `orphaned`. No new

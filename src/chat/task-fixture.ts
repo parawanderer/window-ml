@@ -62,6 +62,10 @@ export interface FixtureTaskService {
     rows: TaskRow[];
     /** ids whose stop the runtime will not confirm */
     unconfirmed: Set<string>;
+    /** how many times the list was asked */
+    listed: number;
+    /** the runtime's clock less this one's, for `at`: a skewed runtime */
+    skewMs: number;
 }
 
 /**
@@ -73,8 +77,8 @@ export interface FixtureTaskService {
  */
 export function fixtureTaskService(runtime: string, rows: TaskRow[], clock: () => number = Date.now): FixtureTaskService {
     const svc: FixtureTaskService = {
-        runtime, rows, calls: [], unconfirmed: new Set(),
-        list: async () => ({ rows: svc.rows.map((r) => ({ ...r, owner: { ...r.owner } })), at: clock() }),
+        runtime, rows, calls: [], unconfirmed: new Set(), listed: 0, skewMs: 0,
+        list: async () => { svc.listed++; return { rows: svc.rows.map((r) => ({ ...r, owner: { ...r.owner } })), at: clock() + svc.skewMs }; },
         cancel: async (session, run, id) => {
             svc.calls.push({ session, run, id });
             const r = svc.rows.find((x) => x.owner.session === session && x.owner.run === run && x.id === id);

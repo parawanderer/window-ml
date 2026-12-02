@@ -125,7 +125,8 @@ export function TaskRowView({ row, now, skewMs = 0, unconfirmed = false, onStop,
             <Dot status={dot.status} warn={dot.warn} />
             <span class="task-tool" {...cursorTipOn(LIFETIME_WORDS[r.lifetime])}>{tool}</span>
             {/* MODEL-WRITTEN: a text node, never HTML or a link (task-rows.ts, `summary`). */}
-            <span class="task-sum" {...cursorTipOn(r.summary)}>{r.summary}</span>
+            {/* The tip as a TEXT NODE: a string tip goes through `mdInline`, which would draw the model's link as a link. */}
+            <span class="task-sum" {...cursorTipOn(<>{r.summary}</>)}>{r.summary}</span>
             <span class="task-status">{taskStatusText(r)}</span>
             <span class="task-when"><Stamp ts={r.startedMs + skewMs} /></span>
             <span class="task-elapsed">{fmtDur(taskElapsedMs(r, now, skewMs))}</span>
