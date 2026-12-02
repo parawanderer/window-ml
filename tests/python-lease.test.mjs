@@ -396,6 +396,28 @@ test("task tail sends PY_TAIL for the cell and returns the last `lines` lines un
     await done(c);
 });
 
+test("a registered secret only in the part of a cell's output the tail cut is scrubbed out of the stored whole: the value, the snapshot and a pipe view over it", T, async () => {
+    const { _setRegistryForTest } = await import("../src/sw/sw-secret-registry.ts");
+    const { readStoredText, claimValue } = await import("../src/sw/sw-values.ts");
+    const { runPipe } = await import("../src/pointers/text-pipe.ts");
+    _setRegistryForTest([{ name: "PLUG_PASSWORD", value: "REALSECRET-4b1d-77" }]);
+    try {
+        const c = await detached();
+        tailAnswer = { running: true, text: ["pw=REALSECRET-4b1d-77", ...Array.from({ length: 40 }, (_, i) => `row${i}:${"q".repeat(400)}`)].join("\n") + "\n" };
+        const a = await taskAction(c.runId, { op: "tail", id: c.r.id, lines: 41 });
+        assert.equal(typeof a.textValue, "string", "the tail was cut, so the whole was stored");
+        assert.ok(!a.content.includes("pw="), "the secret's line is only in the cut part, so only the stored whole could hold it");
+        await claimValue(a.textValue, c.runId);
+        const whole = await readStoredText(a.textValue, c.runId);
+        assert.ok(whole.includes("pw="), "positive control: the stored whole holds the cut line");
+        assert.ok(!whole.includes("REALSECRET"), `the stored whole (the pointer's value) is scrubbed: ${whole.slice(0, 120)}`);
+        assert.ok(!a.content.includes("REALSECRET"), "and the snapshot (:out)");
+        assert.ok(!runPipe(whole, "grep pw=").includes("REALSECRET"), "and a pipe view over the value");
+        tailAnswer = { running: true, text: "" };
+        await done(c);
+    } finally { _setRegistryForTest([]); }
+});
+
 test("task tail on a cell the offscreen document no longer runs answers 'It has just ended…'", T, async () => {
     const c = await detached();
     tailAnswer = { running: false };

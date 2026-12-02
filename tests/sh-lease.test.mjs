@@ -416,6 +416,30 @@ test("a tail cut by the ceiling names a stored value of the whole peeked stream;
     } finally { delete globalThis.indexedDB; }
 });
 
+test("a registered secret only in the part of a stream the tail cut is scrubbed out of the stored whole: the value, the snapshot and a pipe view over it", T, async () => {
+    const { IDBFactory } = (await import("node:module")).createRequire(import.meta.url)("fake-indexeddb");
+    globalThis.indexedDB = new IDBFactory();
+    const { _setRegistryForTest } = await import("../src/sw/sw-secret-registry.ts");
+    _setRegistryForTest([{ name: "PLUG_PASSWORD", value: "REALSECRET-4b1d-77" }]);
+    try {
+        const { readStoredText, claimValue } = await import("../src/sw/sw-values.ts");
+        const { runPipe } = await import("../src/pointers/text-pipe.ts");
+        const lines = ["pw=REALSECRET-4b1d-77", ...Array.from({ length: 40 }, (_, i) => `row${i}:${"q".repeat(400)}`)];
+        const { host, task } = await detachedPeeking("run-peek-cutsecret", () => peekOf(lines.join("\n") + "\n"));
+        const t = await taskAction("run-peek-cutsecret", { op: "tail", id: task, lines: 41 });
+        assert.equal(typeof t.textValue, "string", "the tail was cut, so the whole was stored");
+        assert.ok(!t.content.includes("pw="), "the secret's line is only in the cut part, so only the stored whole could hold it");
+        await claimValue(t.textValue, "run-peek-cutsecret");
+        const whole = await readStoredText(t.textValue, "run-peek-cutsecret");
+        assert.ok(whole.includes("pw="), "positive control: the stored whole holds the cut line");
+        assert.ok(!whole.includes("REALSECRET"), `the stored whole (the pointer's value) is scrubbed: ${whole.slice(0, 120)}`);
+        assert.ok(!t.content.includes("REALSECRET"), "and the snapshot (:out)");
+        assert.ok(!runPipe(whole, "grep pw=").includes("REALSECRET"), "and a pipe view over the value");
+        host.finish();
+        await endTasks("run-peek-cutsecret");
+    } finally { _setRegistryForTest([]); delete globalThis.indexedDB; }
+});
+
 test("the task tool hands the stored value on as its result's textValue, which the loop turns into a pointer", async () => {
     const { taskTool } = await import("../src/tools/task-tool.ts");
     const { defineTool } = await import("../src/ml/ml-tool-factories.ts");

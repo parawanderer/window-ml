@@ -708,7 +708,8 @@ export async function taskAction(runId: string, args: Record<string, unknown>): 
         const cut = s.cuts.length ? { redactions: s.cuts } : {};
         if (typeof tail === "string") return s.cuts.length ? { content: s.text, ...cut } : s.text;
         // The program's output: the step mints a pointer to this snapshot and names it, so the model can show the person
-        // a sign-in prompt by pointer instead of retyping it (ASYNC_CALLS.md, "A tail of a running task gets a pointer").
+        // a sign-in prompt by pointer instead of retyping it (docs/dev/async-calls.md, "A running task's tail gets a
+        // pointer (sign-in piece 1)").
         return { content: s.text, ...(tail.value ? { textValue: tail.value, textChars: tail.chars } : {}), ...cut, cite: t.id };
     }
     if (op === "cancel") {

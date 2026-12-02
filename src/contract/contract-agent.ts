@@ -85,8 +85,8 @@ export interface ToolResult {
      *  terms as `textValue` (SECRET_HANDLES.md, "Cuts made inside a tool"). */
     redactions?: import("../secret-registry").RedactionCut[];
     /** Mint this step's pointer and name it to the model, as `token: true` would: a `task` tail of a RUNNING task, the
-     *  snapshot a person may need shown (a sign-in prompt; docs/spec/ASYNC_CALLS.md, "A tail of a running task gets a
-     *  pointer"). The value is the key a later byte-identical result reuses the same pointer under (the task's id). The
+     *  snapshot a person may need shown (a sign-in prompt; docs/dev/async-calls.md, "A running task's tail gets a pointer
+     *  (sign-in piece 1)"). The value is the key a later byte-identical result reuses the same pointer under (the task's id). The
      *  loop honours it only for a builtin the worker runs, and the run host only off an envelope the worker made itself. */
     cite?: string;
 }

@@ -292,8 +292,10 @@ chars? }`, `value` set only when a stream was cut) and its own notice ("it has j
 `taskAction` (`sw-tasks.ts`) sets `cite` only on the object. A tail of an ended task, `await` and `cancel` carry none.
 
 `cite` reaches the loop through the same hops as `textValue`: `tool-exec.ts`, then the worker's run host
-(`sw-run-host.ts`), which passes it only on an envelope in `workerEnvelopes`, so a page's delegated answer cannot
-carry it. The loop (`agent-loop.ts`) honours it only for a name in `WORKER_BUILTINS` and not `meta.remote`. A cited
+(`sw-run-host.ts`). The loop (`agent-loop.ts`) honours it only for a name in `WORKER_BUILTINS` and not `meta.remote`,
+which does not cover a page-built run: there the worker delegates even a worker builtin's name (`task`,
+`python_exec`) to the page, and the page's answer passes the name check. The run host's gate is what stops it: it
+passes `cite` only on an envelope in `workerEnvelopes`, one the worker made itself. A cited
 result is never withheld as failed for an `Error:` line in it: that is the program's output. The pointer's `out` is
 the scrubbed text the model read, and `TokenValue.citeKey` is the task id. `lastCited` reuses the newest pointer
 with the same tool and key when the text is byte-identical, so a model polling a quiet program adds nothing to the

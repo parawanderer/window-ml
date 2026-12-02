@@ -364,12 +364,12 @@ Every claim about today below is marked **checked** (file and line, read on main
 
 **Today (checked).** `task` is declared `citable: false` (`src/tools/tool-registry.ts:105`), so its schema gets no
 `token` parameter (`src/sw/builtin-texts.ts:42`). The loop mints a pointer for a step only when it is citable
-(`src/agent/agent-loop.ts:1224`). For `task`, that means only when its answer carries a stored whole (`textValue`),
+(`citable`, `src/agent/agent-loop.ts`). For `task`, that means only when its answer carries a stored whole (`textValue`),
 and `tail` stores one only when a stream is past `ASKED_TAIL_CHARS` (8,192 characters per stream, not bytes,
 `src/shell/sh-tail.ts:17`). The paths are `peekTail` (`src/sw/sw-shell-call.ts:245-254`) and `pyTail`
 (`src/sw/sw-python-task.ts:113-123`), entered from `src/sw/sw-tasks.ts:602-608`. Even then the model sees the id only
-through `cutNote` (`agent-loop.ts:365`). An uncut tail, which is what a sign-in prompt is, has no pointer. A detached
-call's own result has a pointer only when cut (`taskPointer`, `agent-loop.ts:940-947`). Nothing has a `pointer`
+through `cutNote` (`agent-loop.ts`). An uncut tail, which is what a sign-in prompt is, has no pointer. A detached
+call's own result has a pointer only when cut (`taskPointer`, `agent-loop.ts`). Nothing has a `pointer`
 field; the detach answer is a sentence plus the tail (`pyDetachedText`, `sw-python-task.ts:66-74`; `detachedText`,
 `sw-shell-call.ts:274-281`).
 
@@ -380,7 +380,7 @@ field; the detach answer is a sentence plus the tail (`pyDetachedText`, `sw-pyth
   runs (`WORKER_BUILTINS`), never for a site's tool, a hub-relayed one or a page's delegated answer, and the worker's
   run host passes it only on an envelope the worker built itself. The step mints a pointer through the generic path
   (`tokenStore.note`) whose `out` is the snapshot exactly as the model was shown it, after `forModel`'s scrub. A cut
-  tail keeps today's stored whole as the pointer's value. An uncut one stores no value-store row: the snapshot is in
+  tail's pointer value is the whole capped stream the peek returned, stored in the value store. An uncut one stores no value-store row: the snapshot is in
   the pointer's `out`, as any small citable output is. A tail of a task that has ended is not new data (it is the
   stored result) and mints nothing new; nor do `await` and `cancel`. With tool tokens off, nothing changes. An
   `Error:` line in the program's output is data, so it does not withhold the pointer as it would a failed call's.
@@ -397,7 +397,7 @@ field; the detach answer is a sentence plus the tail (`pyDetachedText`, `sw-pyth
   same text, mints anew. The log and the exports carry the same text, the rule that the log shows what the model saw.
 - **The pipe selects the lines.** The model embeds only the relevant lines by reading the pointer through
   `dereference` with a pipe, e.g. `grep -A2 -i 'https\|code'`. That mints a VIEW pointer and names it for embedding
-  (`agent-loop.ts:609`; `PIPE_CMDS`, `src/pointers/text-pipe.ts:22`: `grep` with `-A/-B/-C`, `head -n`, `tail -n`; there
+  (`mintView`, `agent-loop.ts`; `PIPE_CMDS`, `src/pointers/text-pipe.ts:22`: `grep` with `-A/-B/-C`, `head -n`, `tail -n`; there
   is no line-range verb, `head -n B | tail -n K` is the form `cutNote` teaches). Checked: the pipe composes this way
   today. Guessed: whether the embed syntax itself takes a pipe; the spec does not rely on it.
 - **Lifetime: the session's, until a worker eviction** (`docs/dev/state.md`, "Lost on a worker eviction"). The pointer
@@ -406,7 +406,7 @@ field; the detach answer is a sentence plus the tail (`pyDetachedText`, `sw-pyth
   (`releaseSessionTokens`, `:670`). Checked: for an `ml.sh` call the open native port keeps the worker alive while the
   call runs (rule 4b, "Durable"). A detached cell does not, so between turns the worker can be evicted (about 30 s idle)
   and the model's pointer then dangles, as every pointer does. The flow needs the pointer only within the turn that
-  embeds it. The answer's expansion is captured at the step (`tokenRenders.push`, `agent-loop.ts:1280`, into the
+  embeds it. The answer's expansion is captured at the step (`tokenRenders.push`, `agent-loop.ts`, into the
   result's outputs), and the panel draws an embed from the saved step's `token` and `result`, never from the token
   store. Checked: the person's rendered answer survives the pointer's eviction with the saved session
   (`tests/task-tail-pointer.test.mjs`, "an answer that embedded a tail's pointer").
