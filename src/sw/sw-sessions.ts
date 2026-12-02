@@ -529,6 +529,8 @@ export function configureSessionCommands(run: RunDeps): void {
         },
         // DETACH from an open tab (TABLESS_RUN.md, "As built, part 5"), the page chip's way: between turns only.
         detachFromTab: async (hash) => {
+            // Unreachable through any message today: session-commands.ts answers `conflict` first for a running or waiting
+            // row. It guards an index row that lags the worker's maps (a turn the row does not show as running yet).
             if (runControllers.has(hash) || runInboxes.has(hash)) return { refused: "that session is running; detach it when its turn ends" };
             if (!bgRuns.has(hash)) return "not-held";
             const r = await detachRun(hash);
