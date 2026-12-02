@@ -42,6 +42,16 @@ export const TASK_STATUSES: readonly TaskStatusName[] = ["running", "done", "fai
 /** The tool each kind of task runs, as the transcript names it. */
 export const TASK_TOOL: Record<TaskRow["kind"], string> = { sh: "ml.sh", python: "python_exec", exec: "exec", fetch: "fetch" };
 
+/**
+ * The tool's name a row draws and the filter matches: `TASK_TOOL`'s for the four kinds, the kind itself as text for any
+ * other the feed sends (a newer worker), so the list never throws or draws "undefined" on one. Own keys only, so a kind
+ * named like an Object member ("toString") is still just text.
+ * @param kind the row's kind, as the feed sent it
+ */
+export function taskToolName(kind: string): string {
+    return Object.hasOwn(TASK_TOOL, kind) ? TASK_TOOL[kind as TaskRow["kind"]] : String(kind);
+}
+
 /** The tool's tip: how the task came to outlive its turn. */
 export const LIFETIME_WORDS: Record<TaskRow["lifetime"], string> = {
     overran: "Ran past its turn",
@@ -135,7 +145,7 @@ export interface TaskFilter { statuses: ReadonlySet<TaskStatusName>; text: strin
 export function filterTasks(rows: readonly TaskRow[], f: TaskFilter): TaskRow[] {
     const q = f.text.trim().toLowerCase();
     return rows.filter((r) => (f.statuses.size === 0 || f.statuses.has(r.status))
-        && (!q || TASK_TOOL[r.kind].toLowerCase().includes(q) || r.summary.toLowerCase().includes(q)));
+        && (!q || taskToolName(r.kind).toLowerCase().includes(q) || r.summary.toLowerCase().includes(q)));
 }
 
 /** What "Stop all running" will stop: the running rows shown when its confirm opens, by id, and how many of them may reset

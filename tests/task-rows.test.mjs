@@ -27,6 +27,16 @@ test("task rows: each kind draws its tool's name, each status its word, and one 
     assert.equal(T.taskDot({ status: "orphaned" }).warn !== undefined, true, "amber, with its own sentence");
 });
 
+test("task rows: a kind outside the four draws as its own text, an Object member's name included, and the filter still answers", () => {
+    assert.equal(T.taskToolName("sh"), "ml.sh");
+    assert.equal(T.taskToolName("wasm"), "wasm");
+    assert.equal(T.taskToolName("toString"), "toString", "own keys only, never a prototype member");
+    assert.equal(T.taskToolName("__proto__"), "__proto__");
+    const odd = [row({ id: "a", kind: "wasm", summary: "x" }), row({ id: "b", kind: "constructor", summary: "y" })];
+    assert.deepEqual(T.filterTasks(odd, { statuses: new Set(), text: "WASM" }).map((r) => r.id), ["a"]);
+    assert.deepEqual(T.filterTasks(odd, { statuses: new Set(), text: "nothing" }), []);
+});
+
 test("task rows: every stop cost has words, and the Python one names what is lost", () => {
     for (const c of ["kills-process", "may-reset-python", "aborts-request", "stops-waiting"]) assert.ok(T.STOP_COST_WORDS[c], c);
     assert.match(T.STOP_COST_WORDS["may-reset-python"], /Python names are lost/);

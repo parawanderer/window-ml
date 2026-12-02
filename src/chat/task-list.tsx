@@ -20,8 +20,8 @@ import { mainView, openSession as showSession, useEscapeCloses } from "./nav";
 import { SheetHead } from "./settings-page";
 import {
     filterTasks, groupTasks, LIFETIME_WORDS, NOT_CONFIRMED, OTHER_RUNTIMES, otherRuntimeTasks,
-    stillRunning, STOP_COST_WORDS, stopAllPlan, stopAllReport, stopAllWords, TASK_STATUSES, TASK_TOOL, taskDot,
-    taskElapsedMs, taskOwnerText, taskStatusText, type StopAllPlan, type TaskFeed, type TaskRow, type TaskStatusName,
+    stillRunning, STOP_COST_WORDS, stopAllPlan, stopAllReport, stopAllWords, TASK_STATUSES, taskDot,
+    taskElapsedMs, taskOwnerText, taskStatusText, taskToolName, type StopAllPlan, type TaskFeed, type TaskRow, type TaskStatusName,
 } from "./task-rows";
 
 /** How often the list asks the feed again while it is on screen. The async lane's to change; a push feed replaces it. */
@@ -118,7 +118,7 @@ export function TaskRowView({ row, now, skewMs = 0, unconfirmed = false, onStop,
 }) {
     const r: TaskRow = unconfirmed && row.status === "running" ? { ...row, status: "orphaned" } : row;
     const dot = taskDot(r);
-    const tool = TASK_TOOL[r.kind];
+    const tool = taskToolName(r.kind);
     const owner = taskOwnerText(r.owner);
     return (
         <li class={`task-row st-${r.status}`} data-task={r.id}>
