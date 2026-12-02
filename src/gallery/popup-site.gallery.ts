@@ -2,7 +2,16 @@
 // segmented choices and "bring a session here" (MOVE_RUN.md shape (a), as the HUD offers it), and the settings as a view
 // that slides in with a back button. Interactive and animated, so the motion can be judged; nothing talks to the worker.
 
+import { h, render as renderPreact } from "preact";
 import type { GalleryEntry, MountedEntry } from "./gallery-entry";
+import { ModelPicker } from "../chat/model-picker";
+import type { ModelChoice } from "../session/session-host";
+
+/** The server's models, as the chat page's picker takes them. */
+const MODELS: ModelChoice[] = [
+    { id: "qwen3:14b", where: "local", default: true }, { id: "gemma4:31b", where: "local" }, { id: "llama3.3:70b-instruct-q4_K_M", where: "local" },
+    { id: "deepseek-v3.2", where: "cloud" }, { id: "gpt-5.1", where: "cloud" }, { id: "claude-sonnet-5-5", where: "cloud" },
+];
 
 /** One session "bring a session here" offers, as `LIST_BRINGABLE` answers. */
 interface Bringable { title: string; host: string; age: string; running?: boolean }
@@ -75,6 +84,8 @@ const ICON = {
     chevron: svg(`<path d="m8.25 4.5 7.5 7.5-7.5 7.5"/>`, 2),
     back: svg(`<path d="M15.75 19.5 8.25 12l7.5-7.5"/>`, 2),
     lock: svg(`<path d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z"/>`),
+    eye: svg(`<path d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z"/><path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>`),
+    eyeOff: svg(`<path d="M3.98 8.223A10.477 10.477 0 0 0 2.036 11.68a1.012 1.012 0 0 0 0 .639C3.423 16.49 7.36 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.451 10.451 0 0 1 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639a10.522 10.522 0 0 1-4.293 5.774M6.228 6.228 3 3m3.228 3.228 3.65 3.65m7.894 7.894L21 21m-3.228-3.228-3.65-3.65m0 0a3 3 0 1 0-4.243-4.243m4.243 4.243L9.88 9.88"/>`),
     search: svg(`<path d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/>`),
     refresh: svg(`<path d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/>`),
     x: svg(`<path d="M6 18 18 6M6 6l12 12"/>`, 2),
@@ -137,6 +148,18 @@ const CSS = /* css */ `
 .vr-x svg { width:12px !important; height:12px !important; }
 .vr-empty { font-size:11px; color:var(--fg-faint); padding-top:4px; }
 
+/* A secret's text box with its eye (secret-input.tsx, sidebar.css .secret-input) */
+.secret-input { position:relative; display:flex; }
+.secret-input > input { flex:1; min-width:0; padding-right:34px !important; }
+.secret-input > .secret-eye { position:absolute; right:4px; top:50%; transform:translateY(-50%); padding:4px; }
+.secret-input > .secret-eye .tt-pop { bottom:calc(100% + 4px); }
+.secret-input > .secret-eye:hover .tt-pop { opacity:1; transform:translate(-50%, 0); }
+.secret-input > .secret-eye[aria-pressed=true] { color:var(--fg) !important; }
+
+/* the chat page's model picker, as the Default model field: its pill stretched to the field's width */
+.sv-model { display:flex; }
+.sv-model .tp-pill { flex:1; justify-content:space-between; }
+
 /* A switch: a track and a knob that slides; .busy while the browser's own prompt is up. */
 .sw { position:relative; flex:none; width:32px; height:18px; border-radius:999px; border:none; padding:0;
   background:var(--panel-2-hover); transition:background .2s; }
@@ -155,8 +178,10 @@ const CSS = /* css */ `
 
 /* the two views, side by side; the viewport's height follows the one showing */
 .pm-viewport { overflow:hidden; margin:0 -14px; transition:height .28s ${EASE}; }
-.pm-track { display:flex; width:200%; transition:transform .28s ${EASE}; }
-.pm-track[data-view=settings] { transform:translateX(-50%); }
+/* Slid with left, never transform: a transformed ancestor becomes the containing block of every position:fixed
+   descendant, so the model picker's list (fixed, placed by the pill's rect) would land offset by the slide. */
+.pm-track { position:relative; left:0; display:flex; width:200%; transition:left .28s ${EASE}; }
+.pm-track[data-view=settings] { left:-100%; }
 .pm-pane { flex:0 0 50%; min-width:0; box-sizing:border-box; padding:0 14px; transition:opacity .2s; }
 .pm-track[data-view=settings] .pm-pane.main, .pm-track[data-view=main] .pm-pane.settings { opacity:0; pointer-events:none; }
 
@@ -226,6 +251,7 @@ const CSS = /* css */ `
 .st-row:hover { background:var(--panel); }
 .st-row-t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .st-row-m { display:flex; align-items:center; gap:6px; font-size:11px; color:var(--fg-faint); }
+.st-row-mt { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 /* the chat list's running dot (sidebar.css .dot.pending, chat.css: three pulses, then still) */
 .dot { width:7px; height:7px; border-radius:50%; background:var(--busy); animation:st-pulse 1s 3; }
 @keyframes st-pulse { 50% { opacity:.3; } }
@@ -252,7 +278,7 @@ const CSS = /* css */ `
 .sv-body label { color:var(--fg-dim); font-size:12px; margin-top:4px; }
 .sv-body input { width:100%; box-sizing:border-box; padding:6px 8px; border:1px solid var(--border); border-radius:6px;
   background:var(--panel); color:var(--fg); font:inherit; }
-.sv-body .row { display:flex; gap:6px; margin-top:6px; }
+.sv-actions { display:flex; gap:6px; margin-top:8px; }
 .sv-perm { display:flex; align-items:center; gap:8px; }
 .sv-perm .pm-hint { flex:1; }
 @media (prefers-reduced-motion: reduce) { .pm * { transition:none !important; animation:none !important; } }
@@ -315,7 +341,7 @@ function bringRows(p: SiteMockProps, q: string): string {
     const site = (() => { try { return new URL(p.origin).host; } catch { return ""; } })();
     const hit = (s: Bringable) => !q || `${s.title} ${s.host}`.toLowerCase().includes(q.toLowerCase());
     const row = (s: Bringable) => `<button class="st-row" role="option"><span class="st-row-t">${marked(s.title, q)}</span><span class="st-row-m">${
-        s.running ? `<span class="tt"><span class="dot" aria-label="Running"></span><span class="tt-pop" role="tooltip">Running: it moves here when its current step ends</span></span>` : ""}${marked(s.host, q)} · ${esc(s.age)} ago</span></button>`;
+        s.running ? `<span class="tt"><span class="dot" aria-label="Running"></span><span class="tt-pop" role="tooltip">Running: it moves here when its current step ends</span></span>` : ""}<span class="st-row-mt">${marked(s.host, q)} · ${esc(s.age)} ago</span></span></button>`;
     const here = p.sessions.filter((s) => s.host === site && hit(s));
     const rest = p.sessions.filter((s) => s.host !== site && hit(s));
     if (!here.length && !rest.length) return `<div class="st-none">No session matches “${esc(q)}”.</div>`;
@@ -382,8 +408,8 @@ const incogHint = (on: boolean) => `<b class="pm-k">Incognito rendering.</b> ${o
     : "Lets a rendered fetch load a page privately."} Set in the browser's extension page<span class="sv-out">${ICON.out}</span>`;
 
 function settingsPane(p: SiteMockProps): string {
-    const conn = `<label>Chat completions URL</label><input value="http://localhost:3000/api/chat/completions"><label>API key</label><input type="password" value="sk-0000000000">
-<label>Default model</label><input value="qwen3:14b"><div class="row"><button class="pm-btn primary">Save &amp; Test</button><button class="pm-btn">Save</button></div>`;
+    const conn = `<label>Chat completions URL</label><input value="http://localhost:3000/api/chat/completions"><label>API key</label><span class="secret-input"><input type="password" value="sk-0000000000" data-secret><button type="button" class="icon-btn secret-eye" data-act="eye" aria-label="Show what is typed" aria-pressed="false"><span class="tt-pop" role="tooltip">Show or hide what is typed</span>${ICON.eye}</button></span>
+<label>Default model</label><div class="sv-model" data-model-picker></div><div class="sv-actions"><button class="pm-btn primary">Save &amp; Test</button><button class="pm-btn">Save</button></div>`;
     const perms = `<div class="sv-perm"><div class="pm-hint"><b class="pm-k">Google Sheets.</b> Lets python_exec load a sheet as a DataFrame.</div>${
         sw("sheets", p.sheets, "Google Sheets access")}</div>
 <div class="pm-sep"></div><div class="sv-perm"><div class="pm-hint" data-incog-hint>${incogHint(p.incognito)}</div>${sw("incognito", p.incognito, "Incognito rendering")}</div>
@@ -451,6 +477,8 @@ export const gallery: GalleryEntry[] = [{
         "- Access is one choice of three (Off, Session, Always), so Revoke is choosing Off. Deny, Let it ask and Hide are the Off state's own links; Denied replaces the choice with a line and Stop denying.",
         "- Agents shows only while access is on, and folds away when it goes Off. Self-approval and a denied level are set elsewhere, so they read as a line, not a choice.",
         "- Bring a session here is the HUD's list (card-bring.tsx, MOVE_RUN.md shape (a)); a running session carries the chat list's dot, its meaning in the panel's tooltip. From the popup the worker must take the destination as the popup's active tab, since a popup has no `sender.tab`.",
+        "- Default model is the chat page's own ModelPicker (model-picker.tsx), mounted live: the same pill, filter, pins and local/cloud marks. Its Default row means the backend's default. For the popup it needs a row that takes a typed id, for a cloud model the server does not list, as DevTools Settings' combobox allows.",
+        "- Password fields use SecretInput's eye.",
         "- Permissions are switches (`role=switch`), a primitive the build adds to ui-kit. Google Sheets: on asks the browser (`chrome.permissions.request`), the knob waiting mid-track while its prompt is up; off removes the grant. Incognito: the browser alone changes it, so the switch shows `isAllowedIncognitoAccess()` and a click opens the extension's page (↗); the popup re-reads it when it opens.",
         "- Many sessions: past five the list gets a search (title and host, matches in bold, focused when the list opens), groups this site's sessions above Recent, scrolls inside a five-row area, and ends with All sessions ↗ (the chat page). The worker sends every bringable session today, uncapped; past a few hundred the query should go to the worker instead.",
         "- On a site that may not use window.ml, the bring list says what bringing a session means there: the move itself is the consent the run needs for that origin (MOVE_RUN.md step 4), so nothing more is asked.",
@@ -470,7 +498,13 @@ export const gallery: GalleryEntry[] = [{
             const pane = q(`.pm-pane.${p.view}`);
             q(".pm-viewport").style.height = `${pane.offsetHeight}px`;
         };
-        const draw = () => { host.innerHTML = render(p); fit(); };
+        let model = "";
+        /** The chat page's ModelPicker, mounted live into the Default model field. */
+        const mountPicker = () => {
+            const slot = host.querySelector<HTMLElement>("[data-model-picker]");
+            if (slot) renderPreact(h(ModelPicker, { models: MODELS, value: model, onChange: (id: string) => { model = id; mountPicker(); } }), slot);
+        };
+        const draw = () => { host.innerHTML = render(p); mountPicker(); fit(); };
         /** Change state in place, so the transitions play rather than the DOM being replaced. */
         const patchSite = () => {
             const [pc, pt] = pill(p);
@@ -529,6 +563,15 @@ export const gallery: GalleryEntry[] = [{
             }
             const act = t.closest<HTMLElement>("[data-act]")?.dataset.act;
             if (!act) return;
+            if (act === "eye") {
+                const btn = q('[data-act="eye"]'), input = q<HTMLInputElement>("[data-secret]");
+                const shown = input.type === "password";
+                input.type = shown ? "text" : "password";
+                btn.setAttribute("aria-pressed", String(shown));
+                btn.setAttribute("aria-label", `${shown ? "Hide" : "Show"} what is typed`);
+                btn.querySelector("svg")!.outerHTML = shown ? ICON.eyeOff : ICON.eye;
+                return;
+            }
             if (act === "bring") {
                 p = { ...p, bringOpen: !p.bringOpen };
                 q('[data-act="bring"]').setAttribute("aria-expanded", String(p.bringOpen));
@@ -568,7 +611,8 @@ export const gallery: GalleryEntry[] = [{
                 p = { ...BASE, ...(next as Partial<SiteMockProps>) }; draw();
                 ro.disconnect(); host.querySelectorAll(".pm-pane").forEach((n) => ro.observe(n));
             },
-            destroy: () => { ro.disconnect(); host.removeEventListener("click", onClick); host.removeEventListener("input", onInput); style.remove(); host.remove(); },
+            destroy: () => {
+                const slot = host.querySelector<HTMLElement>("[data-model-picker]"); if (slot) renderPreact(null, slot); ro.disconnect(); host.removeEventListener("click", onClick); host.removeEventListener("input", onInput); style.remove(); host.remove(); },
         };
     },
 }];
