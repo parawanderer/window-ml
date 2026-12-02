@@ -892,6 +892,63 @@ test("the token shape does not take ordinary text: a bare prefix, a short body, 
     ]) assert.equal((await forModel(text)).text, text, JSON.stringify(text));
 });
 
+test("maskName: a form that ends in a token's 'gh' shows the form's marker and the token's, never the token's body", async () => {
+    // The form takes the token's first two characters, so a name masked form-first leaves `p_<body>` and the token's
+    // shape no longer matches the rest: the body shows under `/files`.
+    const { maskName } = await import("../src/secret-mask.ts");
+    const body = "a1B2".repeat(9);   // 36: the shortest a `gh?_` body may be
+    const raw = `ghp_${body}`;
+    const got = maskName(`Secret-77${raw}.txt`, [{ find: "Secret-77gh", put: "[REDACTED:GH_PW]" }]);
+    assert.equal(got, "[REDACTED:GH_PW][a GitHub token].txt", `the form's end was left as the token's body: ${got}`);
+    for (const f of fragmentsOf(raw)) assert.ok(!got.includes(f), `${JSON.stringify(f)} reached the shown name: ${JSON.stringify(got)}`);
+});
+
+test("maskName: two forms overlapping in a name show both markers, and neither form's remainder shows", async () => {
+    // `abcdefgh` and `efghijkl` share `efgh`: masked left to right, the first takes the start and the second's `ijkl`
+    // shows, though it is inside a form too.
+    const { maskName } = await import("../src/secret-mask.ts");
+    const got = maskName("abcdefghijkl", [
+        { find: "abcdefgh", put: "[REDACTED:ONE]" },
+        { find: "efghijkl", put: "[REDACTED:TWO]" },
+    ]);
+    assert.equal(got, "[REDACTED:ONE][REDACTED:TWO]", `a remainder of the overlapped form showed: ${got}`);
+});
+
+test("a case-insensitive form after İ matches at its raw offset, in a scrub, a held cut and a model's text", async () => {
+    // `toLowerCase` turns İ into two code units, so a hit found on the lowered text sat four units early on this one and
+    // the replacement cut into the URL. The canonical fold keeps one code unit for one, so every offset holds.
+    const { scrubAll, heldCut } = await import("../src/secret-registry.ts");
+    const form = { find: "http://host.example", put: "[the server URL]", ci: true };
+    const text = "İİİİ url=http://HOST.example/x end";
+    assert.equal(scrubAll(text, [form], []).text, "İİİİ url=[the server URL]/x end", "a scrub moved the hit");
+    const raw = "İİİİ url=http://HOST.exa";
+    const cut = heldCut(raw, [form], []);
+    assert.equal(cut, raw.indexOf("http://"), `the held cut is not the form's start: ${JSON.stringify(raw.slice(cut))}`);
+    assert.equal(raw.slice(cut), "http://HOST.exa", "the cut holds the form's front whole");
+    const saved = sync.chatUrl;
+    try {
+        sync.chatUrl = "http://host.example";
+        // forModel writes the config field's own marker, `[server]`; the offset is the property here.
+        assert.equal((await forModel(text)).text, "İİİİ url=[server]/x end", "forModel moved the hit");
+    } finally { sync.chatUrl = saved; }
+});
+
+test("ml.sh.read: a token whose greedy body takes the key's first letters shows the token's marker and the key's, never the key's rest", T, async () => {
+    // `ghu_` + 40 body characters + "sk": the body takes the key's `sk`, and the key's own form no longer starts at a
+    // match, so a range scan that matches no config field leaves `-test-config-key` to a later scrub that cannot see it.
+    const body = "Ab3dEf6hIj".repeat(4);   // 40 token characters
+    const pad = "a".repeat(SH_HEAD_BYTES + 200);
+    hostPrinting(`${pad} ghu_${body}sk-test-config-key end\n`);
+    const ctx = ctxFor("run-read-glued-key");
+    const r = await shRun(ctx, [["ls"], { expectMs: 5000 }]);
+    assert.ok("ok" in r, JSON.stringify(r).slice(0, 300));
+    const x = await shRead(ctx, [r.ok.stdout.token, { offset: SH_HEAD_BYTES + 150, length: 200 }]);
+    assert.ok("ok" in x, JSON.stringify(x));
+    assert.ok(!x.ok.text.includes("test-config-key"), `the key's rest showed: ${JSON.stringify(x.ok.text)}`);
+    assert.ok(x.ok.text.includes("[a GitHub token][API key]"), `both markers are not written: ${JSON.stringify(x.ok.text)}`);
+    assert.ok(x.ok.text.endsWith(" end\n"), `the range did not end where it should: ${JSON.stringify(x.ok.text.slice(-20))}`);
+});
+
 // --- the In render: an element's label or text a page-side render copied in, at the START and the DONE ---
 
 /**
