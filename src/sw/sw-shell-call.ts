@@ -31,6 +31,7 @@ import { ASKED_TAIL_CHARS, PEEK_DEFAULT_BYTES, peekBytesFor, peekDetail } from "
 import { forModel } from "./sw-scrub";
 import { registryReady, registrySubsNow } from "./sw-secret-registry";
 import { cutsInJson, heldTail, margin, scrubRange, shiftCuts, tokenTail, type RedactionCut, type RegistrySub } from "../secret-registry";
+import { scrubMarkerEnds } from "../secret-scrub";
 import { holdOutput, shellHost, ShellUnavailable, withShell, type ShellHost } from "./sw-shell";
 import { hideRuleWords, spawnBound } from "./sw-spawn";
 import { manifestsReady, storedManifests } from "./sw-manifests";
@@ -648,12 +649,15 @@ async function scrubbedHead(out: ShOut, head: Uint8Array, size: number, counted:
     if (!whole) {
         kept = text.length - Math.max(heldTail(text, registrySubsNow()), tokenTail(text));
         // The held characters are WITHHELD from the head's text either way: shown, they would let a form's front through.
-        // When they are the raw text's own last characters (a replacement ends before them), their UTF-8 bytes are the
-        // raw bytes they stand for, and N is where those bytes start, so a read from N gives them back. When they begin
-        // inside a marker (a form that starts with the marker's last characters), there is no raw offset for them: N is
-        // the body's end, so what they stand for is lost to a read from N, never shown.
+        // They are the raw text's own end exactly when no replacement ends after `kept` (the registry's from its cuts,
+        // the token's and the config's by their markers). Then their UTF-8 bytes are the raw bytes they stand for, and N
+        // is where those bytes start, so a read from N gives them back. Otherwise (a form that starts with a marker's
+        // last characters) there is no raw offset for them: N is the body's end, and what they stand for is lost to a
+        // read from N, never shown and never doubled.
         const held = text.slice(kept);
-        const n = body.length - (raw.endsWith(held) ? new TextEncoder().encode(held).length : 0);
+        const ends = [...s.cuts.map(([at, name]) => at + `[REDACTED:${name}]`.length), ...scrubMarkerEnds(text)];
+        const rawTail = !ends.some((e) => e > kept);
+        const n = body.length - (rawTail ? new TextEncoder().encode(held).length : 0);
         text = `${text.slice(0, kept)}… [first ${n} of ${size} bytes]`;
     }
     const scrubbed = { ...out, text };

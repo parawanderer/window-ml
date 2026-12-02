@@ -280,10 +280,13 @@ on real captured output in its PR.
   last bytes are the start of a registered form or of a GitHub token's body is cut before them (for a token, at most
   `ghp_` and 35 characters, 39 bytes), and its `complete` is false. A cut head also stops before a character the cut
   split. Its note, `… [first <N> of <size> bytes]`, gives N as the raw offset where the head's text ends: the head's
-  bytes less the tail held back and less a split character, so an `ml.sh.read` from N returns them with the rest, and
-  the head and that read joined read as the whole output scrubbed in one pass. When the held characters are not the raw
-  text's own end (a registered form that begins with a marker's last character), N is the head's raw end, and a read
-  from N does not return what was held.
+  bytes less the tail held back and less a split character, so an `ml.sh.read` from N returns them with the rest. The
+  head and that read joined show no registered value and no GitHub token that the whole output scrubbed in one pass
+  hides, and equal it except in the case below and at a GitHub-token boundary, where the join may redact more: a head
+  ending in `g`, `gh` or `ghp` is not held, a run of 36 or more token characters cut at the head's end reads as a
+  token, and the read's range scrub marks a token glued after a registered value's marker. When the held characters
+  are not the raw text's own end (a registered form that begins with a marker's last character), N is the head's raw
+  end, and a read from N does not return what was held.
 - **The registry**, by name and value, is `ml_secret_registry` in `chrome.storage.local` (never sync), declared in the
   state registry beside its store. It is class secret under [`MODEL_SETTINGS.md`](MODEL_SETTINGS.md) ("Not settings,
   never writable"): never in `GET_CONFIG`, `ml.settings()` or an answer to any page-reachable message, never written by
