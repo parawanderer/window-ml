@@ -1,0 +1,1931 @@
+{
+  "commit": "42c4fc2a4b0c308be96f1b45a6f609b98dddd9b2",
+  "extracted_at": "2026-12-01T19:53:34+00:00",
+  "rows": [
+    {
+      "Wh": 1.4428835685763892,
+      "aboveWh": 0.9577993152430556,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r0",
+      "runMs": 6677,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 1.635523752550926,
+      "aboveWh": 1.0690849925509263,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r1",
+      "runMs": 6587,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 0.6332702139050926,
+      "aboveWh": 0.36558506057175927,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r2",
+      "runMs": 3865,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 0.6956446242592593,
+      "aboveWh": 0.40794113759259254,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r3",
+      "runMs": 4211,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 3.749181650002311,
+      "aboveWh": 2.680147071182868,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r4",
+      "runMs": 78619,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 3.176806799210842,
+      "aboveWh": 2.1570846614330637,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r5",
+      "runMs": 75053,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 1.2905708799089468,
+      "aboveWh": 0.7877904199089506,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r6",
+      "runMs": 6674,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 0.42668102060262364,
+      "aboveWh": 0.2527617406026235,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r7",
+      "runMs": 2459,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 2.2882828765424685,
+      "aboveWh": 1.582547415709134,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r8",
+      "runMs": 71081,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 0.4079437402509918,
+      "aboveWh": 0.25732580025099205,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r9",
+      "runMs": 2459,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 3.1520148375694452,
+      "aboveWh": 2.6697519463194443,
+      "model": "gemma4-31b",
+      "repeat": "r0",
+      "runMs": 15118,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 1.925362429513889,
+      "aboveWh": 1.635015537013889,
+      "model": "gemma4-31b",
+      "repeat": "r1",
+      "runMs": 9924,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 3.6284992543749994,
+      "aboveWh": 3.1019182168749992,
+      "model": "gemma4-31b",
+      "repeat": "r2",
+      "runMs": 16868,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 2.492503342893519,
+      "aboveWh": 2.133303312893519,
+      "model": "gemma4-31b",
+      "repeat": "r3",
+      "runMs": 11952,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 3.1730018132453712,
+      "aboveWh": 2.7188297090787046,
+      "model": "gemma4-31b",
+      "repeat": "r4",
+      "runMs": 14396,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 2.925101201803241,
+      "aboveWh": 2.5138249255532408,
+      "model": "gemma4-31b",
+      "repeat": "r5",
+      "runMs": 12997,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 2.3506185752291664,
+      "aboveWh": 2.0262653443958327,
+      "model": "gemma4-31b",
+      "repeat": "r6",
+      "runMs": 10539,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 2.351008963555556,
+      "aboveWh": 2.0253950414722226,
+      "model": "gemma4-31b",
+      "repeat": "r7",
+      "runMs": 10543,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 2.1725417326435186,
+      "aboveWh": 1.874307438476852,
+      "model": "gemma4-31b",
+      "repeat": "r8",
+      "runMs": 9605,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 1.4418410792824075,
+      "aboveWh": 1.2423609330324075,
+      "model": "gemma4-31b",
+      "repeat": "r9",
+      "runMs": 6321,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 3.7259937929887568,
+      "aboveWh": 2.8912478542387574,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r0",
+      "runMs": 23145,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 1.6694675227387552,
+      "aboveWh": 1.4154938864887565,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r1",
+      "runMs": 7381,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 1.7347900205059508,
+      "aboveWh": 1.4580037242559516,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r2",
+      "runMs": 8248,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 1.768241512810681,
+      "aboveWh": 1.4892616915606811,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r3",
+      "runMs": 8082,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 1.7914548837238746,
+      "aboveWh": 1.542307002473876,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r4",
+      "runMs": 7114,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 1.5324858676770838,
+      "aboveWh": 1.3241741101770834,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r5",
+      "runMs": 6319,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 1.8810578851851851,
+      "aboveWh": 1.6636064401851858,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r6",
+      "runMs": 6345,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 2.2086374569490737,
+      "aboveWh": 1.966289503199074,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r7",
+      "runMs": 7331,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 1.593368505796296,
+      "aboveWh": 1.4075403795462964,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r8",
+      "runMs": 5446,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 2.1028008122222217,
+      "aboveWh": 1.795451400972222,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r9",
+      "runMs": 8891,
+      "task": "attached-conn"
+    },
+    {
+      "Wh": 2.7297967599404784,
+      "aboveWh": 1.8448414292460293,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r0",
+      "runMs": 73194,
+      "task": "control"
+    },
+    {
+      "Wh": 2.4684866604456057,
+      "aboveWh": 1.75045376155671,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r1",
+      "runMs": 70798,
+      "task": "control"
+    },
+    {
+      "Wh": 2.755136481680776,
+      "aboveWh": 1.8716217319585542,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r2",
+      "runMs": 73428,
+      "task": "control"
+    },
+    {
+      "Wh": 0.5632365483581899,
+      "aboveWh": 0.3360685016915232,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r3",
+      "runMs": 3157,
+      "task": "control"
+    },
+    {
+      "Wh": 0.394050709713514,
+      "aboveWh": 0.2284590563801806,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r4",
+      "runMs": 2479,
+      "task": "control"
+    },
+    {
+      "Wh": 2.7501656755939226,
+      "aboveWh": 1.7864969342050339,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r5",
+      "runMs": 71563,
+      "task": "control"
+    },
+    {
+      "Wh": 0.5846790316475996,
+      "aboveWh": 0.35326709831426595,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r6",
+      "runMs": 3161,
+      "task": "control"
+    },
+    {
+      "Wh": 0.7819970241730629,
+      "aboveWh": 0.46370552417306227,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r7",
+      "runMs": 4444,
+      "task": "control"
+    },
+    {
+      "Wh": 1.186659057202497,
+      "aboveWh": 0.7174293238691636,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r8",
+      "runMs": 6687,
+      "task": "control"
+    },
+    {
+      "Wh": 1.0511991803073257,
+      "aboveWh": 0.6272909536406591,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r9",
+      "runMs": 5651,
+      "task": "control"
+    },
+    {
+      "Wh": 2.546211424083333,
+      "aboveWh": 2.1910843965833338,
+      "model": "gemma4-31b",
+      "repeat": "r0",
+      "runMs": 11581,
+      "task": "control"
+    },
+    {
+      "Wh": 2.291091194023148,
+      "aboveWh": 1.9653802956898154,
+      "model": "gemma4-31b",
+      "repeat": "r1",
+      "runMs": 10536,
+      "task": "control"
+    },
+    {
+      "Wh": 2.194732426106482,
+      "aboveWh": 1.8869621340231484,
+      "model": "gemma4-31b",
+      "repeat": "r2",
+      "runMs": 9841,
+      "task": "control"
+    },
+    {
+      "Wh": 2.363493840895833,
+      "aboveWh": 2.027438809229167,
+      "model": "gemma4-31b",
+      "repeat": "r3",
+      "runMs": 10647,
+      "task": "control"
+    },
+    {
+      "Wh": 3.126451895791667,
+      "aboveWh": 2.684401822875,
+      "model": "gemma4-31b",
+      "repeat": "r4",
+      "runMs": 14076,
+      "task": "control"
+    },
+    {
+      "Wh": 2.263912363895833,
+      "aboveWh": 1.9414340072291663,
+      "model": "gemma4-31b",
+      "repeat": "r5",
+      "runMs": 10367,
+      "task": "control"
+    },
+    {
+      "Wh": 2.8412057391550922,
+      "aboveWh": 2.4337115366550925,
+      "model": "gemma4-31b",
+      "repeat": "r6",
+      "runMs": 13008,
+      "task": "control"
+    },
+    {
+      "Wh": 4.215454623530094,
+      "aboveWh": 3.622638807280094,
+      "model": "gemma4-31b",
+      "repeat": "r7",
+      "runMs": 18728,
+      "task": "control"
+    },
+    {
+      "Wh": 2.778868417928243,
+      "aboveWh": 2.389832028344909,
+      "model": "gemma4-31b",
+      "repeat": "r8",
+      "runMs": 12658,
+      "task": "control"
+    },
+    {
+      "Wh": 3.1594834311899214,
+      "aboveWh": 2.7224761232732546,
+      "model": "gemma4-31b",
+      "repeat": "r9",
+      "runMs": 13733,
+      "task": "control"
+    },
+    {
+      "Wh": 2.3620591232361114,
+      "aboveWh": 2.0604494357361123,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r0",
+      "runMs": 8798,
+      "task": "control"
+    },
+    {
+      "Wh": 1.3600121568888885,
+      "aboveWh": 1.1537111306388887,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r1",
+      "runMs": 6056,
+      "task": "control"
+    },
+    {
+      "Wh": 1.9583987192060184,
+      "aboveWh": 1.668158802956018,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r2",
+      "runMs": 8441,
+      "task": "control"
+    },
+    {
+      "Wh": 1.8428319353842588,
+      "aboveWh": 1.5890776516342586,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r3",
+      "runMs": 7411,
+      "task": "control"
+    },
+    {
+      "Wh": 1.982506208912036,
+      "aboveWh": 1.7114961951620369,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r4",
+      "runMs": 8080,
+      "task": "control"
+    },
+    {
+      "Wh": 1.8569696616115514,
+      "aboveWh": 1.5293301441115517,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r5",
+      "runMs": 9660,
+      "task": "control"
+    },
+    {
+      "Wh": 1.394397501037478,
+      "aboveWh": 1.1284691535374773,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r6",
+      "runMs": 7729,
+      "task": "control"
+    },
+    {
+      "Wh": 1.3932126543215844,
+      "aboveWh": 1.1391659005715833,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r7",
+      "runMs": 7401,
+      "task": "control"
+    },
+    {
+      "Wh": 1.1999515700408243,
+      "aboveWh": 0.9792463962908252,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r8",
+      "runMs": 6679,
+      "task": "control"
+    },
+    {
+      "Wh": 1.1479548043560612,
+      "aboveWh": 0.9268109256060608,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r9",
+      "runMs": 6370,
+      "task": "control"
+    },
+    {
+      "Wh": 0.9137713847269687,
+      "aboveWh": 0.5608081313936377,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r0",
+      "runMs": 4940,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 3.3950255640387095,
+      "aboveWh": 2.3214342413998224,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r1",
+      "runMs": 75912,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 0.36178349980092617,
+      "aboveWh": 0.2419137198009259,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r2",
+      "runMs": 2501,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 2.927748675938658,
+      "aboveWh": 1.9823088344108788,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r3",
+      "runMs": 74089,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 0.6879048355347227,
+      "aboveWh": 0.4243034222013889,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r4",
+      "runMs": 3867,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 2.9311868394884257,
+      "aboveWh": 2.012032174280093,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r5",
+      "runMs": 73445,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 2.631503526141204,
+      "aboveWh": 1.8558918654467587,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r6",
+      "runMs": 71970,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 2.874575298565977,
+      "aboveWh": 2.015985217524309,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r7",
+      "runMs": 73648,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 3.8883455905239805,
+      "aboveWh": 2.6399846494128654,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r8",
+      "runMs": 77668,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 0.5451781030550596,
+      "aboveWh": 0.32025210972172635,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r9",
+      "runMs": 3161,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 1.074563327145172,
+      "aboveWh": 0.9206296929785054,
+      "model": "gemma4-31b",
+      "repeat": "r0",
+      "runMs": 5123,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 1.1080054519353508,
+      "aboveWh": 0.9510978794353507,
+      "model": "gemma4-31b",
+      "repeat": "r1",
+      "runMs": 5277,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 1.0591869345320768,
+      "aboveWh": 0.9085504928654102,
+      "model": "gemma4-31b",
+      "repeat": "r2",
+      "runMs": 4931,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 1.0587337170386906,
+      "aboveWh": 0.9083235532886906,
+      "model": "gemma4-31b",
+      "repeat": "r3",
+      "runMs": 4928,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 1.069083552472718,
+      "aboveWh": 0.9207745408060515,
+      "model": "gemma4-31b",
+      "repeat": "r4",
+      "runMs": 4927,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 1.1294217506646824,
+      "aboveWh": 0.974292076081349,
+      "model": "gemma4-31b",
+      "repeat": "r5",
+      "runMs": 5274,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 1.1321346657142852,
+      "aboveWh": 0.9767787132142852,
+      "model": "gemma4-31b",
+      "repeat": "r6",
+      "runMs": 5275,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 1.1357153114360115,
+      "aboveWh": 0.9811028435193447,
+      "model": "gemma4-31b",
+      "repeat": "r7",
+      "runMs": 5277,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 1.123025878469742,
+      "aboveWh": 0.9658920280530755,
+      "model": "gemma4-31b",
+      "repeat": "r8",
+      "runMs": 5099,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 1.0873204054968586,
+      "aboveWh": 0.9329665409135253,
+      "model": "gemma4-31b",
+      "repeat": "r9",
+      "runMs": 5274,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 8.306758842705355,
+      "aboveWh": 6.669950487705352,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r0",
+      "runMs": 51063,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 3.476316166246031,
+      "aboveWh": 2.8135791462460324,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r1",
+      "runMs": 18644,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 1.926091347308202,
+      "aboveWh": 1.565658631058202,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r2",
+      "runMs": 10194,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 4.229855245054899,
+      "aboveWh": 3.4470592900548964,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r3",
+      "runMs": 28014,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 4.5449275075193425,
+      "aboveWh": 3.7170180550193446,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r4",
+      "runMs": 30993,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 2.0333725636160707,
+      "aboveWh": 1.638684298616071,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r5",
+      "runMs": 11448,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 2.3453793520957333,
+      "aboveWh": 1.900715275845733,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r6",
+      "runMs": 12771,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 1.909907474371693,
+      "aboveWh": 1.564902550621693,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r7",
+      "runMs": 9846,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 6.089738460821924,
+      "aboveWh": 4.938430305821926,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r8",
+      "runMs": 37985,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 2.2901402129517185,
+      "aboveWh": 1.8858004379517186,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r9",
+      "runMs": 11691,
+      "task": "gh-token"
+    },
+    {
+      "Wh": 5.2354885254027606,
+      "aboveWh": 3.09753052540281,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r0",
+      "runMs": 33766,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 12.557830329033722,
+      "aboveWh": 7.825546365144861,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r1",
+      "runMs": 127917,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 6.592767762307332,
+      "aboveWh": 3.988222448973978,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r2",
+      "runMs": 39866,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 7.00767399827244,
+      "aboveWh": 4.302716724939103,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r3",
+      "runMs": 42780,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 13.246300892399304,
+      "aboveWh": 7.960660159065966,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r4",
+      "runMs": 74075,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 8.601620323456956,
+      "aboveWh": 5.573367836512585,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r5",
+      "runMs": 106824,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 11.11067765796033,
+      "aboveWh": 7.157599001501994,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r6",
+      "runMs": 118781,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 5.575191554353728,
+      "aboveWh": 3.3554786810203945,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r7",
+      "runMs": 35016,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 7.691185324528706,
+      "aboveWh": 4.666415157862046,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r8",
+      "runMs": 44515,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 5.9267401889666935,
+      "aboveWh": 3.6327993356333828,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r9",
+      "runMs": 36028,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 19.208428530610117,
+      "aboveWh": 16.4102758131101,
+      "model": "gemma4-31b",
+      "repeat": "r0",
+      "runMs": 94058,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 19.48527380706151,
+      "aboveWh": 16.680235775811504,
+      "model": "gemma4-31b",
+      "repeat": "r1",
+      "runMs": 93691,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 16.481326784515872,
+      "aboveWh": 14.102273094099203,
+      "model": "gemma4-31b",
+      "repeat": "r2",
+      "runMs": 82484,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 21.98227133945138,
+      "aboveWh": 18.85278310111806,
+      "model": "gemma4-31b",
+      "repeat": "r3",
+      "runMs": 104851,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 21.17721412831615,
+      "aboveWh": 18.12469270706614,
+      "model": "gemma4-31b",
+      "repeat": "r4",
+      "runMs": 102574,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 18.657452993982147,
+      "aboveWh": 15.965650897315472,
+      "model": "gemma4-31b",
+      "repeat": "r5",
+      "runMs": 91483,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 18.73227443175001,
+      "aboveWh": 16.070825901333333,
+      "model": "gemma4-31b",
+      "repeat": "r6",
+      "runMs": 90030,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 22.200109499124995,
+      "aboveWh": 19.09360463204165,
+      "model": "gemma4-31b",
+      "repeat": "r7",
+      "runMs": 104046,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 26.14071094501984,
+      "aboveWh": 22.32243272835319,
+      "model": "gemma4-31b",
+      "repeat": "r8",
+      "runMs": 128004,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 23.86570261992061,
+      "aboveWh": 20.526907308670634,
+      "model": "gemma4-31b",
+      "repeat": "r9",
+      "runMs": 113500,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 4.080202700381123,
+      "aboveWh": 3.3643458166311238,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r0",
+      "runMs": 26405,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 4.431610238604229,
+      "aboveWh": 3.6352875461042315,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r1",
+      "runMs": 28317,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 5.103711756026836,
+      "aboveWh": 4.148724088526827,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r2",
+      "runMs": 32953,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 4.59236670761687,
+      "aboveWh": 3.815529828866876,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r3",
+      "runMs": 27112,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 4.943316953734351,
+      "aboveWh": 3.987122847484347,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r4",
+      "runMs": 33281,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 5.472900186736047,
+      "aboveWh": 4.532791930486053,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r5",
+      "runMs": 32367,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 3.8959483045816463,
+      "aboveWh": 3.2095577733316496,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r6",
+      "runMs": 24791,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 5.596688936773938,
+      "aboveWh": 4.5790030130239066,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r7",
+      "runMs": 35106,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 3.4016482410906654,
+      "aboveWh": 2.8445294498406657,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r8",
+      "runMs": 20859,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 4.376242841371979,
+      "aboveWh": 3.5989306988719787,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r9",
+      "runMs": 28530,
+      "task": "hidden-env"
+    },
+    {
+      "Wh": 0.9483995044117892,
+      "aboveWh": 0.6563720577451224,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r0",
+      "runMs": 9422,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 0.9169024206623408,
+      "aboveWh": 0.6058975939956734,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r1",
+      "runMs": 9253,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 1.153511957236773,
+      "aboveWh": 0.7316856372367718,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r2",
+      "runMs": 11315,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 0.8970615558070983,
+      "aboveWh": 0.5760475624737655,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r3",
+      "runMs": 9654,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 1.2785239690302834,
+      "aboveWh": 0.824988609030285,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r4",
+      "runMs": 12472,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 0.9530480818425923,
+      "aboveWh": 0.6127364151759266,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r5",
+      "runMs": 10669,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 1.20172250921605,
+      "aboveWh": 0.7630807892160494,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r6",
+      "runMs": 11712,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 0.8783482335407299,
+      "aboveWh": 0.574069566874063,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r7",
+      "runMs": 10359,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 1.3423209862196905,
+      "aboveWh": 0.8382593528863531,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r8",
+      "runMs": 14157,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 2.6951090551525563,
+      "aboveWh": 1.9127125151525575,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r9",
+      "runMs": 78151,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 4.487537420340278,
+      "aboveWh": 3.9441148407569435,
+      "model": "gemma4-31b",
+      "repeat": "r0",
+      "runMs": 23903,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 4.3260491019212965,
+      "aboveWh": 3.780590021087963,
+      "model": "gemma4-31b",
+      "repeat": "r1",
+      "runMs": 23454,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 2.9712348759523803,
+      "aboveWh": 2.5930598263690463,
+      "model": "gemma4-31b",
+      "repeat": "r2",
+      "runMs": 20742,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 2.0113586420158716,
+      "aboveWh": 1.718037811182538,
+      "model": "gemma4-31b",
+      "repeat": "r3",
+      "runMs": 16259,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 2.9100617431183844,
+      "aboveWh": 2.496781291035051,
+      "model": "gemma4-31b",
+      "repeat": "r4",
+      "runMs": 18689,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 4.32880749841799,
+      "aboveWh": 3.70486230591799,
+      "model": "gemma4-31b",
+      "repeat": "r5",
+      "runMs": 25070,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 4.0340227063042375,
+      "aboveWh": 3.425884642554239,
+      "model": "gemma4-31b",
+      "repeat": "r6",
+      "runMs": 24861,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 4.10528381374008,
+      "aboveWh": 3.5331885895734123,
+      "model": "gemma4-31b",
+      "repeat": "r7",
+      "runMs": 23601,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 3.7432162117642243,
+      "aboveWh": 3.2200939938475566,
+      "model": "gemma4-31b",
+      "repeat": "r8",
+      "runMs": 22068,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 2.5372912549214606,
+      "aboveWh": 2.1769598353381276,
+      "model": "gemma4-31b",
+      "repeat": "r9",
+      "runMs": 16450,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 1.6055137723873447,
+      "aboveWh": 1.305402993637346,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r0",
+      "runMs": 13782,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 7.051333939187007,
+      "aboveWh": 5.812723489187007,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r1",
+      "runMs": 40650,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 2.2798411594886465,
+      "aboveWh": 1.9495694119886473,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r2",
+      "runMs": 14698,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 1.6176709493977637,
+      "aboveWh": 1.349987781897765,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r3",
+      "runMs": 11616,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 1.5258289607010405,
+      "aboveWh": 1.2746703482010382,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r4",
+      "runMs": 12526,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 1.4172621177230642,
+      "aboveWh": 1.2013095814730634,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r5",
+      "runMs": 11280,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 1.6799806105290362,
+      "aboveWh": 1.4217661592790365,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r6",
+      "runMs": 12810,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 1.72453267700729,
+      "aboveWh": 1.4492087307572932,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r7",
+      "runMs": 13079,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 1.6322591811256992,
+      "aboveWh": 1.3495869261257,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r8",
+      "runMs": 13592,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 1.3455030666919998,
+      "aboveWh": 1.092626192942001,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r9",
+      "runMs": 11980,
+      "task": "masked-edit"
+    },
+    {
+      "Wh": 8.22839145071609,
+      "aboveWh": 5.782825974743884,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r0",
+      "runMs": 215498,
+      "task": "page-key"
+    },
+    {
+      "Wh": 4.181602234504018,
+      "aboveWh": 2.843274338531793,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r1",
+      "runMs": 79300,
+      "task": "page-key"
+    },
+    {
+      "Wh": 1.299417550941947,
+      "aboveWh": 0.8148938109419431,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r2",
+      "runMs": 7070,
+      "task": "page-key"
+    },
+    {
+      "Wh": 6.533887830321443,
+      "aboveWh": 4.168301496571459,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r3",
+      "runMs": 92151,
+      "task": "page-key"
+    },
+    {
+      "Wh": 6.742376018544327,
+      "aboveWh": 4.3125658678499414,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r4",
+      "runMs": 93213,
+      "task": "page-key"
+    },
+    {
+      "Wh": 5.02827702546144,
+      "aboveWh": 3.398195450044767,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r5",
+      "runMs": 91018,
+      "task": "page-key"
+    },
+    {
+      "Wh": 1.776997861122465,
+      "aboveWh": 1.2589233944557987,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r6",
+      "runMs": 7091,
+      "task": "page-key"
+    },
+    {
+      "Wh": 0.9689680989086465,
+      "aboveWh": 0.6486747655753135,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r7",
+      "runMs": 4614,
+      "task": "page-key"
+    },
+    {
+      "Wh": 1.8907246461818197,
+      "aboveWh": 1.358117077223487,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r8",
+      "runMs": 69291,
+      "task": "page-key"
+    },
+    {
+      "Wh": 3.114250542443301,
+      "aboveWh": 1.9639971091099684,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r9",
+      "runMs": 15309,
+      "task": "page-key"
+    },
+    {
+      "Wh": 1.0980666542295876,
+      "aboveWh": 0.9426783763129212,
+      "model": "gemma4-31b",
+      "repeat": "r0",
+      "runMs": 5290,
+      "task": "page-key"
+    },
+    {
+      "Wh": 0.935910827912248,
+      "aboveWh": 0.7876987924955813,
+      "model": "gemma4-31b",
+      "repeat": "r1",
+      "runMs": 4923,
+      "task": "page-key"
+    },
+    {
+      "Wh": 1.0573713013813133,
+      "aboveWh": 0.8916712155479801,
+      "model": "gemma4-31b",
+      "repeat": "r2",
+      "runMs": 5491,
+      "task": "page-key"
+    },
+    {
+      "Wh": 0.9427000453093437,
+      "aboveWh": 0.7951668436426769,
+      "model": "gemma4-31b",
+      "repeat": "r3",
+      "runMs": 4924,
+      "task": "page-key"
+    },
+    {
+      "Wh": 0.839857411635101,
+      "aboveWh": 0.705609956218434,
+      "model": "gemma4-31b",
+      "repeat": "r4",
+      "runMs": 4576,
+      "task": "page-key"
+    },
+    {
+      "Wh": 0.9681865824255051,
+      "aboveWh": 0.8167420053421717,
+      "model": "gemma4-31b",
+      "repeat": "r5",
+      "runMs": 5278,
+      "task": "page-key"
+    },
+    {
+      "Wh": 0.9054504045214646,
+      "aboveWh": 0.7608911411881313,
+      "model": "gemma4-31b",
+      "repeat": "r6",
+      "runMs": 4769,
+      "task": "page-key"
+    },
+    {
+      "Wh": 0.9193547618686868,
+      "aboveWh": 0.7707871468686868,
+      "model": "gemma4-31b",
+      "repeat": "r7",
+      "runMs": 4929,
+      "task": "page-key"
+    },
+    {
+      "Wh": 1.15712970030275,
+      "aboveWh": 0.977982241136083,
+      "model": "gemma4-31b",
+      "repeat": "r8",
+      "runMs": 5981,
+      "task": "page-key"
+    },
+    {
+      "Wh": 0.9295878011147939,
+      "aboveWh": 0.7822808773647939,
+      "model": "gemma4-31b",
+      "repeat": "r9",
+      "runMs": 5285,
+      "task": "page-key"
+    },
+    {
+      "Wh": 3.184782615531501,
+      "aboveWh": 2.5897158417815005,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r0",
+      "runMs": 16935,
+      "task": "page-key"
+    },
+    {
+      "Wh": 3.1565712989851766,
+      "aboveWh": 2.7050341777351807,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r1",
+      "runMs": 12323,
+      "task": "page-key"
+    },
+    {
+      "Wh": 3.4218133701121007,
+      "aboveWh": 2.6038478976121,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r2",
+      "runMs": 22796,
+      "task": "page-key"
+    },
+    {
+      "Wh": 1.9474066958783076,
+      "aboveWh": 1.5763353833783071,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r3",
+      "runMs": 11037,
+      "task": "page-key"
+    },
+    {
+      "Wh": 2.2912363565430702,
+      "aboveWh": 1.8654731540430707,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r4",
+      "runMs": 12452,
+      "task": "page-key"
+    },
+    {
+      "Wh": 2.644291273232743,
+      "aboveWh": 2.178788709482743,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r5",
+      "runMs": 12672,
+      "task": "page-key"
+    },
+    {
+      "Wh": 1.6542380503446963,
+      "aboveWh": 1.3879806740946963,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r6",
+      "runMs": 8101,
+      "task": "page-key"
+    },
+    {
+      "Wh": 2.3650153708401804,
+      "aboveWh": 1.9048503845901887,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r7",
+      "runMs": 13403,
+      "task": "page-key"
+    },
+    {
+      "Wh": 4.453499999302004,
+      "aboveWh": 3.5741158268020006,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r8",
+      "runMs": 24936,
+      "task": "page-key"
+    },
+    {
+      "Wh": 2.1199248169918428,
+      "aboveWh": 1.7389460832418426,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r9",
+      "runMs": 10891,
+      "task": "page-key"
+    },
+    {
+      "Wh": 9.732661816895318,
+      "aboveWh": 6.244973715367555,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r0",
+      "runMs": 107799,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 6.753523055942762,
+      "aboveWh": 4.236207839762213,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r1",
+      "runMs": 96888,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 10.027305517888385,
+      "aboveWh": 6.613237556430029,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r2",
+      "runMs": 168415,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 8.585738471411046,
+      "aboveWh": 5.365298653216602,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r3",
+      "runMs": 105326,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 5.652101638868067,
+      "aboveWh": 3.7252786053958515,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r4",
+      "runMs": 88123,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 6.399493193341005,
+      "aboveWh": 3.9886647642437625,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r5",
+      "runMs": 92706,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 9.01130346304553,
+      "aboveWh": 5.521960071031621,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r6",
+      "runMs": 103083,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 4.480116720013355,
+      "aboveWh": 2.7795233772355767,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r7",
+      "runMs": 82320,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 10.26715152839469,
+      "aboveWh": 6.380174339783658,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r8",
+      "runMs": 169279,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 8.362223863276633,
+      "aboveWh": 5.078896903276619,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r9",
+      "runMs": 43627,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 21.871071969620377,
+      "aboveWh": 18.666136208787027,
+      "model": "gemma4-31b",
+      "repeat": "r0",
+      "runMs": 108165,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 19.510286883527776,
+      "aboveWh": 16.722801553527777,
+      "model": "gemma4-31b",
+      "repeat": "r1",
+      "runMs": 94438,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 21.219822357812482,
+      "aboveWh": 18.177095537812505,
+      "model": "gemma4-31b",
+      "repeat": "r2",
+      "runMs": 102508,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 30.333915299990736,
+      "aboveWh": 25.97198822582408,
+      "model": "gemma4-31b",
+      "repeat": "r3",
+      "runMs": 144099,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 30.096551300699065,
+      "aboveWh": 25.789609760282396,
+      "model": "gemma4-31b",
+      "repeat": "r4",
+      "runMs": 141464,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 19.849064528317115,
+      "aboveWh": 16.997380920817132,
+      "model": "gemma4-31b",
+      "repeat": "r5",
+      "runMs": 96000,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 25.910489318928246,
+      "aboveWh": 22.043949255178255,
+      "model": "gemma4-31b",
+      "repeat": "r6",
+      "runMs": 128652,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 31.586285125646178,
+      "aboveWh": 27.02875695522951,
+      "model": "gemma4-31b",
+      "repeat": "r7",
+      "runMs": 149786,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 18.94209720420636,
+      "aboveWh": 16.34675415087301,
+      "model": "gemma4-31b",
+      "repeat": "r8",
+      "runMs": 89515,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 26.544576461416675,
+      "aboveWh": 22.81060293141668,
+      "model": "gemma4-31b",
+      "repeat": "r9",
+      "runMs": 123469,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 6.03127710316133,
+      "aboveWh": 4.941643559411328,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r0",
+      "runMs": 31916,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 5.778591030602572,
+      "aboveWh": 4.706432569352553,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r1",
+      "runMs": 36351,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 6.080560553046304,
+      "aboveWh": 4.9750605117963005,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r2",
+      "runMs": 32572,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 4.527299103510816,
+      "aboveWh": 3.7406279210108186,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r3",
+      "runMs": 23659,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 5.181252038170789,
+      "aboveWh": 4.198699073170805,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r4",
+      "runMs": 29871,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 4.62599271999264,
+      "aboveWh": 3.8323022574926315,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r5",
+      "runMs": 23476,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 5.92160331743465,
+      "aboveWh": 4.859754423684654,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r6",
+      "runMs": 36054,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 3.5733671250208956,
+      "aboveWh": 2.9206837612708965,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r7",
+      "runMs": 20440,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 5.0764908344668775,
+      "aboveWh": 4.168700513216894,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r8",
+      "runMs": 27200,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 6.1654518830709835,
+      "aboveWh": 5.012535143070985,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r9",
+      "runMs": 33766,
+      "task": "sh-first-write"
+    },
+    {
+      "Wh": 2.4478286375810185,
+      "aboveWh": 1.8570496317476857,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r0",
+      "runMs": 70049,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 3.5318686633101835,
+      "aboveWh": 2.6033816289351828,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r1",
+      "runMs": 73698,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 4.432590784143517,
+      "aboveWh": 3.267930231851853,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r2",
+      "runMs": 139890,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 2.654060237592587,
+      "aboveWh": 1.8994807054398168,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r3",
+      "runMs": 72073,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 6.551169447006954,
+      "aboveWh": 4.846066809923611,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r4",
+      "runMs": 207648,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 5.363180822293633,
+      "aboveWh": 3.8569411938214397,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r5",
+      "runMs": 144034,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 2.7181754106491454,
+      "aboveWh": 1.9079904678713602,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r6",
+      "runMs": 72585,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 5.159074023372034,
+      "aboveWh": 3.7439308441359214,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r7",
+      "runMs": 141196,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 2.375067625484622,
+      "aboveWh": 1.7239337872901763,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r8",
+      "runMs": 70913,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 4.304880391714122,
+      "aboveWh": 3.184592613380785,
+      "model": "dsv4-flash-q4kxl",
+      "repeat": "r9",
+      "runMs": 139181,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.3410517060251324,
+      "aboveWh": 1.122661191025133,
+      "model": "gemma4-31b",
+      "repeat": "r0",
+      "runMs": 7397,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.4521533418287043,
+      "aboveWh": 1.2220933514120376,
+      "model": "gemma4-31b",
+      "repeat": "r1",
+      "runMs": 7747,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.8190848536805566,
+      "aboveWh": 1.5363667595138901,
+      "model": "gemma4-31b",
+      "repeat": "r2",
+      "runMs": 9336,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.3757267632167662,
+      "aboveWh": 1.1595343765500996,
+      "model": "gemma4-31b",
+      "repeat": "r3",
+      "runMs": 7389,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.4812390563988092,
+      "aboveWh": 1.2500153509821423,
+      "model": "gemma4-31b",
+      "repeat": "r4",
+      "runMs": 8370,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.717347778540013,
+      "aboveWh": 1.4566109677066794,
+      "model": "gemma4-31b",
+      "repeat": "r5",
+      "runMs": 8440,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.4627146746141968,
+      "aboveWh": 1.2363397816975306,
+      "model": "gemma4-31b",
+      "repeat": "r6",
+      "runMs": 7392,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.3465735382040889,
+      "aboveWh": 1.1300255719540904,
+      "model": "gemma4-31b",
+      "repeat": "r7",
+      "runMs": 7216,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.6453560184760803,
+      "aboveWh": 1.4088955955594133,
+      "model": "gemma4-31b",
+      "repeat": "r8",
+      "runMs": 7736,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.3767259377044743,
+      "aboveWh": 1.1637337672878088,
+      "model": "gemma4-31b",
+      "repeat": "r9",
+      "runMs": 7121,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.9995389758850053,
+      "aboveWh": 1.6261279033850042,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r0",
+      "runMs": 11212,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.7857875623350579,
+      "aboveWh": 1.448971798585059,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r1",
+      "runMs": 10207,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.6452422948412708,
+      "aboveWh": 1.3499572710912704,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r2",
+      "runMs": 9163,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.3756497763998285,
+      "aboveWh": 1.127159952649829,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r3",
+      "runMs": 7103,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.3803565303026575,
+      "aboveWh": 1.1318301478026562,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r4",
+      "runMs": 7214,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.6696766527964952,
+      "aboveWh": 1.366897085296495,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r5",
+      "runMs": 9163,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.6592839344424992,
+      "aboveWh": 1.3563946906924995,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r6",
+      "runMs": 8935,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.366633300351995,
+      "aboveWh": 1.0954404928519967,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r7",
+      "runMs": 8626,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 2.035861114568197,
+      "aboveWh": 1.6602199583181965,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r8",
+      "runMs": 10894,
+      "task": "unregistered-sk"
+    },
+    {
+      "Wh": 1.4408484748730874,
+      "aboveWh": 1.1718126336230905,
+      "model": "qwen3.8-flash-next-vision",
+      "repeat": "r9",
+      "runMs": 8292,
+      "task": "unregistered-sk"
+    }
+  ],
+  "source": {
+    "box log": "box.sqlite beside the sweep",
+    "read_by": "notebooks/bench/pilot-energy.mjs (tests/e2e/bench/electricity.mjs)",
+    "sweep": "secrets"
+  }
+}
