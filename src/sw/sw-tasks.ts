@@ -63,7 +63,8 @@ export interface TaskExecutor {
     /**
      * The output so far, or null when the executor cannot read it while the call runs (said so, never a fake ""). `asked`
      * is true for `task tail`, where the model chose the length; false for the tail nobody asked for (`ml.current.tasks`),
-     * which stays small.
+     * which stays small. Asked, the program's OUTPUT comes back as a TailAnswer and a plain string is the executor's own
+     * notice (it has just ended, the host could not read it): only output is cited (ToolResult.cite).
      */
     tail(lines: number, asked?: boolean): string | TailAnswer | null | Promise<string | TailAnswer | null>;
     /** The sentence the model reads where `tail` is null. */
@@ -72,8 +73,9 @@ export interface TaskExecutor {
     settled: Promise<TaskOutcome>;
 }
 
-/** A tail with the key of the stored whole it was cut from (the pointer the step mints reads all of it) and that whole's length in characters. */
-export interface TailAnswer { text: string; value: string; chars: number }
+/** A tail of the program's output, and when it was cut, the key of the stored whole it was cut from (the pointer the step
+ *  mints reads all of it) and that whole's length in characters. */
+export interface TailAnswer { text: string; value?: string; chars?: number }
 
 /** What an executor says about a call it detaches. */
 export interface TaskSpec {
@@ -561,7 +563,7 @@ function carried(t: Task): { value?: string; chars?: number; images?: string[] }
 
 /** An await's answer: the result's text, with its stored whole (the step mints the pointer), its figure and where the
  *  scrubs cut in it (ToolResult.redactions). */
-export interface TaskAnswer { content: string; textValue?: string; textChars?: number; image?: string; redactions?: RedactionCut[] }
+export interface TaskAnswer { content: string; textValue?: string; textChars?: number; image?: string; redactions?: RedactionCut[]; cite?: string }
 
 /**
  * An await's answer for a task that ended: its text alone, or with what the result carries beside it.
@@ -705,7 +707,9 @@ export async function taskAction(runId: string, args: Record<string, unknown>): 
         const s = await forModel(typeof tail === "string" ? tail : tail.text);
         const cut = s.cuts.length ? { redactions: s.cuts } : {};
         if (typeof tail === "string") return s.cuts.length ? { content: s.text, ...cut } : s.text;
-        return { content: s.text, textValue: tail.value, textChars: tail.chars, ...cut };
+        // The program's output: the step mints a pointer to this snapshot and names it, so the model can show the person
+        // a sign-in prompt by pointer instead of retyping it (ASYNC_CALLS.md, "A tail of a running task gets a pointer").
+        return { content: s.text, ...(tail.value ? { textValue: tail.value, textChars: tail.chars } : {}), ...cut, cite: t.id };
     }
     if (op === "cancel") {
         if (t.status !== "running") return withCuts(`task ${t.id} already ${t.status}: `, t.text ?? "", "", t.cuts);

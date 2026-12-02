@@ -386,7 +386,9 @@ test("task tail sends PY_TAIL for the cell and returns the last `lines` lines un
     const c = await detached();
     tailAnswer = { running: true, text: "a\nb\nc\nd\n" };
     const before = sentOf("PY_TAIL").length;
-    const text = await taskAction(c.runId, { op: "tail", id: c.r.id, lines: 2 });
+    const a = await taskAction(c.runId, { op: "tail", id: c.r.id, lines: 2 });
+    assert.equal(a.cite, c.r.id, "the cell's output is cited under its task's id");
+    const text = a.content;
     assert.deepEqual(sentOf("PY_TAIL").slice(before), [{ type: "PY_TAIL", cell: c.id }]);
     assert.equal(text, pyTailText("a\nb\nc\nd\n", 2, 1e6).text);
     assert.equal(text, "stdout (last 2 lines so far):\nc\nd");
@@ -877,7 +879,7 @@ test("hydrate: a running py row is attached again with the kernel locked, cancel
     await nextTurn(c.runId);
     assert.match(pyKernelBusy(c.runId), new RegExp(`task ${c.r.id} is still running`), "the kernel lock is taken again");
     tailAnswer = { running: true, text: "line1\nline2\n" };
-    assert.match(await taskAction(c.runId, { op: "tail", id: c.r.id, lines: 5 }), /line2/);
+    assert.match((await taskAction(c.runId, { op: "tail", id: c.r.id, lines: 5 })).content, /line2/);
     cancelHow = "interrupted";
     const b = sent.length;
     assert.match(await taskAction(c.runId, { op: "cancel", id: c.r.id }), /interrupted \(KeyboardInterrupt\)/);

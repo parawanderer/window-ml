@@ -117,10 +117,11 @@ function pyTail(cell: string): TaskExecutor["tail"] {
         const ring = await tailPyCell(cell);
         if (ring === null) return "It has just ended; its result arrives on its own.";
         const d = pyTailText(ring, n, asked ? ASKED_TAIL_CHARS : OUTPUT_CAP.exec.default);
-        if (!asked || !d.cut) return d.text;
+        if (!asked || !ring) return d.text;
+        if (!d.cut) return { text: d.text };
         const whole = (await forModel(d.whole)).text;
         const value = await storeText(whole, `task tail ${cell}`).catch(() => undefined);
-        return value ? { text: d.text, value, chars: whole.length } : d.text;
+        return value ? { text: d.text, value, chars: whole.length } : { text: d.text };
     };
 }
 
