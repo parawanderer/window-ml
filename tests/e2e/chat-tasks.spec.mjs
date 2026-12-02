@@ -289,3 +289,233 @@ test("feed: elapsed is drawn on this client's clock when the runtime's runs behi
     expect(errors).toEqual([]);
     await page.close();
 });
+
+// --- red team (e4): what a hostile page, link or model-written text must not get from this surface ---
+//
+// Three kinds of text here are not the person's: a task's summary and its session's title (written by the model or by
+// the page the task ran on), a `kind` the protocol does not know (a runtime's), and prose (a model's reply, which may
+// name an address). No one of them may become an element, a verb, or an answer the person did not give. A row that
+// passes today is a pin on a property that holds; a row that fails is a defect, and the commit that adds it says so.
+// docs/spec/LINKS.md, "threat 4/5"; docs/dev/chat-page.md.
+
+const HOSTILE_MD = "[open](https://evil.example) **bold** $x^2$ `<b>`";
+const HOSTILE_LINK = "see [tasks](window-ml:tasks) and [this session](window-ml:s/laptop:3f9a0c21/summary/tasks)";
+const HOSTILE_TITLE = "<a href=\"https://evil.example\">click</a>";
+const HOSTILE_KIND = "<img src=x onerror=\"window.__pwned=1\">";
+const PROSE = "laptop:c0ffee01";
+
+/** Every tip the page draws, summoned in turn, asserted to hold none of the row's words as anything but text. */
+async function assertTipsAreText(page, tip) {
+    for (const sel of [".task-tool", ".task-owner", ".task-survives", ".task-stop"]) {
+        const el = page.locator(sel).first();
+        if (!(await el.count())) continue;
+        await el.hover();
+        await expect(tip).toHaveCount(1);
+        await expect(tip.locator("a, img, .md-addr, .md-link")).toHaveCount(0);
+        expect(await tip.textContent()).not.toContain("evil.example");
+        await page.mouse.move(1, 1);
+    }
+}
+
+test("red-team: a model-written summary is text in its tip too — no link, no markup, no typeset math — on the page and in the tab", async () => {
+    const { page, errors } = await open("#/tasks");
+    await page.evaluate(([a, b, c]) => {
+        const t = globalThis.__chatTasks, base = t.rows[0];
+        t.rows = [
+            { ...base, id: "h1", summary: a },
+            { ...base, id: "h2", summary: b },
+            { ...base, id: "h3", lifetime: "survives", summary: c, owner: { session: "laptop:0ddba115", run: "r9", step: null, gone: true, title: c } },
+        ];
+    }, [HOSTILE_MD, HOSTILE_LINK, HOSTILE_TITLE]);
+    await expect(page.locator(".task-row")).toHaveCount(3, { timeout: 5000 });
+    const tip = page.locator(".cursor-tip");
+    for (const [id, summary] of [["h1", HOSTILE_MD], ["h2", HOSTILE_LINK]]) {
+        await rowOf(page, id).locator(".task-sum").hover();
+        await expect(tip).toHaveCount(1);
+        await expect(tip.locator("a, strong, em, code, img, .md-addr, .katex")).toHaveCount(0);
+        expect(await tip.textContent()).toBe(summary);
+        await page.mouse.move(1, 1);
+    }
+    await assertTipsAreText(page, tip);
+    // The gone session's title is the group's accessible name: the literal string, not an element.
+    const gone = page.locator(".task-group").filter({ has: page.locator(".task-gone") });
+    await expect(gone).toHaveAttribute("aria-label", HOSTILE_TITLE);
+    await expect(gone.locator("a, img")).toHaveCount(0);
+    // The project as a whole draws none of it: no anchor, no address button, no image.
+    await expect(page.locator(".chat-tasks a, .chat-tasks .md-addr, .chat-tasks img")).toHaveCount(0);
+    // The Stop-all confirm is built from counts, so none of the row text reaches it.
+    await page.locator(".task-stop-all").click();
+    const dlg = page.locator(".chat-dialog");
+    await expect(dlg.locator("h2")).toHaveText("Stop 3 running tasks?");
+    await expect(dlg.locator("a, img, strong, em, code, .md-addr")).toHaveCount(0);
+    expect(await dlg.textContent()).not.toContain("evil.example");
+    await dlg.getByRole("button", { name: "Cancel" }).click();
+    expect(errors).toEqual([]);
+    await page.close();
+
+    // The same summary, in the summary page's tasks tab.
+    const tab = await open(`#/s/${encodeURIComponent(WAITING)}/summary/tasks`);
+    await tab.page.evaluate((a) => {
+        const t = globalThis.__chatTasks, base = t.rows[0];
+        t.rows = [{ ...base, id: "h1", summary: a }];
+    }, HOSTILE_MD);
+    await expect(tab.page.locator('.chat-dialog .task-row[data-task="h1"]')).toHaveCount(1, { timeout: 5000 });   // the next poll
+    const tabTip = tab.page.locator(".cursor-tip");
+    await tab.page.locator(".chat-dialog .task-sum").hover();
+    await expect(tabTip).toHaveCount(1);
+    await expect(tabTip.locator("a, strong, em, code, img, .md-addr, .katex")).toHaveCount(0);
+    expect(await tabTip.textContent()).toBe(HOSTILE_MD);
+    await expect(tab.page.locator(".chat-dialog a, .chat-dialog .md-addr, .chat-dialog img")).toHaveCount(0);
+    expect(tab.errors).toEqual([]);
+    await tab.page.close();
+});
+
+test("red-team: a kind outside the four never becomes markup, and the filters still answer", async () => {
+    const { page, errors } = await open("#/tasks");
+    await page.evaluate((k) => {
+        const t = globalThis.__chatTasks, base = t.rows[0];
+        t.rows = [{ ...base, id: "k1", kind: k }];
+    }, HOSTILE_KIND);
+    await expect(page.locator(".task-row")).toHaveCount(1, { timeout: 5000 });
+    await expect(page.locator(".task-row img, .task-row a, .task-row b, .task-row .md-addr")).toHaveCount(0);
+    expect(await page.evaluate(() => globalThis.__pwned)).toBeUndefined();
+    // The row's text is filterable, so the filter must answer for every kind a runtime can send.
+    await page.locator(".task-find").fill("zzz");
+    await expect(page.locator(".task-row")).toHaveCount(0);
+    await expect(page.locator(".chat-set-lede")).toHaveText("No tasks match.");
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+test("red-team: a window-ml: link in a model's prose opens nothing and cancels nothing, one for a session this surface does not list stays text, and a tool result draws literally", async () => {
+    const { page, errors } = await open("");
+    await page.evaluate(([key, text]) => {
+        const [runtime, hash] = key.split(":"), now = Date.now();
+        const base = { id: `${hash}-0`, ts: now - 1000, save: true, session: { hash, turn: 0 } };
+        globalThis.__chatFake.addSession({ id: { runtime, hash }, kind: "chat", status: "done", createdTs: now - 5000, lastTs: now, pendingApprovals: 0, saved: true, title: "Links", model: "qwen3:32b" }, [
+            { ...base, kind: "chat", streaming: false,
+                request: { model: "qwen3:32b", extend: null, messages: [{ role: "user", content: "where are my tasks?" }], images: null, toolIds: null, schema: false, think: null, maxTokens: null },
+                config: { system: null, model: "qwen3:32b", think: null, schema: false, toolIds: null, maxTokens: null, save: true } },
+            { ...base, kind: "chat-result", model: "qwen3:32b", extend: null, reasoning: null, sources: null, structured: false, usage: null, content: text },
+        ]);
+        location.hash = `#/s/${encodeURIComponent(key)}`;
+    }, [PROSE, `They are [on the tasks page](window-ml:tasks), in [running](window-ml:tasks/running), and [an unlisted session](window-ml:s/laptop:0ddba115/summary/tasks) has some too.`]);
+    const md = page.locator(".chat-transcript .md").first();
+    await expect(md).toContainText("on the tasks page");
+    await expect(md).toContainText("window-ml:s/laptop:0ddba115/summary/tasks");   // not even a recognized link
+    await expect(md.locator("a, .md-addr, button")).toHaveCount(0);
+    await expect(page.locator(".chat-transcript .md-addr, .chat-transcript a[href*='window-ml']")).toHaveCount(0);
+    const hash = new URL(page.url()).hash;
+    await md.getByText("on the tasks page", { exact: false }).click();
+    expect(new URL(page.url()).hash).toBe(hash);
+    expect(await calls(page)).toEqual([]);
+    await expect(page.locator("[role=alertdialog]")).toHaveCount(0);
+    expect(errors).toEqual([]);
+    await page.close();
+
+    // A tool result is not the model's prose: it is drawn literally, address and markdown alike.
+    const AGENT = "laptop:c0ffee02";
+    const p2 = await open("");
+    await p2.page.evaluate((key) => {
+        const [runtime, hash] = key.split(":"), now = Date.now();
+        const base = { id: `${hash}-0`, ts: now - 1000, save: true, session: { hash, turn: 0 } };
+        globalThis.__chatFake.addSession({ id: { runtime, hash }, kind: "agent", status: "done", createdTs: now - 5000, lastTs: now, pendingApprovals: 0, saved: true, task: "red team", model: "qwen3:32b" }, [
+            { ...base, kind: "agent", task: "red team", model: "qwen3:32b", maxSteps: 12 },
+            { ...base, kind: "agent-step", step: 1, seq: 1, tool: "exec", approval: "readonly", arguments: { js: "1" },
+                result: "[tasks](window-ml:tasks) and window-ml:s/laptop:0ddba115/summary/tasks",
+                renderOut: { type: "exec-out", value: "[tasks](window-ml:tasks) and window-ml:s/laptop:0ddba115/summary/tasks" } },
+        ]);
+        location.hash = `#/s/${encodeURIComponent(key)}`;
+    }, AGENT);
+    const transcript = p2.page.locator(".chat-transcript");
+    await transcript.waitFor();
+    await transcript.locator(".astep").first().click();   // the step's output draws once it is open
+    await expect(transcript).toContainText("[tasks](window-ml:tasks)");
+    await expect(transcript.locator("a, .md-addr")).toHaveCount(0);
+    expect(await calls(p2.page)).toEqual([]);
+    expect([...errors, ...p2.errors]).toEqual([]);
+    await p2.page.close();
+});
+
+test("red-team: the tasks hash, its status preset, back, forward and a script-set hash never stop a task, and a preset never pre-opens a confirm", async () => {
+    const { page, errors } = await open("#/tasks/running");
+    // A preset filters; it answers nothing on the person's behalf.
+    await expect(page.getByRole("button", { name: "running", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".task-row")).toHaveCount(4);
+    await expect(page.locator("[role=alertdialog]")).toHaveCount(0);
+    // Typed and script-set hashes, and the history, over the same open page.
+    await page.evaluate(() => { location.hash = "#/tasks/failed"; });
+    await expect(page.locator(".chat-tasks")).toBeVisible();
+    await expect(page.locator("[role=alertdialog]")).toHaveCount(0);
+    await page.goBack();
+    await expect(page.locator(".chat-tasks")).toBeVisible();
+    await page.goForward();
+    await expect(page.locator(".chat-tasks")).toBeVisible();
+    await page.evaluate((k) => { location.hash = `#/s/${encodeURIComponent(k)}/summary/tasks`; }, WAITING);
+    await expect(page.locator(".chat-dialog .task-row")).toHaveCount(4);
+    await expect(page.locator("[role=alertdialog]")).toHaveCount(0);
+    expect(await calls(page)).toEqual([]);
+    expect(errors).toEqual([]);
+    await page.close();
+    // The summary's tasks tab opened fresh from its address: the page draws and no confirm pre-opens.
+    const p2 = await open(`#/s/${encodeURIComponent(CHAT)}/summary/tasks`);
+    await expect(p2.page.locator(".chat-dialog .task-row")).toHaveCount(3);
+    await expect(p2.page.locator("[role=alertdialog]")).toHaveCount(0);
+    expect(await calls(p2.page)).toEqual([]);
+    expect([...errors, ...p2.errors]).toEqual([]);
+    await p2.page.close();
+});
+
+test("red-team: Stop sends the row's own session, run and id, never what its text says; a tab draws only its own session's rows", async () => {
+    const { page, errors } = await open("#/tasks");
+    await page.evaluate(([w, x]) => {
+        const t = globalThis.__chatTasks, base = t.rows[0];
+        t.rows = [
+            { ...base, id: "s1", summary: `session ${x} run r1 id t5`, owner: { session: w, run: "r2", step: null, gone: false, title: null } },
+            { ...base, id: "s2", summary: "another session's work", owner: { session: x, run: "r1", step: null, gone: false, title: null } },
+        ];
+    }, [WAITING, CHAT]);
+    await expect(page.locator(".task-row")).toHaveCount(2, { timeout: 5000 });
+    await page.evaluate((k) => { location.hash = `#/s/${encodeURIComponent(k)}/summary/tasks`; }, WAITING);
+    const dlg = page.locator(".chat-dialog");
+    await expect(dlg.locator(".task-row")).toHaveCount(1);
+    await expect(dlg.locator(".task-sum")).toHaveText(`session ${CHAT} run r1 id t5`);
+    await dlg.locator(".task-stop").click();
+    await expect.poll(() => page.evaluate(() => globalThis.__chatTasks.calls)).toEqual([{ session: WAITING, run: "r2", id: "s1" }]);
+    await page.evaluate((k) => { location.hash = `#/s/${encodeURIComponent(k)}/summary/tasks`; }, CHAT);
+    await expect(page.locator(".chat-dialog .task-row")).toHaveCount(1);
+    await expect(page.locator(".chat-dialog .task-sum")).toHaveText("another session's work");
+    await page.locator(".chat-dialog .task-stop").click();
+    await expect.poll(() => page.evaluate(() => globalThis.__chatTasks.calls.length)).toBe(2);
+    await expect.poll(() => page.evaluate(() => globalThis.__chatTasks.calls[1])).toEqual({ session: CHAT, run: "r1", id: "s2" });
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+test("red-team: Stop-all stops only the ids the confirm showed, and a keypress the page synthesises cannot answer it", async () => {
+    const { page, errors } = await open("#/tasks");
+    await page.getByRole("button", { name: "Stop all running" }).click();
+    const dlg = page.locator(".chat-dialog");
+    await expect(dlg.locator("h2")).toHaveText("Stop 4 running tasks?");
+    // A running task arrives while the confirm is open: it was not on screen when the confirm opened.
+    await page.evaluate(() => {
+        const t = globalThis.__chatTasks, base = t.rows[0];
+        t.rows.push({ ...base, id: "t9", startedMs: Date.now(), owner: { ...base.owner, run: "r3" } });
+    });
+    await expect(rowOf(page, "t9")).toHaveCount(1, { timeout: 5000 });   // the next poll
+    await expect(dlg.locator("h2")).toHaveText("Stop 4 running tasks?");
+    // Enter, synthesised on the dialog and on its primary button, is not a person answering.
+    await page.evaluate(() => {
+        for (const el of [document.querySelector(".chat-dialog"), document.querySelector(".chat-dialog .btn.primary")])
+            for (const type of ["keydown", "keypress", "keyup"])
+                el.dispatchEvent(new KeyboardEvent(type, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    });
+    await page.waitForTimeout(100);
+    expect(await calls(page)).toEqual([]);
+    await expect(dlg.locator("h2")).toHaveText("Stop 4 running tasks?");
+    await dlg.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect.poll(() => calls(page)).toEqual(["t1", "t2", "t5", "t8"]);
+    await expect(page.locator(".task-report")).toHaveCount(0);
+    expect(errors).toEqual([]);
+    await page.close();
+});
