@@ -372,6 +372,7 @@ export function envelopeFrom(tool: MlTool, args: Record<string, unknown>, env: A
         ...(env.verifyRequest ? { verifyRequest: env.verifyRequest } : {}),
         ...(env.textValue ? { textValue: env.textValue, ...(typeof env.textChars === "number" ? { textChars: env.textChars } : {}) } : {}),
         ...(env.redactions?.length ? { redactions: env.redactions } : {}),
+        ...(typeof env.cite === "string" && env.cite ? { cite: env.cite } : {}),
     };
 }
 

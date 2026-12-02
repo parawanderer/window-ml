@@ -57,6 +57,9 @@ export interface TokenValue {
      *  and it is matched by `nearest()` so half-remembering the NAME still lands. It is a CLAIM, not a fact —
      *  model-authored — so it is always shown BESIDE the derived description, never instead of it. */
     label?: string;
+    /** The key a cited result was minted under (ToolResult.cite, a task's id): a later byte-identical result under the
+     *  same key reuses this pointer instead of minting another. */
+    citeKey?: string;
     t: number;
     step: number;
     /** The step's STORED seq (the loop's per-turn counter plus the turn's `seqBase`), when it has one: the

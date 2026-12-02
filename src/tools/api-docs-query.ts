@@ -46,6 +46,9 @@ export interface EnvSection {
     name: string;
     /** The rendered markdown section (already has its own `##` heading). */
     body: string;
+    /** What it holds, in a few words, printed beside its name in the default view (`"My source" (your source commit)`):
+     *  kept with the section, so a section left out (an empty body) or added never shifts another's gloss. */
+    gloss: string;
 }
 
 /** What the `agent_api_docs` tool accepts. None set → the default MlApi + index view. */
@@ -211,7 +214,7 @@ const piece = (seen: Set<string> | undefined, key: string, stub: string, full: s
 
 /** The sections a search reaches beyond members and types: the run's live environment and where a run starts. */
 const searchable = (parts: ApiDocsParts, env: EnvSection[]): EnvSection[] =>
-    parts.surfaces ? [...env, { name: "Where a run starts", body: parts.surfaces }] : env;
+    parts.surfaces ? [...env, { name: "Where a run starts", body: parts.surfaces, gloss: "where runs start" }] : env;
 
 /** A member's JSDoc reduced to its first sentence, and its declaration on one line. */
 const gist = (m: Member): { signature: string; summary: string } => {
@@ -243,7 +246,7 @@ const defaultView = (parts: ApiDocsParts, env: EnvSection[], seen?: Set<string>)
         const { signature, summary } = gist(m);
         lines.push(`- \`${signature}\`${summary ? `: ${summary}` : ""}`);
     }
-    const more = searchable(parts, env).map(e => `"${e.name}"`);
+    const more = searchable(parts, env).map(e => `"${e.name}" (${e.gloss})`);
     const index = [
         "## Going deeper",
         "",
@@ -254,7 +257,7 @@ const defaultView = (parts: ApiDocsParts, env: EnvSection[], seen?: Set<string>)
         '    agent_api_docs({ search: "screenshot" })           // every section mentioning a term',
         "",
         `Types: ${Object.keys(parts.types).join(", ")}.`,
-        ...(more.length ? ["", `Also searchable by name: ${more.join(", ")} (how you are opened, your source commit, what you can read about your own setup, the person's settings and how to link to one, where runs start).`] : []),
+        ...(more.length ? ["", `Also searchable by name: ${more.join(", ")}.`] : []),
     ].join("\n");
     return [
         piece(seen, "preamble", "[intro already seen]", parts.preamble),
