@@ -4,6 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const R = await import("../src/secret-registry.ts");
+const SCRUB = await import("../src/secret-scrub.ts");
+const { GITHUB_TOKEN } = SCRUB;
 const { entryRefusal, valueForms, registrySubs, scrubRegistry, redactedLine, heldTail, tokenTail, margin, scrubBytes, scrubRange } = R;
 
 const e = (name, value) => ({ name, value });
@@ -177,8 +179,14 @@ test("tokenTail: a text ending in a GitHub token's prefix and a body short of th
     assert.equal(tokenTail("x gho_ab"), 6);
     // A body the shape already matches was replaced before this runs; one the shape cannot match is no token's front.
     assert.equal(tokenTail(`x ghp_${body.slice(0, 36)}`), 0);
-    assert.equal(tokenTail("xghp_abc"), 0, "glued to a word, as GITHUB_TOKEN's \\b also refuses");
-    assert.equal(tokenTail("x gh"), 0, "the prefix's own front shows nothing of a body");
+    // Glued to a word it is still a token's front, as GITHUB_TOKEN has no word boundary (this row held 0 before the
+    // glued-token repair): the "x" shows, the front is held.
+    assert.equal(tokenTail("xghp_abc"), 7);
+    // Any part of a prefix is held too (it was 0 before the glued-token repair): a cut head is decided on the raw
+    // text and its note names the raw offset, so what is held comes back in the read, and "gh" never shows apart from
+    // the token it begins.
+    assert.equal(tokenTail("x gh"), 2);
+    assert.equal(tokenTail("running"), 1, "a word ending in g: one character, given back by the read");
     assert.equal(tokenTail("plain text"), 0);
     assert.equal(tokenTail(""), 0);
 });
@@ -281,3 +289,174 @@ test("a settings backup leaves the registry out, encrypted or not, and a restore
     assert.equal(written.sync.model, "gemma4:31b", "the restore ran");
     assert.ok(!("ml_secret_registry" in written.local), "a restore never writes the registry");
 });
+
+// --- one scan of the raw text: every hit of every shape, merged where they overlap ---
+
+/** A seeded generator, so a failure names its case. */
+/** A seeded draw in [0, n): an LCG in 32-bit arithmetic (`Math.imul`; a double product loses the low bits, and every
+ *  draw after the first was a multiple of 4), read from its high bits. */
+function seeded(seed) { return (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; }; }
+const ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+const SCAN_VALUES = [["PW", "Secret-77gh"], ["A_PW", "pw-9zQ]"], ["TAIL_PW", "]tail-secret-9f3c"], ["DASH_PW", "Secret-7-gh"]];
+/** A config field whose form starts AND ends in "gh", so it overlaps a value ending in "gh" and a token's prefix. */
+const SCAN_CONFIG = [{ find: "gh-cfg-KEY-9gh", put: "[API key]" }];
+/** The GitHub token's shape, written out here, apart from the code it checks. */
+const TOKEN_LITERAL = /gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255}/g;
+const SCAN_MARKERS = ["[a GitHub token]", "[API key]", ...SCAN_VALUES.map(([n]) => `[REDACTED:${n}]`)];
+
+/**
+ * The invariant, checked from spans found apart from the scrub: every character outside every hit is kept as it was,
+ * and each run of hits (merged where they overlap or touch) is replaced by one or more markers and nothing else.
+ * @param raw the text
+ * @param out what the scrub returned
+ */
+function assertInvariant(raw, out) {
+    const spans = [];
+    for (const [, v] of SCAN_VALUES) for (let i = raw.indexOf(v); i >= 0; i = raw.indexOf(v, i + 1)) spans.push([i, i + v.length]);
+    for (const c of SCAN_CONFIG) for (let i = raw.indexOf(c.find); i >= 0; i = raw.indexOf(c.find, i + 1)) spans.push([i, i + c.find.length]);
+    for (const m of raw.matchAll(TOKEN_LITERAL)) spans.push([m.index, m.index + m[0].length]);
+    spans.sort((a, b) => a[0] - b[0]);
+    const runs = [];
+    for (const [a, b] of spans) { const last = runs.at(-1); if (last && a <= last[1]) last[1] = Math.max(last[1], b); else runs.push([a, b]); }
+    let at = 0, prev = 0;
+    for (const [a, b] of runs) {
+        const kept = raw.slice(prev, a);
+        assert.equal(out.slice(at, at + kept.length), kept, `text before a hit kept: ${JSON.stringify(raw.slice(Math.max(0, a - 20), b + 20))}`);
+        at += kept.length;
+        let markers = 0;
+        for (let m; (m = SCAN_MARKERS.find((x) => out.startsWith(x, at)));) { at += m.length; markers++; }
+        assert.ok(markers > 0, `a hit replaced by markers: ${JSON.stringify(raw.slice(a, b))} → ${JSON.stringify(out.slice(at - 10, at + 30))}`);
+        prev = b;
+    }
+    assert.equal(out.slice(at), raw.slice(prev), "the text after the last hit kept");
+}
+
+test("scrubAll: a case-insensitive form after characters whose lower case is longer (\"İ\") is replaced where it is, whole", () => {
+    // Folded with toLowerCase, "İ" became two code units, the hits' offsets shifted by one each, and the replacement
+    // landed late: "url=http[the server URL]nd", the URL's front shown. Folded ASCII-only, every offset holds.
+    const cfg = [{ find: "http://host.example", put: "[the server URL]", ci: true }];
+    assert.equal(R.scrubAll("İİİİ url=http://HOST.example/x end", cfg, []).text, "İİİİ url=[the server URL]/x end");
+    assert.equal(R.heldCut("İİİİ url=HTTP://HO", cfg, []), "İİİİ url=".length);
+    // A non-ASCII letter folds as main's `gi` regex folded it: the server URL as written, "bücher", in any case.
+    const idn = [{ find: "http://bücher.example", put: "[the server URL]", ci: true }];
+    assert.equal(R.scrubAll("at HTTP://BÜCHER.EXAMPLE/x", idn, []).text, "at [the server URL]/x");
+    assert.equal(R.heldCut("at HTTP://BÜC", idn, []), "at ".length);
+});
+
+test("foldCase: two code units fold equal exactly when one, as a regex literal with `i` and no `u`, matches the other: every BMP pair", () => {
+    // The scrub matched a case-insensitive form with a `gi` regex before the one scan; the fold must lose no match that
+    // regex made and add none, one code unit for one. Enumerated, not sampled: 65,536 regexes, each run over all 65,536.
+    const { foldCase } = SCRUB;
+    let all = "";
+    for (let c = 0; c < 65536; c++) all += String.fromCharCode(c);
+    const folded = foldCase(all);
+    assert.equal(folded.length, 65536);
+    const byFold = new Map();
+    for (let c = 0; c < 65536; c++) { const k = folded.charCodeAt(c); (byFold.get(k) ?? byFold.set(k, []).get(k)).push(c); }
+    const esc = (ch) => ch.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    for (let b = 0; b < 65536; b++) {
+        const matched = [...all.matchAll(new RegExp(esc(String.fromCharCode(b)), "gi"))].map((m) => m.index);
+        const same = byFold.get(folded.charCodeAt(b));
+        if (matched.length !== same.length || matched.some((a, k) => a !== same[k])) assert.fail(`U+${b.toString(16)}: /i matches ${matched.map((a) => a.toString(16))}, the fold groups ${same.map((a) => a.toString(16))}`);
+    }
+    // The fast path (a text with no exception folds by one native toUpperCase) agrees with the table: each code unit
+    // alone, and every one that takes it in one text.
+    let plain = "", plainFolded = "";
+    for (let c = 0; c < 65536; c++) {
+        const one = foldCase(String.fromCharCode(c));
+        assert.equal(one, folded[c], `U+${c.toString(16)} alone`);
+        if (String.fromCharCode(c).toUpperCase() === folded[c]) { plain += String.fromCharCode(c); plainFolded += folded[c]; }
+    }
+    assert.equal(foldCase(plain), plainFolded);
+    // A pair is two code units to the regex: an astral letter in another case is not matched, and does not fold equal.
+    assert.equal(/\u{10428}/iu.test("\u{10400}"), true);
+    assert.equal(new RegExp("\ud801\udc28", "i").test("\ud801\udc00"), false);
+    assert.notEqual(foldCase("x\ud801\udc28"), foldCase("x\ud801\udc00"));
+    // The cases a per-character toLowerCase got wrong, named.
+    assert.equal(foldCase("ς"), foldCase("Σ"));
+    assert.equal(foldCase("σ"), foldCase("Σ"));
+    assert.notEqual(foldCase("K"), foldCase("k"), "the Kelvin sign is not k");
+    assert.equal(foldCase("İ").length, 1);
+});
+
+test("scrubAll: the shapes that overlap, each pair named, merge into one span and write each marker once", () => {
+    const subs = R.registrySubs(SCAN_VALUES.map(([name, value]) => ({ name, value })));
+    const B = "Ab3dEf6hIj".repeat(4).slice(0, 36);
+    const cases = [
+        // registry × token: a value's end is the token's "gh" (the "-gh" one leaked on main too)
+        [`x Secret-77ghp_${B} end`, "x [REDACTED:PW][a GitHub token] end"],
+        [`x Secret-7-ghp_${B} end`, "x [REDACTED:DASH_PW][a GitHub token] end"],
+        // registry × registry: A's "]" is B's first character
+        ["x pw-9zQ]tail-secret-9f3c end", "x [REDACTED:A_PW][REDACTED:TAIL_PW] end"],
+        // registry × config: the value's "gh" is the config field's start
+        ["x Secret-7-gh-cfg-KEY-9gh end", "x [REDACTED:DASH_PW][API key] end"],
+        // config × token: the config field's "gh" is the token's start
+        [`x gh-cfg-KEY-9ghp_${B} end`, "x [API key][a GitHub token] end"],
+        // all three in one run
+        [`x Secret-7-gh-cfg-KEY-9ghp_${B} end`, "x [REDACTED:DASH_PW][API key][a GitHub token] end"],
+        // a token glued to a word on either side
+        [`xghp_${B}_backup`, "x[a GitHub token]_backup"],
+    ];
+    for (const [raw, want] of cases) {
+        const r = R.scrubAll(raw, SCAN_CONFIG, subs);
+        assert.equal(r.text, want, raw);
+        assertInvariant(raw, r.text);
+    }
+});
+
+test("scrubAll: over seeded raw text mixing every shape glued and overlapping, no character of any hit survives", () => {
+    const subs = R.registrySubs(SCAN_VALUES.map(([name, value]) => ({ name, value })));
+    const rnd = seeded(0x51a7);
+    const token = () => `gh${"pousr"[rnd(5)]}_${Array.from({ length: 36 + rnd(30) }, () => ALNUM[rnd(62)]).join("")}`;
+    const pieces = () => [...SCAN_VALUES.map(([, v]) => v), "gh-cfg-KEY-9gh", "-cfg-KEY-9", token(), token(), "x", "7", "_", "-", " ", "g", "gh", "ghp_", "word", "]", "\n"];
+    for (let i = 0; i < 400; i++) {
+        const p = pieces();
+        let raw = "";
+        for (let k = 0; k < 24; k++) raw += p[rnd(p.length)];
+        assertInvariant(raw, R.scrubAll(raw, SCAN_CONFIG, subs).text);
+    }
+});
+
+test("cutPastHits: the one pass reaches the loop's fixed point, at every cut of seeded raw text and of one merged span", () => {
+    // The reference is the loop heldCut ran before: sweep the hits in the order found, move the cut back past any that
+    // straddles it, and sweep again until a sweep moves nothing. Quadratic on one long merged span, which is why it went.
+    const loop = (cut, hits) => {
+        for (let moved = true; moved;) { moved = false; for (const h of hits) if (h.start < cut && cut < h.end) { cut = h.start; moved = true; } }
+        return cut;
+    };
+    // The hits found here by brute force, as shapeHits finds them: every occurrence of each form, the token by its shape.
+    const hitsOf = (raw, finds) => {
+        const hits = [];
+        for (const f of finds) for (let i = raw.indexOf(f); i >= 0; i = raw.indexOf(f, i + 1)) hits.push({ start: i, end: i + f.length });
+        for (const m of raw.matchAll(new RegExp(GITHUB_TOKEN))) hits.push({ start: m.index, end: m.index + m[0].length });
+        return hits;
+    };
+    const subs = R.registrySubs(SCAN_VALUES.map(([name, value]) => ({ name, value })));
+    const finds = [...subs.map((x) => x.find), ...SCAN_CONFIG.map((c) => c.find)];
+    const rnd = seeded(0xc0f1);
+    const token = () => `gh${"pousr"[rnd(5)]}_${Array.from({ length: 36 + rnd(30) }, () => ALNUM[rnd(62)]).join("")}`;
+    const pieces = () => [...SCAN_VALUES.map(([, v]) => v), "gh-cfg-KEY-9gh", "-cfg-KEY-9", token(), token(), "x", "7", "_", "-", " ", "g", "gh", "ghp_", "word", "]", "€", "\n"];
+    let compared = 0;
+    for (let i = 0; i < 200; i++) {
+        const p = pieces();
+        let raw = "";
+        for (let k = 0; k < 24; k++) raw += p[rnd(p.length)];
+        const hits = hitsOf(raw, finds);
+        for (let c = 0; c <= raw.length; c++, compared++) assert.equal(R.cutPastHits(c, hits), loop(c, hits), `seed ${i}, cut ${c}`);
+    }
+    const span = "ab".repeat(600), spanHits = hitsOf(span, ["abababab"]);
+    for (let c = 0; c <= span.length; c++) assert.equal(R.cutPastHits(c, spanHits), loop(c, spanHits));
+    assert.equal(R.cutPastHits(span.length - 1, spanHits), 0, "one merged span from the start holds everything");
+    assert.ok(compared > 20000, `${compared} cuts compared`);
+});
+
+test("the token's two copies agree: a text ending in any front of a match is held by tokenTail, and no match is a front", () => {
+    const fronts = ["g", "gh", "ghp", "gho", "ghu", "ghs", "ghr", "ghp_", "ghp_A", `ghp_${"a".repeat(35)}`, "github", "github_pat", "github_pat_", `github_pat_${"a".repeat(21)}`];
+    for (const f of fronts) for (const glue of ["", " ", "x", "7", "_", "]"]) assert.equal(R.tokenTail(`${glue}${f}`), f.length, `${glue}${f}`);
+    for (const t of [`ghp_${"a".repeat(36)}`, `github_pat_${"a".repeat(22)}`]) {
+        assert.equal(R.tokenTail(t), 0, "a match is no front");
+        assert.equal(R.scrubAll(t, [], []).text, "[a GitHub token]");
+    }
+    assert.equal(R.margin([]), "github_pat_".length + 255, "the margin is the longest match the shape allows");
+});
+

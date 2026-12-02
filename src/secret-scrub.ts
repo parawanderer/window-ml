@@ -21,10 +21,27 @@ const REGEX_META = /[\\^$|?*+()[\]{}]/;
 /** Names that say nothing about where a server is, and are ordinary words in text: never scrubbed bare. */
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "::1"]);
 
-/** A GitHub token by its documented shape (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` and a fine-grained `github_pat_`): the
- *  credential the process host injects into a credentialed `gh` call, whose value the worker never holds, so it is
- *  matched by shape wherever a program printed it (`gh auth token`, `gh auth status -t`). */
-export const GITHUB_TOKEN = /\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b/g;
+/** The GitHub token's two documented shapes (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` and a fine-grained `github_pat_`): a
+ *  prefix (one character class a place), the characters of its body, and the body's least and most lengths. ONE source for the match
+ *  ({@link GITHUB_TOKEN}) and the front a cut head holds back (`tokenTail`), so the two cannot disagree. */
+export const GITHUB_TOKEN_SHAPES: readonly { prefix: readonly string[]; body: string; min: number; max: number }[] = [
+    { prefix: ["g", "h", "[pousr]", "_"], body: "[A-Za-z0-9]", min: 36, max: 255 },
+    { prefix: [..."github_pat_"], body: "[A-Za-z0-9_]", min: 22, max: 255 },
+];
+
+/** A GitHub token by its shape ({@link GITHUB_TOKEN_SHAPES}): the credential the process host injects into a
+ *  credentialed `gh` call, whose value the worker never holds, so it is matched by shape wherever a program printed it
+ *  (`gh auth token`, `gh auth status -t`). No word boundary on either side: a letter, digit or `_` glued before the
+ *  prefix (or a registered value replaced there) or after the body would otherwise let the token through. The body is
+ *  greedy up to its most, so a longer run of body characters is matched for its first 255 and the rest is text. */
+export const GITHUB_TOKEN = new RegExp(GITHUB_TOKEN_SHAPES.map((t) => `${t.prefix.join("")}${t.body}{${t.min},${t.max}}`).join("|"), "g");
+
+/** The front of a GitHub token at the end of a text ({@link GITHUB_TOKEN_SHAPES}): any part of a prefix (`g`, `gh`,
+ *  `ghp`, `git` … `github_pat`), or a whole prefix and a body short of the shape's least. */
+export const GITHUB_TOKEN_FRONT = new RegExp(`(?:${GITHUB_TOKEN_SHAPES.flatMap((t) => [
+    ...t.prefix.slice(0, -1).map((_, k) => t.prefix.slice(0, k + 1).join("")),
+    `${t.prefix.join("")}${t.body}{0,${t.min - 1}}`,
+]).join("|")})$`);
 
 /** What stands in for one. */
 export const GITHUB_TOKEN_PUT = "[a GitHub token]";
@@ -43,26 +60,6 @@ export const SHOWN_MARKERS: readonly string[] = ["[REDACTED", GITHUB_TOKEN_PUT, 
  */
 export function holdsShownMarker(text: string): boolean {
     return SHOWN_MARKERS.some((m) => text.includes(m));
-}
-
-/**
- * Where each marker {@link scrubSecrets} writes ends in a text it scrubbed: the GitHub token's and each config field's
- * put (the model filter's `([model filter])` form included), and the registry's bare `[REDACTED]`, which its cuts do not
- * list. Found by the marker's text, so a program that printed the same words counts too: a caller asking "did a
- * replacement end after here?" errs toward yes. The registry's named markers are not here; `scrubRegistry` reports
- * where it cut.
- * @param text the scrubbed text
- * @returns the end offsets, in any order
- */
-export function scrubMarkerEnds(text: string): number[] {
-    const ends: number[] = [];
-    for (const m of [GITHUB_TOKEN_PUT, SERVER, PRICES, API_KEY_PUT, MODEL_FILTER_PUT, "[REDACTED]"]) {
-        for (let i = text.indexOf(m); i >= 0; i = text.indexOf(m, i + 1)) {
-            const end = i + m.length;
-            ends.push(m === MODEL_FILTER_PUT && text[i - 1] === "(" && text[end] === ")" ? end + 1 : end);
-        }
-    }
-    return ends;
 }
 
 /** The longest text `GITHUB_TOKEN` matches: `github_pat_` and 255 characters. */
@@ -254,4 +251,58 @@ export function clipClear(text: string, n: number, secrets: readonly SecretSub[]
         }
     }
     return text.slice(0, cut);
+}
+
+/** Each UTF-16 code unit's canonical case, built on first use: the table {@link foldCase} reads. */
+let canonical: Uint16Array | undefined; // state: cache
+
+/**
+ * The canonical case of every UTF-16 code unit as a regular expression with the `i` flag and no `u` flag compares
+ * characters (ECMA-262, Canonicalize): the code unit's `toUpperCase`, kept as it is when that is not one code unit (`ß`,
+ * `İ`'s lower case) or when it would map a non-ASCII character to an ASCII one (`ſ`, the Kelvin sign).
+ * @returns the table, indexed by code unit
+ */
+function canonicalTable(): Uint16Array {
+    const t = new Uint16Array(65536);
+    for (let c = 0; c < 65536; c++) {
+        const u = String.fromCharCode(c).toUpperCase();
+        t[c] = u.length !== 1 || (c >= 128 && u.charCodeAt(0) < 128) ? c : u.charCodeAt(0);
+    }
+    return t;
+}
+
+/**
+ * Text folded for a case-insensitive match the way a `gi` regular expression matches it, one code unit for one, so every
+ * UTF-16 offset holds: two texts fold equal exactly when one, as a regex literal with `i`, matches the other (`ς`, `σ`
+ * and `Σ` alike, `İ` only itself). The scrub once matched a case-insensitive form with such a regex; lowering the whole
+ * text with `toLowerCase` made `İ` two code units and moved every later hit. For text only: bytes read as one character
+ * each fold with `foldAscii` (secret-mask.ts).
+ * @param s the text
+ * @returns the folded text, as long as `s`
+ */
+export function foldCase(s: string): string {
+    const t = (canonical ??= canonicalTable());
+    // The native upper case IS the canonical case of every code unit but the exceptions (an upper case of more than one
+    // unit, a non-ASCII one mapped to ASCII), and maps each unit alone: a text without them folds in one native call.
+    if (!(exceptions ??= exceptionPattern(t)).test(s)) return s.toUpperCase();
+    // Otherwise each exception is looked up (a lone surrogate too: the table keeps it, where a decoder reads U+FFFD).
+    return s.replace(/[^\0-\x7f]/g, (m) => String.fromCharCode(t[m.charCodeAt(0)])).replace(/[a-z]+/g, (m) => m.toUpperCase());
+}
+
+/** The code units whose canonical case is not their `toUpperCase`, as one character class, built on first use. */
+let exceptions: RegExp | undefined; // state: cache
+
+/**
+ * A pattern matching each code unit whose canonical case differs from its `toUpperCase` (`ß`, `ı`, the Kelvin sign), and
+ * each high surrogate.
+ * @param t the canonical table
+ * @returns the pattern
+ */
+function exceptionPattern(t: Uint16Array): RegExp {
+    const hex = (c: number): string => `\\u${c.toString(16).padStart(4, "0")}`;
+    let cls = "";
+    for (let c = 0; c < 65536; c++) if (String.fromCharCode(c).toUpperCase() !== String.fromCharCode(t[c])) cls += hex(c);
+    // A high surrogate too: a whole text's toUpperCase reads a pair as one character (Deseret "𐐨" to "𐐀"), where the
+    // regex compares code units and keeps both.
+    return new RegExp(`[${cls}${hex(0xd800)}-${hex(0xdbff)}]`);
 }

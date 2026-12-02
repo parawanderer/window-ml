@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { maskSecretBytes, maskOverlap, maskName, MASK_BYTE, byteString } from "../src/secret-mask.ts";
+import { GITHUB_TOKEN } from "../src/secret-scrub.ts";
 
 const enc = (s) => new TextEncoder().encode(s);
 const dec = (b) => new TextDecoder().decode(b);
@@ -42,6 +43,15 @@ test("a form with non-ASCII characters is matched as its UTF-8 bytes, each byte 
 test("a GitHub token is masked with no form given", () => {
     const tok = `ghp_${"A".repeat(36)}`;
     assert.equal(masked(`token: ${tok} end`, []).text, `token: ${"*".repeat(tok.length)} end`);
+});
+
+test("a GitHub token glued to a letter, a digit or `_` on either side is masked whole (the shape has no word boundary)", () => {
+    const body = "a1B2".repeat(9);
+    // A letter or digit after the body is more body (up to 255); `_` is not a `ghp_` body character and stays.
+    for (const [before, after, more] of [["x", "", ""], ["7", "", ""], ["_", "", ""], ["", "_backup", ""], ["x", "Z", "Z"]]) {
+        const tok = `ghp_${body}${more}`;
+        assert.equal(masked(`k=${before}ghp_${body}${after} end`, []).text, `k=${before}${"*".repeat(tok.length)}${after.slice(more.length)} end`, `${before}…${after}`);
+    }
 });
 
 test("binary bytes around a match are left exactly as they were", () => {
@@ -87,6 +97,67 @@ test("a form with no put shows [REDACTED]", () => {
 
 test("a GitHub token in a name shows [a GitHub token]", () => {
     assert.equal(maskName(`t-ghp_${"a1B2".repeat(9)}.txt`, []), "t-[a GitHub token].txt");
+});
+
+test("a GitHub token glued to a letter, a digit or `_` in a name shows [a GitHub token] (the shape has no word boundary)", () => {
+    const body = "a1B2".repeat(9);
+    assert.equal(maskName(`backupghp_${body}.txt`, []), "backup[a GitHub token].txt");
+    assert.equal(maskName(`v7ghp_${body}.txt`, []), "v7[a GitHub token].txt");
+    assert.equal(maskName(`x_ghs_${body}_old.txt`, []), "x_[a GitHub token]_old.txt");
+});
+
+test("UPGRADE: a name shows differently from main only where main showed a character inside a hit, or a form lies inside a token's body", () => {
+    // main's maskName, kept as the reference: the longest form at each position first, then the token, with word
+    // boundaries, over that OUTPUT. Each output character carries the stored index it came from (-1 for a marker's).
+    const MAIN_TOKEN = /\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b/g;
+    const fold = (x) => x.replace(/[A-Z]+/g, (m) => m.toLowerCase());
+    const mainMask = (name, forms) => {
+        const live = forms.filter((f) => f.find).sort((x, y) => y.find.length - x.find.length);
+        const folded = fold(name);
+        let out = "", from = [];
+        for (let i = 0; i < name.length;) {
+            const hit = live.find((f) => (f.ci ? folded.startsWith(fold(f.find), i) : name.startsWith(f.find, i)));
+            if (hit) { const p = hit.put ?? "[REDACTED]"; out += p; from.push(...Array(p.length).fill(-1)); i += hit.find.length; } else { out += name[i]; from.push(i++); }
+        }
+        let text = "", kept = [], pos = 0;
+        for (const m of out.matchAll(MAIN_TOKEN)) { text += out.slice(pos, m.index) + "[a GitHub token]"; kept.push(...from.slice(pos, m.index)); pos = m.index + m[0].length; }
+        text += out.slice(pos); kept.push(...from.slice(pos));
+        return { text, kept: kept.filter((k) => k >= 0) };
+    };
+    // Every hit on the stored name, as the one scan finds them: each occurrence of each form, the token by its shape.
+    const hitsOf = (name, forms) => {
+        const hits = [], tokens = [];
+        for (const f of forms) {
+            const hay = f.ci ? name.toLowerCase() : name, needle = f.ci ? f.find.toLowerCase() : f.find;
+            for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) hits.push([i, i + f.find.length]);
+        }
+        for (const m of name.matchAll(new RegExp(GITHUB_TOKEN))) tokens.push([m.index, m.index + m[0].length]);
+        return { forms: hits, tokens, all: [...hits, ...tokens] };
+    };
+    const forms = [{ find: "Secret-77gh", put: "[REDACTED:GH_PW]" }, { find: "abcdefgh", put: "[REDACTED:A]" }, { find: "efghijkl", put: "[REDACTED:B]" },
+        { find: "srv.example", put: "[server]", ci: true }, { find: "pw-9zQ]", put: "[REDACTED:C]" }, { find: "]tail-77", put: "[REDACTED:D]" }, { find: "bücher.example", put: "[server]", ci: true }];
+    let seed = 0x2a7e;
+    const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+    const AN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const kinds = { same: 0, leaked: 0, inToken: 0 };
+    for (let i = 0; i < 3000; i++) {
+        const token = `gh${"pousr"[rnd(5)]}_${Array.from({ length: 36 + rnd(8) }, () => AN[rnd(62)]).join("")}`;
+        const parts = [...forms.map((f) => f.find), "SRV.EXAMPLE", "BÜCHER.EXAMPLE", token, "x", "7", "_", "-", ".", "gh", "ab", "ijkl", "]", " ", "é", ".txt"];
+        let name = "";
+        for (let k = 0; k < 2 + rnd(6); k++) name += parts[rnd(parts.length)];
+        const main = mainMask(name, forms), now = maskName(name, forms);
+        if (main.text === now) { kinds.same++; continue; }
+        const hits = hitsOf(name, forms);
+        const leaked = main.kept.some((k) => hits.all.some(([s, e]) => s <= k && k < e));
+        // A form all of whose characters are a token's body, glued after one: the token's greedy body now covers it, and
+        // the token's marker stands for both, where main wrote the form's marker after the token's.
+        const inToken = hits.forms.some(([s, e]) => hits.tokens.some(([ts, te]) => ts <= s && e <= te));
+        if (leaked) kinds.leaked++; else if (inToken) kinds.inToken++;
+        // A name main showed without a character of any hit reads the same now, but for a form inside a token's body. (A
+        // name main left unmasked, a glued token or a non-ASCII letter in another case, is among the leaks.)
+        assert.ok(leaked || inToken, `${JSON.stringify(name)}: main ${JSON.stringify(main.text)}, now ${JSON.stringify(now)}`);
+    }
+    assert.ok(kinds.leaked > 50 && kinds.inToken > 5 && kinds.same > 500, JSON.stringify(kinds));
 });
 
 test("a name with no match is returned unchanged", () => {

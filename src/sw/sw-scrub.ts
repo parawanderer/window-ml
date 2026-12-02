@@ -1,10 +1,10 @@
 // sw-scrub.ts — the worker's crossings for text that leaves it: a page's answer (its error strings: the config's secrets, and each registered value as a bare `[REDACTED]`), a page-started model request (every message, bare `[REDACTED]`), a run's model input, a script's input, the run's stored renders and pointers (the config's secrets and each registered value as `[REDACTED:<NAME>]`), the live output and the run log's key (registered values only), and what a person or a page sends where it becomes a turn (`forTurn`: registered values and the extension's own key). `GET_CONFIG`'s data is not among them (SECRET_HANDLES.md, Known limits).
 
 import { getConfig } from "./sw-llm";
-import { API_KEY_SLUG, mapErrorStrings, mergeSecrets, scrubSecrets, secretFieldsOf, secretsOf, type SecretField, type SecretSub } from "../secret-scrub";
+import { API_KEY_SLUG, mapErrorStrings, mergeSecrets, secretFieldsOf, secretsOf, type SecretField, type SecretSub } from "../secret-scrub";
 import type { MlConfig } from "../contract/contract-config";
 import type { NeutralMessage, ToolCall } from "../contract/contract-chat";
-import { findSpans, heldTail, redactedLine, scrubRegistry, TurnUnreadable, type RedactionCut, type RegistrySub } from "../secret-registry";
+import { findSpans, heldCut, heldTail, redactedLine, scrubAll, scrubRegistry, TurnUnreadable, type RedactionCut, type RegistrySub } from "../secret-registry";
 import { registryIsReady, registryReady, registrySubsNow } from "./sw-secret-registry";
 import type { SecretForm } from "../secret-mask";
 import { rowForEgress, textForEgress } from "../session/session-row-scrub";
@@ -32,7 +32,7 @@ if (typeof chrome !== "undefined") chrome.storage?.onChanged?.addListener((chang
 
 /** The secrets in the stored config now, read at the crossing so a URL changed a moment ago is the one scrubbed, and
  *  those of the settings it replaced. */
-async function configSecrets(): Promise<SecretSub[]> {
+export async function configSecrets(): Promise<SecretSub[]> {
     return mergeSecrets([secretsOf(await getConfig()), ...retired.map(secretsOf)]);
 }
 
@@ -76,7 +76,7 @@ export async function forPage<T>(response: T): Promise<T> {
         const secrets = await configSecrets();
         await registryReady();
         const subs = bareSubs();
-        return mapErrorStrings(response, (s) => scrubRegistry(scrubSecrets(s, secrets), subs).text);
+        return mapErrorStrings(response, (s) => scrubAll(s, secrets, subs).text);
     } catch { return (response && typeof response === "object" && "error" in response ? { error: "The request failed." } : response) as T; }
 }
 
@@ -101,7 +101,7 @@ export async function forStored<T>(value: T): Promise<T> {
         const secrets = await configSecrets();
         await registryReady();
         const subs = registrySubsNow();
-        f = (s) => scrubRegistry(scrubSecrets(s, secrets), subs).text;
+        f = (s) => scrubAll(s, secrets, subs).text;
         key = f;
     } catch {
         f = () => STORED_WITHHELD;
@@ -170,8 +170,9 @@ function mapStrings<T>(value: T, f: (s: string) => string, key: (k: string) => s
 }
 
 /**
- * A text bound for a script or a run's model, scrubbed: the config's secrets (`scrubSecrets`), then every registered
- * secret's value in each of its forms, as `[REDACTED:<NAME>]` (SECRET_HANDLES.md, "The scrub as built"). The caller
+ * A text bound for a script or a run's model, scrubbed in one scan of the raw text (`scrubAll`): the config's secrets,
+ * the GitHub token by its shape, and every registered secret's value in each of its forms, as `[REDACTED:<NAME>]`,
+ * hits that overlap merged (SECRET_HANDLES.md, "The scrub as built"). The caller
  * keeps the text as the tool wrote it, less the registered values, where only the person reads it (the run log's
  * `key`, {@link forPerson}).
  * @param text the tool's result
@@ -181,8 +182,18 @@ function mapStrings<T>(value: T, f: (s: string) => string, key: (k: string) => s
 export async function forModel(text: string): Promise<{ text: string; changed: boolean; counts: Record<string, number>; cuts: RedactionCut[] }> {
     let secrets: SecretSub[];
     try { secrets = await configSecrets(); await registryReady(); } catch { return { text: "Error: the tool failed (its message could not be checked).", changed: true, counts: {}, cuts: [] }; }
-    const reg = scrubRegistry(scrubSecrets(text, secrets), registrySubsNow());
+    const reg = scrubAll(text, secrets, registrySubsNow());
     return { text: reg.text, changed: reg.text !== text, counts: reg.counts, cuts: reg.cuts };
+}
+
+/**
+ * Where a cut ml.sh head's raw text stops (`heldCut`), with the config's secrets and the registry as they are now.
+ * @param raw the head's text, decoded
+ * @returns the cut, in UTF-16 code units of `raw`; `raw.length` when the secrets cannot be read, since the head is then
+ *  scrubbed by {@link forModel}, which fails closed on its own
+ */
+export async function headCut(raw: string): Promise<number> {
+    try { const secrets = await configSecrets(); await registryReady(); return heldCut(raw, secrets, registrySubsNow()); } catch { return raw.length; }
 }
 
 /**
@@ -201,7 +212,7 @@ export async function forModelMessages(messages: NeutralMessage[]): Promise<Neut
     // A message is text or nothing (NeutralMessage). Content of any other shape (an array of parts an asker built) is
     // refused rather than sent unread: the scrub reads only strings.
     if (messages.some((m) => m.content != null && typeof m.content !== "string")) throw new Error("The request was not sent: a message's content was not text.");
-    const scrub = (t: string): string => scrubRegistry(scrubSecrets(t, secrets), subs).text;
+    const scrub = (t: string): string => scrubAll(t, secrets, subs).text;
     // The content, and an assistant turn's thinking, which a backend that asks for it is sent too.
     // An assistant turn's calls carry their arguments as text (or an object whose string leaves are text) too.
     const deep = (v: unknown): unknown => typeof v === "string" ? scrub(v) : Array.isArray(v) ? v.map(deep) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : v;

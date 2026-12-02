@@ -210,41 +210,41 @@ test("a held tail and a partial character at one cut: both are left to the read,
     assert.equal(joined, out);
 });
 
-test("a held tail that begins inside a marker stays withheld, and N is the raw end: lost to the read, never shown", T, async () => {
-    // A second registered value that starts with "]", the last character of every marker: a head ending in the first
-    // value's marker and "tail-s" holds back "]tail-s", which is no raw text (the "]" is the marker's). Nothing of it shows.
+test("a head is held back by its RAW text: a marker's \"]\" before \"tail-s\" begins no form, so nothing is held, and head + read is the one pass", T, async () => {
+    // A second registered value starts with "]". Read on the scrubbed text, "[REDACTED:PLUG_PASSWORD]tail-s" ends in the
+    // front of "]tail-secret-9f3c", and #2243 withheld it. The raw text is "…-77tail-s": no form begins there, the one pass
+    // shows "tail-secret" too, and the head now holds nothing (the cut is decided on the raw text, heldCut).
     const B = "]tail-secret-9f3c";
     _setRegistryForTest([{ name: NAME, value: VALUE }, { name: "TAIL_PW", value: B }]);
     try {
         const pad = "a".repeat(SH_HEAD_BYTES - VALUE.length - 6);
-        hostPrinting(`${pad}${VALUE}tail-secret and more\n`);
-        const r = await shRun(ctxFor("run-n-in-marker"), [["ls"], { expectMs: 5000 }]);
-        assert.ok("ok" in r);
-        const m = /… \[first (\d+) of \d+ bytes\]$/.exec(r.ok.stdout.text);
-        assert.ok(m, r.ok.stdout.text.slice(-80));
-        const head = r.ok.stdout.text.slice(0, m.index);
-        assert.ok(!head.includes("tail-s") && !leaks(head), head.slice(-60));
-        assert.ok(head.endsWith(MARK.slice(0, -1)), "the held characters, the marker's \"]\" among them, are withheld");
-        assert.equal(Number(m[1]), SH_HEAD_BYTES, "N is the raw end of the head's bytes");
+        const out = `${pad}${VALUE}tail-secret and more\n`;
+        const { head, joined } = await headThenRest("run-n-in-marker", out);
+        // "tail-" shows; the last "s" is held only because it could begin the config's API key (sk-test-config-key).
+        assert.ok(head.endsWith(`${MARK}tail-`) && !leaks(head), head.slice(-40));
+        assert.equal(joined, (await forModel(out)).text);
     } finally { _setRegistryForTest([{ name: NAME, value: VALUE }]); }
 });
 
-test("a replaced value that itself ends in \"]\" at the cut, before a form that starts with \"]\": N is the raw end, and the marker is never doubled", T, async () => {
-    // The textual check (does the raw text end with the held characters?) passed here, since A ends in "]" too, and put N
-    // inside A: the read from N gave A's marker again. Decided from where the replacements end, N is the raw end.
+test("a replaced value that itself ends in \"]\" at the cut, before a form that starts with \"]\": N is A's raw start, and head + read is the one pass", T, async () => {
+    // reviews-1's probe on #2243. A = "pw-9zQ]" and B = "]tail-secret-9f3c" overlap at the "]": one pass merges them
+    // ("[REDACTED:A_PW][REDACTED:TAIL_PW]"). The raw head ends in "]", the front of B, and A crosses that cut, so the
+    // head stops before A; the read from N finds A and B whole.
     const A = "pw-9zQ]", B = "]tail-secret-9f3c";
     _setRegistryForTest([{ name: NAME, value: VALUE }, { name: "A_PW", value: A }, { name: "TAIL_PW", value: B }]);
     try {
         const pad = "a".repeat(SH_HEAD_BYTES - A.length - 1);
-        const { head, n, joined } = await headThenRest("run-n-marker-end", `${pad} ${A}tail-secret-9f3c and more\n`);
-        assert.equal(n, SH_HEAD_BYTES, "N is the head's raw end");
-        assert.ok(head.endsWith("[REDACTED:A_PW"), head.slice(-30));
-        assert.equal(joined.split("[REDACTED:A_PW").length, 2, "A's marker once");
-        assert.ok(!joined.includes(A) && !joined.includes(B), joined.slice(-60));
+        const out = `${pad} ${A}tail-secret-9f3c and more\n`;
+        const { head, n, joined } = await headThenRest("run-n-marker-end", out);
+        assert.equal(n, SH_HEAD_BYTES - A.length, "N is where A starts");
+        assert.equal(head, `${pad} `);
+        const one = (await forModel(out)).text;
+        assert.ok(one.includes("[REDACTED:A_PW][REDACTED:TAIL_PW] and more"), one.slice(-60));
+        assert.equal(joined, one);
     } finally { _setRegistryForTest([{ name: NAME, value: VALUE }]); }
 });
 
-// --- the stated limit: at a GitHub-token boundary the join may redact more than one pass, never less ---
+// --- a cut at a GitHub-token boundary: the head holds what may go on, so head + read is the one pass ---
 
 /** Every token-shaped run and registered value the one-pass scrub hides is hidden in the join too. */
 const TOKEN_RUN = /gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}/g;
@@ -254,51 +254,175 @@ function hidesAtLeast(joined, onePass) {
 }
 const BODY36 = "Ab3dEf6hIj".repeat(4).slice(0, 36);
 
-test("limit: a head ending in \"gh\" is not held (no token prefix yet), so the join shows \"gh\" before the token's marker", T, async () => {
+test("a head ending in \"gh\" holds it (any part of a token's prefix), so head + read is the one pass", T, async () => {
+    // Before the glued-token repair "gh" was not held, and the join read " gh[a GitHub token]".
     const pad = "a".repeat(SH_HEAD_BYTES - 3);
     const out = `${pad} ghp_${BODY36} after\n`;
-    const { joined } = await headThenRest("run-limit-gh", out);
-    const one = (await forModel(out)).text;
-    hidesAtLeast(joined, one);
-    assert.ok(joined.includes(" gh[a GitHub token]") && one.includes(" [a GitHub token]"), joined.slice(SH_HEAD_BYTES - 10, SH_HEAD_BYTES + 30));
+    const { head, joined } = await headThenRest("run-limit-gh", out);
+    assert.equal(head, `${pad} `);
+    assert.equal(joined, (await forModel(out)).text);
 });
 
-test("limit: a run of 36+ token characters cut at the head's end reads as a token there, though the whole run is none", T, async () => {
-    // The whole run is 300 characters, past the shape's 255, so one pass leaves it; cut at the head, its front matches.
+test("a token run that reaches the head's end is held whole (it may go on), so head + read is the one pass", T, async () => {
+    // A 300-character run: one pass matches its first 255 body characters and shows the rest as text. Before the repair
+    // the head matched its front and the read matched it again, two markers.
     const run = "Ab3dEf6hIj".repeat(30);
     const pad = "a".repeat(SH_HEAD_BYTES - 45);
     const out = `${pad} ghp_${run} after\n`;
-    const { joined } = await headThenRest("run-limit-run", out);
+    const { head, joined } = await headThenRest("run-limit-run", out);
     const one = (await forModel(out)).text;
-    hidesAtLeast(joined, one);
-    assert.ok(!one.includes("[a GitHub token]") && joined.includes("[a GitHub token]"));
+    assert.equal(head, `${pad} `);
+    assert.equal(one.split("[a GitHub token]").length, 2);
+    assert.equal(joined, one);
 });
 
-test("limit: a token glued after a registered value is marked by the read's range scrub, which the one pass leaves", T, async () => {
-    // One pass looks for tokens BEFORE the registry, when "…77ghp_" has no word boundary; the range scrub marks it.
+test("a token glued after a registered value: the one pass marks both, and head + read is the one pass", T, async () => {
+    // On main the one pass looked for tokens BEFORE the registry, when "…77ghp_" has no word boundary: the token showed.
     const pad = "a".repeat(SH_HEAD_BYTES - 6);
     const out = `${pad}${VALUE}ghp_${BODY36} after\n`;
     const { joined } = await headThenRest("run-limit-glued", out);
     const one = (await forModel(out)).text;
-    hidesAtLeast(joined, one);
-    assert.ok(joined.includes(`${MARK}[a GitHub token]`), joined.slice(-80));
+    assert.ok(one.endsWith(`${MARK}[a GitHub token] after\n`), one.slice(-60));
+    assert.equal(joined, one);
 });
 
-test("property: over a seeded set of outputs cut at the head, the join shows no registered value or token run the one pass hides", T, async () => {
-    let seed = 0x2243;
-    const rnd = (n) => { seed = (seed * 1103515245 + 12345) >>> 0; return seed % n; };
-    const parts = [VALUE, `ghp_${BODY36}`, "ghp_ab", "gh", "]", "€", "é", "𝄞", " ", "word", "\n", "Ab3dEf6hIj"];
-    for (let i = 0; i < 60; i++) {
-        let tail = "";
-        while (tail.length < 160) tail += parts[rnd(parts.length)];
-        const out = `${"a".repeat(SH_HEAD_BYTES - 1 - rnd(120))} ${tail}`;
-        if (Buffer.byteLength(out) <= SH_HEAD_BYTES) continue;
-        const { joined } = await headThenRest(`run-prop-${i}`, out);
-        hidesAtLeast(joined, (await forModel(out)).text);
+test("a merged span at the cut (a value whose \"gh\" begins a token cut in its body): the head stops before the value, and head + read is the one pass", T, async () => {
+    // Held on the SCRUBBED text, the head read "[REDACTED:GH_PW]p_<body front>": the value's marker took the token's
+    // "gh", tokenTail saw no prefix, and 12 characters of the token's body showed. Decided on the raw text, the cut
+    // moves back past the value, which crosses it.
+    _setRegistryForTest([{ name: NAME, value: VALUE }, { name: "GH_PW", value: "Secret-77gh" }]);
+    try {
+        const pad = "a".repeat(SH_HEAD_BYTES - "Secret-77ghp_".length - 10 - 1);
+        const out = `${pad} Secret-77ghp_${BODY36} after\n`;   // the cut lands 10 characters into the token's body
+        const { head, joined } = await headThenRest("run-merged-cut", out);
+        assert.equal(head, `${pad} `);
+        assert.ok(!head.includes(BODY36.slice(0, 6)) && !head.includes("p_"), head.slice(-30));
+        const one = (await forModel(out)).text;
+        assert.ok(one.endsWith("[REDACTED:GH_PW][a GitHub token] after\n"), one.slice(-60));
+        assert.equal(joined, one);
+    } finally { _setRegistryForTest([{ name: NAME, value: VALUE }]); }
+});
+
+test("a cut inside the config's API key: the head holds its front, and head + read is the one pass", T, async () => {
+    // The read's range scrub matches the registry and the token shape, not the config's fields: only the head's hold keeps
+    // "sk-test-con" out of the head, where neither scrub would know it.
+    for (const k of [1, 2, 5, 11, 17]) {
+        const pad = "a".repeat(SH_HEAD_BYTES - 1 - k);
+        const out = `${pad} sk-test-config-key and more\n`;
+        const { head, joined } = await headThenRest(`run-cfg-cut-${k}`, out);
+        assert.equal(head.length, pad.length + 1, `cut ${k} characters into the key: ${JSON.stringify(head.slice(-20))}`);
+        const one = (await forModel(out)).text;
+        assert.ok(joined === one, `cut ${k}: ${JSON.stringify(joined.slice(-60))} vs ${JSON.stringify(one.slice(-60))}`);
     }
 });
 
+test("a head that is all one merged span is held whole: N is 0, the head empty, the note parses, and reads from 0 make progress to the end", T, async () => {
+    // The hold's bound (SECRET_HANDLES.md): the cut moves back past every hit it would split, so an output that is one
+    // run of overlapping hits from its first byte holds the whole head. "abababab" occurs at every even offset of "ab"×40000.
+    _setRegistryForTest([{ name: NAME, value: VALUE }, { name: "AB_PW", value: "abababab" }]);
+    try {
+        const out = "ab".repeat(40000);
+        hostPrinting(out);
+        const ctx = ctxFor("run-all-one-span");
+        const r = await shRun(ctx, [["ls"], { expectMs: 5000 }]);
+        assert.ok("ok" in r, JSON.stringify(r).slice(0, 300));
+        assert.equal(r.ok.stdout.complete, false);
+        const m = /… \[first (\d+) of (\d+) bytes\]$/.exec(r.ok.stdout.text);
+        assert.ok(m, r.ok.stdout.text.slice(-80));
+        assert.equal(Number(m[1]), 0);
+        assert.equal(Number(m[2]), out.length);
+        assert.equal(r.ok.stdout.text.slice(0, m.index), "");
+        let rest = "", reads = 0;
+        for (let at = 0; at < out.length;) {
+            const x = await shRead(ctx, [r.ok.stdout.token, { offset: at, length: Math.min(SH_READ_MAX, out.length - at) }]);
+            assert.ok("ok" in x, JSON.stringify(x));
+            assert.ok(x.ok.length > 0, `a read at ${at} made no progress`);
+            assert.ok(++reads <= Math.ceil(out.length / SH_READ_MAX), "more reads than the output's raw bytes need");
+            rest += x.ok.text;
+            at += x.ok.length;
+        }
+        // Each read lies inside the one span, so each writes its marker and nothing of the run.
+        assert.match(rest, /^(\[REDACTED:AB_PW\])+$/);
+        assert.equal((await forModel(out)).text, "[REDACTED:AB_PW]");
+    } finally { _setRegistryForTest([{ name: NAME, value: VALUE }]); }
+});
+
+test("property: over seeded outputs cut at the head, head + read is the whole output scrubbed in one pass", T, async () => {
+    // Every token has a fresh body, so a front of one shown in the head is a front of no other text; values overlap one
+    // another and the tokens. reviews-1 (#2243): the earlier version of this row stayed green with tokenTail dropped,
+    // since its token fronts were short; a cut inside a fresh 36-character body is now among the seeds.
+    const values = [[NAME, VALUE], ["A_PW", "pw-9zQ]"], ["TAIL_PW", "]tail-secret-9f3c"], ["GH_PW", "Secret-77gh"]];
+    _setRegistryForTest(values.map(([name, value]) => ({ name, value })));
+    try {
+        let seed = 0x2243;
+        const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+        const AN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        const token = () => `gh${"pousr"[rnd(5)]}_${Array.from({ length: 36 + rnd(20) }, () => AN[rnd(62)]).join("")}`;
+        for (let i = 0; i < 80; i++) {
+            // The config's API key (its form `sk-test-config-key`, set in `sync` above) is among the parts, and its fronts.
+            const parts = [...values.map(([, v]) => v), token(), token(), "sk-test-config-key", "sk-te", "s", "gh", "g", "]", "€", "é", "𝄞", " ", "x", "_", "word", "\n"];
+            let tail = "";
+            while (tail.length < 200) tail += parts[rnd(parts.length)];
+            // The cut lands up to 120 characters into the tail: inside a value, a token's prefix or its body, or a character.
+            const out = `${"a".repeat(SH_HEAD_BYTES - 1 - rnd(120))} ${tail}`;
+            const { joined } = await headThenRest(`run-prop-${i}`, out);
+            const one = (await forModel(out)).text;
+            hidesAtLeast(joined, one);
+            if (joined !== one) {
+                let d = 0;
+                while (joined[d] === one[d]) d++;
+                assert.fail(`seed case ${i}: raw ${JSON.stringify(out.slice(SH_HEAD_BYTES - 60, SH_HEAD_BYTES + 60))}\n joined ${JSON.stringify(joined.slice(d - 40, d + 60))}\n one    ${JSON.stringify(one.slice(d - 40, d + 60))}`);
+            }
+        }
+    } finally { _setRegistryForTest([{ name: NAME, value: VALUE }]); }
+});
+
 // --- ml.sh.read: a range, widened by the margin ---
+
+test("a read range that cuts the config's API key shows no front or back of it", T, async () => {
+    // Until the read's range scan took the config's forms, scrubRange matched the registry and the token shape only, and
+    // forModel then saw the range's part of the key, never the whole: both cuts below showed it.
+    const KEY = "sk-test-config-key";
+    const pad = "b".repeat(SH_HEAD_BYTES + 100);
+    hostPrinting(`${pad}${KEY}${"c".repeat(200)}`);
+    const ctx = ctxFor("run-read-config");
+    const r = await shRun(ctx, [["ls"], { expectMs: 5000 }]);
+    assert.ok("ok" in r);
+    const at = pad.length;
+    for (const [offset, length] of [[at - 10, 14], [at + 4, 30]]) {
+        const x = await shRead(ctx, [r.ok.stdout.token, { offset, length }]);
+        assert.ok("ok" in x, JSON.stringify(x));
+        assert.ok(!x.ok.text.includes("sk-t") && !x.ok.text.includes("config-key"), x.ok.text);
+    }
+});
+
+test("a token whose body ends in \"sk\", glued before the config's API key: a read shows neither, and the read's margin widens by the config's forms", T, async () => {
+    // The token's greedy body takes the key's "sk"; scanned apart, the range's token marker left "-test-config-key" for a
+    // forModel that no longer saw the key whole. No range edge is needed: one read over both.
+    const body = "Ab3dEf6hIj".repeat(4);
+    const pad = "a".repeat(SH_HEAD_BYTES + 200);
+    hostPrinting(`${pad} ghu_${body}sk-test-config-key end\n`);
+    const ctx = ctxFor("run-read-token-key");
+    const r = await shRun(ctx, [["ls"], { expectMs: 5000 }]);
+    const x = await shRead(ctx, [r.ok.stdout.token, { offset: pad.length - 10, length: 200 }]);
+    assert.ok("ok" in x, JSON.stringify(x));
+    assert.ok(x.ok.text.includes("[a GitHub token][API key] end"), x.ok.text);
+    assert.ok(!x.ok.text.includes("config-key") && !x.ok.text.includes(body.slice(0, 8)), x.ok.text);
+});
+
+test("a config value whose forms leave the read under its least range is refused, closed, naming no part of it", T, async () => {
+    const saved = sync.apiKey;
+    try {
+        sync.apiKey = `sk-${"\u8a9e".repeat(SH_READ_MAX / 16)}`;   // percent-encoded, 9 characters each: past half the cap
+        hostPrinting(`${"a".repeat(SH_HEAD_BYTES + 100)} end\n`);
+        const ctx = ctxFor("run-read-long-config");
+        const r = await shRun(ctx, [["ls"], { expectMs: 5000 }]);
+        const x = await shRead(ctx, [r.ok.stdout.token, { offset: 0, length: 100 }]);
+        assert.ok("error" in x || "refused" in x || !("ok" in x), JSON.stringify(x).slice(0, 300));
+        assert.match(JSON.stringify(x), /too long to scrub a range/);
+        assert.ok(!JSON.stringify(x).includes("\u8a9e") && !JSON.stringify(x).includes("語"), "the refusal names no part of the value");
+    } finally { sync.apiKey = saved; }
+});
 
 test("a read range that cuts a registered value shows its marker, never a front or back of it, and says it scrubbed", T, async () => {
     const pad = "b".repeat(SH_HEAD_BYTES + 100);
@@ -891,6 +1015,24 @@ test("a running call's tail carries the marker through forModel, never the value
 });
 
 // --- resume: a session stored before the value was registered ---
+
+test("UPGRADE: a resumed history the old scrub stored re-scrubs a glued token on the way to the model; a body whose prefix an old marker took stays (the stated limit)", async () => {
+    // What main's scrub left in a stored tool result: a token glued after a word character (the `\b` let it through),
+    // and a token whose "gh" a registered value took ("Secret-77gh" replaced first, then no token shape was left).
+    const body = "Ab3dEf6hIj".repeat(4).slice(0, 36);
+    _setRegistryForTest([{ name: NAME, value: VALUE }, { name: "GH_PW", value: "Secret-77gh" }]);
+    try {
+        const stored = [
+            { role: "tool", tool_call_id: "c1", content: `token=xghp_${body} done` },
+            { role: "tool", tool_call_id: "c2", content: `pw=[REDACTED:GH_PW]p_${body} done` },
+        ];
+        const messages = structuredClone(stored);
+        assert.equal(await forModelHistory(messages), 1);
+        assert.equal(messages[0].content, "token=x[a GitHub token] done");
+        assert.equal(messages[1].content, stored[1].content, "no token shape is left to find: the old marker took its prefix");
+        assert.equal(stored[0].content, `token=xghp_${body} done`, "the stored session itself is not rewritten");
+    } finally { _setRegistryForTest([{ name: NAME, value: VALUE }]); }
+});
 
 test("a resumed history written before the value was registered is scrubbed from what the model is sent", async () => {
     // The UPGRADE case: a stored session's messages as the old code kept them, the value raw in a tool result and in

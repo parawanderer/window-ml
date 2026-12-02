@@ -24,7 +24,7 @@ characters, matched as written and in its JSON, percent, base64 and shell forms)
 | A session row leaving the worker (lists, search, the hub, the HUD) | `[REDACTED:<NAME>]` | built (ruling 61) |
 | Bytes read from `/files` (`ml.fs`, Python's mount) | an occurrence of a registered value reads as its session fake, every other byte of a match as `*`, so sizes and offsets hold; a fake or marker written back to its own file is restored | built (#2205, rulings 100 and 101) |
 | A file's NAME under `/files` that holds a registered value | the listing shows it with its registered values masked, as the file block of the turn does, and a shown name opens its file | built (#2166) |
-| A GitHub token, registered or not | `[a GitHub token]`, by its shape, in what crosses `scrubSecrets` (a tool result and an error bound for the model or a page, the stored render the sidebar and both exports draw), an `ml.sh.read` range that cuts it included, and in a file's name under `/files` (`maskName`); a file's bytes read from `/files` show it as `*`, and a live output's view (`forLive`) shows it until the step settles. Not in what the person or a page sends (the turn, its files' text, the page context, a page's own model request) until ruling 39's detector: "Known limits" below | built for those paths, the one pattern there is |
+| A GitHub token, registered or not | `[a GitHub token]`, by its shape, in what crosses the scrub (`scrubAll`, a tool result and an error bound for the model or a page, the stored render the sidebar and both exports draw), an `ml.sh.read` range that cuts it included, and in a file's name under `/files` (`maskName`); a file's bytes read from `/files` show it as `*`, and a live output's view (`forLive`) shows it until the step settles. Not in what the person or a page sends (the turn, its files' text, the page context, a page's own model request) until ruling 39's detector: "Known limits" below | built for those paths, the one pattern there is |
 | Any other unregistered key shape (`sk-`, `AKIA`, a JWT, a PEM block, URL userinfo) | the value | not built (scrub PR 2; ruling 39's detector for the person's input) |
 | A value in a password field of a page | the value | ruled (30), not built |
 | A value of a hidden file that a program the person allowed prints | the value, unless it is registered | open design ("Open questions", below) |
@@ -274,19 +274,58 @@ on real captured output in its PR.
   or model reads it. `done`'s `sha256` and `size` are over the raw bytes. A scrubbed read says so: a text range comes
   back with its matches replaced, a binary range as scrubbed bytes with `scrubbed: <n>` (registered matches and GitHub
   tokens alike), and either may be shorter or longer than `length`.
-- **A cut never lets a prefix through.** A read range is fetched with a margin of the longest registered form, and
-  never less than the longest GitHub token (266 characters), on each side and scrubbed whole, and a match that overlaps
-  the range is replaced where it overlaps: a registered form, or a GitHub token matched by its shape. A head whose
-  last bytes are the start of a registered form or of a GitHub token's body is cut before them (for a token, at most
-  `ghp_` and 35 characters, 39 bytes), and its `complete` is false. A cut head also stops before a character the cut
-  split. Its note, `… [first <N> of <size> bytes]`, gives N as the raw offset where the head's text ends: the head's
-  bytes less the tail held back and less a split character, so an `ml.sh.read` from N returns them with the rest. The
-  head and that read joined show no registered value and no GitHub token that the whole output scrubbed in one pass
-  hides, and equal it except in the case below and at a GitHub-token boundary, where the join may redact more: a head
-  ending in `g`, `gh` or `ghp` is not held, a run of 36 or more token characters cut at the head's end reads as a
-  token, and the read's range scrub marks a token glued after a registered value's marker. When the held characters
-  are not the raw text's own end (a registered form that begins with a marker's last character), N is the head's raw
-  end, and a read from N does not return what was held.
+- **A cut never lets a prefix through.** A read range is fetched with a margin of the longest registered form or
+  config field's form, and never less than the longest GitHub token (266 characters), on each side and scrubbed whole,
+  and a match that overlaps the range is replaced where it overlaps: a registered form, a config field's form, or a
+  GitHub token matched by its shape. The margin's bound: a registered form is at most 4,608 characters (a 512-character
+  value percent-encoded, 9 for each character of three UTF-8 bytes); a config field has no length bound, so a read whose
+  margin would leave under 4,096 bytes of the host's 512 KiB cap is refused, closed (`SH_READ_MIN`), naming no part of
+  the value, which takes a config value of about 29,000 characters. A cut ml.sh head is cut on its RAW text (`heldCut`):
+  before a suffix that begins a registered form, a config field's form or a GitHub token (any part of its prefix, or the
+  prefix and a body short of the shape's least), before a GitHub token that reaches its end (its body may go on), and
+  before any hit of any shape the cut would split. Its `complete` is false. A cut head also stops before a character the
+  cut split. Its note, `… [first <N> of <size> bytes]`, gives N as the raw offset where the head's text ends, so an
+  `ml.sh.read` from N returns what was held with the rest, and the head and one read from N to the end, joined, read as
+  the whole output scrubbed in one pass. That equality was stated once before and was false, so it rests on rows, not on
+  the argument: a property row over 80 seeded outputs cut at the head (`tests/secret-scrub-crossings.test.mjs`), mixing
+  registered values that overlap one another and the tokens, the config's API key and its fronts, tokens with fresh
+  36-to-55-character bodies, `gh`, `]` and one-to-four-byte characters at the cut, with no seed shape excluded, which
+  fails with the token's hold, the config's hold or the config forms in the read's scan removed; and a row for a cut
+  inside the config's API key, at five depths. The hold has no bound but the head itself: the cut moves back past every
+  hit it would split, so an output that is one merged span from its first byte (a registered `abababab` in `ab` printed
+  40,000 times) holds the whole head, N is 0, the head is empty, and reads from 0 make progress by raw bytes. Two reads
+  that meet inside a hit each write its marker.
+- **One scan of the raw text.** Every hit of every shape is found on the text as the tool wrote it, never on another
+  shape's output: each registered form at every place it occurs, each config field's form, and the GitHub token by its
+  shape. No character inside any hit reaches the result. Hits that overlap merge into one span, which writes the marker
+  of each hit no other hit in it covers (of hits with one span, the token's, then a config field's, then a registered
+  form's), each marker once, in span order: a registered value whose last characters are a token's `gh` reads
+  `[REDACTED:<NAME>][a GitHub token]`. `forModel`, the page's, the stored and the composed scrubs (`scrubAll`) and an
+  `ml.sh.read` range (`scrubRange`, which scans the config fields' forms too and writes the markers of a merged span's
+  hits that overlap the range) apply it; `scrubRegistry` applies it to the registry alone, and a file's name under
+  `/files` (`maskName`) to the forms and the token. A config field's case-insensitive form is compared as a `gi` regular
+  expression compared it before the one scan, one code unit for one, so every offset holds (`foldCase`, ECMA-262's
+  Canonicalize for a pattern with no `u` flag: a code unit's upper case, kept as it is when that is not one code unit or
+  would map a non-ASCII character to ASCII; `ς`, `σ` and `Σ` match one another, `İ` and the Kelvin sign only themselves,
+  and an astral letter only in its own case). Lowering the whole text with `toLowerCase` made `İ` two code units and
+  moved every later hit. Before this, tokens and config fields were replaced first and the registry read that output, so
+  a value whose end was a token's front showed its front, and two registered values that overlapped showed the second's
+  remainder; and a read's range scan matched no config field, so a token whose body ended in a config form's first
+  characters left the rest of the form to a later scrub that no longer saw it whole. Its cost, measured on 1 MiB with 20
+  registered values (80 forms) and 13 config forms: 7.6 ms for the scan against 10.9 ms for the sequence it replaces,
+  and 3.9 ms against 6.0 ms for a 512 KiB range. Text stored before the one scan keeps what the old scrub left (the
+  upgrade). A resumed history's tool results and the model's replies go through `forModel` again (`forModelHistory`), so
+  a token the old word boundary let through is marked on the way to the model. The stored session is not rewritten, a
+  stored render is not scrubbed again on read, and a session row (`session-row-scrub`, `scrubRegistry`) never matched
+  tokens.
+- **The GitHub token's shape** (`GITHUB_TOKEN_SHAPES` in `src/secret-scrub.ts`, the one source for the match and the
+  cut head's hold) has no word boundary on either side: a letter, digit or `_` glued before `gh` or after the body, or a
+  registered value replaced there, no longer lets a token through. Its price, measured: on 309 MB of package text
+  (16,180 files) the shape matches nothing with or without the boundaries; on random base64url, the common text with `_`
+  and long runs of letters and digits, it matches 0.09 times a MB (none with the boundaries), each a 40 to 266 character
+  stretch of the blob read as `[a GitHub token]`. A body is matched up to 255 characters, so a longer run of body
+  characters reads as the marker and then the rest of the run. The `/files` mask uses the same shape at the same price:
+  a file's bytes read from `/files` (`maskSecretBytes`) and its name (`maskName`).
 - **The registry**, by name and value, is `ml_secret_registry` in `chrome.storage.local` (never sync), declared in the
   state registry beside its store. It is class secret under [`MODEL_SETTINGS.md`](MODEL_SETTINGS.md) ("Not settings,
   never writable"): never in `GET_CONFIG`, `ml.settings()` or an answer to any page-reachable message, never written by
@@ -317,7 +356,7 @@ on real captured output in its PR.
   turn's words, a right-clicked element, its files' text and the page context a run starts with, behind
   `scrubPersonInput`), so a token in it that is neither registered nor the extension's own key reaches the model until
   the shape detector (ruling 39, PR 3); a value that was transformed or only partly echoed (threat 2); a value
-  registered after a session stored it (re-scrubbing stored sessions is a later slice); anything a pattern does not know
+  registered after a session stored it (re-scrubbing stored sessions is a later slice); a GitHub token's body in a session stored before the one scan, where a registered value ending in the token's first letters was glued to it (`Secret-77gh` before `ghp_…`): the old scrub stored `[REDACTED:<NAME>]p_<body>`, which no shape matches any more, so a resume sends the body to the model; deleting the session clears it; anything a pattern does not know
   until PR 2 (the one pattern applied today is the GitHub token's shape, `GITHUB_TOKEN` in `src/secret-scrub.ts`); a
   script or model that already holds a guess can confirm it, by echoing the guess and seeing the marker, and attempts
   are unbounded, so any value the model can enumerate (a dictionary word, a default credential, a name plus a year, a
