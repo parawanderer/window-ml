@@ -42,7 +42,7 @@ try {
 export const BENCH_STOP_KILLED = "Stopped by restarting the sandbox: it did not answer the interrupt, so its variables are gone.";
 
 import { ValueStore } from "./pointers/value-store";
-import { PY_DETACHED_MAX_MS, PY_INTERRUPT_KILL_MS, benchStopGraceMs, clampDetachedMs, ringAppend, type CellCancel } from "./python/py-lease";
+import { PY_DETACHED_MAX_MS, PY_INTERRUPT_KILL_MS, benchStopGraceMs, clampDetachedMs, ringAppend, type CellCancelAnswer, type CellCancelWhy } from "./python/py-lease";
 import { htmlToMarkdown } from "./dom/html-to-md";
 import { PNG_DATA_URL } from "./session/image-compact";
 import { defineState } from "./state-registry";
@@ -211,7 +211,7 @@ type WireStamp = { client: string; run: string | null };
 // `cell` names a worker-hosted run's LEASED cell (the service worker's id for it, py-lease.ts): its start is told to the
 // service worker, its cap is the detached ceiling, its output is kept in `ring` for `task tail`, and a cancel reaches it
 // by that id. `stopOnStart` is a cancel that came before the cell started, done when it does.
-const pending = new Map<number, { resolve: (r: PyResult) => void; timer: ReturnType<typeof setTimeout>; streamId?: string; armOnStart?: boolean; principal: string; wire?: WireStamp; spending?: boolean; bench?: boolean; started?: boolean; stopping?: boolean; cell?: string; detachedMaxMs?: number; ring?: string; stopOnStart?: () => void; markSet?: boolean }>();   // state: plumbing
+const pending = new Map<number, { resolve: (r: PyResult) => void; timer: ReturnType<typeof setTimeout>; streamId?: string; armOnStart?: boolean; principal: string; wire?: WireStamp; spending?: boolean; bench?: boolean; started?: boolean; stopping?: boolean; stopWhy?: CellCancelWhy; cell?: string; detachedMaxMs?: number; ring?: string; stopOnStart?: () => void; markSet?: boolean }>();   // state: plumbing
 /** One pending run, as `pending` holds it. */
 type PendingEntry = typeof pending extends Map<number, infer E> ? E : never;
 // THE `ml` WIRE (ML_WIRE.md): which worker a client handle's answers go back to. The handle is this
@@ -275,16 +275,30 @@ export function memoryKilled(reason: string, spending: boolean): string {
 
 /** Arm a kill for run `id`: when it fires, that run fails with `error` and its worker is terminated,
  *  failing anything queued behind it on that principal. */
-function killAfter(id: number, ms: number, error: string, reason: "timeout" | "start-timeout" | "stopped"): ReturnType<typeof setTimeout> {
+function killAfter(id: number, ms: number, error: string | ((why: CellCancelWhy) => string), reason: "timeout" | "start-timeout" | "stopped"): ReturnType<typeof setTimeout> {
     return setTimeout(() => {
         const entry = pending.get(id);
         if (!entry) return;   // already resolved
         pending.delete(id);
+        // A STOP's kill is the one the message can explain: read the interrupt channel AT KILL TIME and say which of
+        // the three shapes it is (CellCancelWhy). A timeout's kill carries its own sentence.
+        const why = reason === "stopped" ? stopWhyOf(entry) : undefined;
+        if (why) entry.stopWhy = why;
+        const text = typeof error === "string" || !why ? String(error) : error(why);
         // Past the cell's own code: the cancel was spending a task the cell left, which would not stop (a loop inside a
         // C function is beyond the spend's bound, python-runtime.ts). Not the cell's computation, so not "simplify".
-        entry.resolve({ ok: false, stdout: "", error: entry.spending && reason === "timeout" ? SPEND_KILLED : error, ...(reason === "stopped" ? { stopped: "restarted" as const } : {}), ...(entry.markSet ? { markSet: true as const } : {}) });
+        entry.resolve({ ok: false, stdout: "", error: entry.spending && reason === "timeout" ? SPEND_KILLED : text, ...(reason === "stopped" ? { stopped: "restarted" as const } : {}), ...(entry.markSet ? { markSet: true as const } : {}) });
         killWorker(entry.principal, reason);   // nuke the (still-busy) instance + fail any others queued behind it
     }, ms);
+}
+
+/** Why a stopped cell's kill happened, read from its worker's interrupt flag at kill time: still 2 means the
+ *  interpreter never looked at it (a C call held the thread); read to 0 means the helper read it and nothing was
+ *  raised (the script's own SIGINT handling, signalmodule.c:1898); no flag means there is no channel to read. */
+function stopWhyOf(entry: PendingEntry): CellCancelWhy {
+    const flag = workers.get(entry.principal)?.flag;
+    if (!flag) return "no-channel";
+    return Atomics.load(flag, 0) === 2 ? "unread" : "kept-running";
 }
 
 /** Tells the worker's housekeeping log what this document decided (docs/dev/housekeeping.md). The worker stamps
@@ -972,8 +986,9 @@ export function interruptBench(): { interrupted: true } | { running: false } {
 }
 
 /** Interrupt one started cell, once: SIGINT into its worker's buffer, and its worker killed with `killed` as the cell's
- *  error if it has not answered within `ms`. */
-function interruptEntry(id: number, entry: NonNullable<ReturnType<typeof pending.get>>, flag: Int32Array, ms: number, killed: string): void {
+ *  error if it has not answered within `ms`. `killed` may be a function of why the kill happened (a Stop's text says
+ *  which shape it was, see {@link CELL_STOP_KILLED}); the bench's sentence names none. */
+function interruptEntry(id: number, entry: NonNullable<ReturnType<typeof pending.get>>, flag: Int32Array, ms: number, killed: string | ((why: CellCancelWhy) => string)): void {
     if (entry.stopping) return;
     entry.stopping = true;
     Atomics.store(flag, 0, 2);   // SIGINT: `KeyboardInterrupt` at the next bytecode
@@ -981,27 +996,43 @@ function interruptEntry(id: number, entry: NonNullable<ReturnType<typeof pending
     entry.timer = killAfter(id, ms, killed, "stopped");
 }
 
-/** A cancelled cell's error when its interrupt did not land in time. */
+/** A cancelled cell's error when its interrupt did not land in time and the interpreter never LOOKED at it — still 2
+ *  at kill time: a C call held the thread, and the KeyboardInterrupt can only come when it returns. */
 export const CELL_STOP_KILLED = `Cancelled by restarting the sandbox: the cell did not answer the interrupt within ${PY_INTERRUPT_KILL_MS / 1000} s (most likely inside a C function), so this run's names are lost.`;
+
+/** A cancelled cell's error when the helper READ the interrupt (the flag was 0 at kill time) and nothing was raised:
+ *  the script's own SIGINT handling did not let `KeyboardInterrupt` out (signalmodule.c:1898 — SIG_IGN, the OS
+ *  default, or a handler that returns), so the interpreter was running the script's code and chose not to stop. */
+export const CELL_STOP_SWALLOWED = `Cancelled by restarting the sandbox: the cell took the interrupt within ${PY_INTERRUPT_KILL_MS / 1000} s but its own SIGINT handling did not let KeyboardInterrupt out, so this run's names are lost.`;
+
+/** A cancelled cell's error when there was no interrupt channel to write at all (a world without SharedArrayBuffer):
+ *  the kill is the only cancel there is, and nothing about the script can be said. */
+export const CELL_STOP_NO_CHANNEL = "Cancelled by restarting the sandbox: this sandbox has no interrupt channel, so the cell was terminated and this run's names are lost.";
+
+/** The killed cell's error text, by why the kill happened. */
+const stopKillText = (why: CellCancelWhy): string => why === "unread" ? CELL_STOP_KILLED : why === "kept-running" ? CELL_STOP_SWALLOWED : CELL_STOP_NO_CHANNEL;
 
 /**
  * Cancel a worker-hosted run's leased cell by its id (a task's cancel, a Stop, the turn's end): interrupt it, and kill its
  * sandbox if the interrupt has not ended it within PY_INTERRUPT_KILL_MS. A cell that has not started yet is interrupted
- * when it starts. Resolves once the cell has ended, with how.
+ * when it starts. Resolves once the cell has ended, with how (and, for a kill, why).
  * @param cell the service worker's id for the cell
  */
-export function interruptCell(cell: string): Promise<CellCancel> {
+export function interruptCell(cell: string): Promise<CellCancelAnswer> {
     const found = [...pending.entries()].find(([, p]) => p.cell === cell);
-    if (!found) return Promise.resolve("ended");
+    if (!found) return Promise.resolve({ how: "ended" });
     const [id, entry] = found;
     return new Promise((done) => {
         const was = entry.resolve;
-        entry.resolve = (r) => { was(r); done(r.stopped === "restarted" ? "killed" : "interrupted"); };
+        entry.resolve = (r) => {
+            was(r);
+            done(r.stopped === "restarted" ? { how: "killed", ...(entry.stopWhy ? { why: entry.stopWhy } : {}) } : { how: "interrupted" });
+        };
         const go = () => {
             const flag = workers.get(entry.principal)?.flag;
             // No buffer (a test world without SharedArrayBuffer): the kill is the only cancel there is.
-            if (!flag) { clearTimeout(entry.timer); entry.timer = killAfter(id, 0, CELL_STOP_KILLED, "stopped"); return; }
-            interruptEntry(id, entry, flag, PY_INTERRUPT_KILL_MS, CELL_STOP_KILLED);
+            if (!flag) { clearTimeout(entry.timer); entry.timer = killAfter(id, 0, stopKillText, "stopped"); return; }
+            interruptEntry(id, entry, flag, PY_INTERRUPT_KILL_MS, stopKillText);
         };
         if (entry.started) go(); else entry.stopOnStart = go;
     });
@@ -1022,7 +1053,7 @@ chrome.runtime.onMessage.addListener((msg: any, sender, sendResponse) => {
         sendResponse(entry ? { running: true, text: entry.ring ?? "" } : { running: false });
         return undefined;
     }
-    void interruptCell(msg.cell).then((how) => sendResponse({ how }));
+    void interruptCell(msg.cell).then((answer) => sendResponse(answer));
     return true;
 });
 
