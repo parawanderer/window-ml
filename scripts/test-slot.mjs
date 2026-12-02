@@ -134,16 +134,28 @@ export function skipReason(env = process.env) {
     return null;
 }
 
+/** The `ps` read under a pinned locale (and, for {@link startTime}, a pinned zone): what a record is written with. */
+function psStart(pid, tz) {
+    const env = { ...process.env, LANG: "C", LC_ALL: "C", LC_TIME: "C", ...(tz ? { TZ: tz } : {}) };
+    try { return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env }).trim() || null; }
+    catch { return null; }
+}
+
 /** A process's start time as `ps` prints it, or null when it is gone: with the pid, what tells a holder from a reuse.
  *
  * ONE LOCALE, because the field order of `lstart` follows the session's: macOS `ps` prints `Sun 22 Nov 13:45:20 2026`
  * under an en_GB locale and `Sun Nov 22 13:45:20 2026` under C/en_US, and two sessions on one machine carry different
  * LANGs. On 2026-11-22 that made every ticket one session recorded read as a REUSED pid by the next session's reap:
- * queued tickets were `abandoned` and running jobs went `lost`, freeing slots under live suites. */
-export function startTime(pid) {
-    try { return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, LANG: "C", LC_ALL: "C", LC_TIME: "C" } }).trim() || null; }
-    catch { return null; }
-}
+ * queued tickets were `abandoned` and running jobs went `lost`, freeing slots under live suites.
+ *
+ * ONE ZONE, for the same reason: `lstart` prints LOCAL time, and sessions carry their own TZ as well as their locale —
+ * one process reads `Tue Dec  1 20:25:13 2026` under TZ=UTC and `Wed Dec  2 05:25:13 2026` under TZ=Asia/Tokyo. A
+ * record written under one zone is a reused pid to a read under the other, so every read here is pinned to UTC. */
+export function startTime(pid) { return psStart(pid, "UTC"); }
+
+/** {@link startTime} under the zone this process inherited, only for reading a record written before the pin (see
+ *  {@link procLive}): those hold the writer's local time, and the pin would make every one of them hours off. */
+export function startTimeLocal(pid) { return psStart(pid, null); }
 
 /** A start time keyed so its FIELD ORDER does not matter — the day and the month name swapped is the same instant.
  *  Null when the string is not a `lstart` shape, or when both tokens are numeric (no month to order). */
@@ -199,14 +211,23 @@ export function staleWriter(state) {
  * {@link startTime}) must keep their tickets, which is why the comparison goes through {@link sameStart}. A record
  * with `startedKey` (a current copy's copy of {@link startKey}) compares the PARSED forms, so no locale text is
  * interpreted at all.
+ *
+ * A record with NO `startedKey` predates the ZONE pin: it holds the writer's local time, so the pinned read is hours
+ * off and would call a live process a reuse — the 2026-11-29 shape, from the same inherited session state the locale
+ * came from. The comparison then reads `ps` once more under this process's inherited zone and accepts THAT; the pin
+ * makes every record written from now on comparable without the second read.
  */
-export const procLive = (pid, started, probe = { alive, startTime }, startedKey = null) => {
+export const procLive = (pid, started, probe = { alive, startTime, startTimeLocal }, startedKey = null) => {
     if (!pid || !probe.alive(pid)) return false;
     if (!started && !startedKey) return true;
     const seen = probe.startTime(pid);
     if (seen == null) return true;
     const kSeen = startKey(seen);
-    return startedKey != null && kSeen != null ? kSeen === startedKey : sameStart(seen, started);
+    if (startedKey != null && kSeen != null) return kSeen === startedKey;
+    if (sameStart(seen, started)) return true;
+    if (startedKey != null) return false;
+    const local = probe.startTimeLocal?.(pid);
+    return local != null && sameStart(local, started);
 };
 
 /** The price of a run of `w` workers: its base plus the slope for each. */
@@ -464,6 +485,17 @@ export function enforceCap(j, { now = Date.now(), graceMs = KILL_GRACE_MS, kill 
 export function reap(state, probe, deps = {}, dir = slotDir()) {
     const now = new Date().toISOString(), reaped = [];
     for (const j of state.jobs) {
+        // A `lost` a REAP wrote is not a death certificate: the record keeps the pid and the start, so a read that finds
+        // the process alive at that start has found a foreign reader's mistake (a copy from another locale or zone, the
+        // 2026-11-29 shape). Left lost, its memory counts as free and the queue admits underneath a live suite, so put
+        // it back and re-join the bench (an upsert by pid). A `finish`-written lost carries `durationMs`: that is the
+        // runner's own report of the end, and is never restored.
+        if (j.state === "lost" && j.durationMs === undefined && procLive(j.pid, j.started, probe, j.startedKey)) {
+            Object.assign(j, { state: "running" });
+            delete j.endedAt; delete j.exit;
+            (deps.joinBench ?? joinBench)(j);
+            continue;
+        }
         if (j.state === "running") enforceCap(j, { graceMs: deps.killGraceMs, kill: deps.kill, cap: j.capMs ? null : (deps.timeCap ?? timeCapFor)(j.kind, dir) });
         if (j.state === "running" && !(j.termAt ? remains(j, probe) : procLive(j.pid, j.started, probe, j.startedKey))) {
             Object.assign(j, { state: j.termAt ? "timedout" : "lost", endedAt: now, exit: null });
@@ -546,15 +578,21 @@ export function batchRefusal(state, want, dir, deps = {}, shape = null, cls = un
 }
 
 /**
- * Put a job in the queue. A detached job with the same clone, command, head and working-tree hash (and, for batch, the
- * same declared workers) as one still QUEUED gets that one's ticket (`shared: true`): two sessions asking for the same
- * check get one run, with the longest `maxTimeMs` either asked for. A batch job `batchRefusal` refuses is not queued:
- * `{ refused }`, no ticket. `maxTimeMs` replaces the job's default cap (`timeCapFor`).
+ * Put a job in the queue. A detached job with the same clone, command, head, working-tree hash and recorded environment
+ * (`jobEnv`; and, for batch, the same declared workers) as one still QUEUED gets that one's ticket (`shared: true`): two
+ * sessions asking for the same check get one run, with the longest `maxTimeMs` either asked for. A batch job
+ * `batchRefusal` refuses is not queued: `{ refused }`, no ticket. `maxTimeMs` replaces the job's default cap
+ * (`timeCapFor`).
  * @param {{ cmd: string[], cwd?: string, kind?: "unit" | "e2e" | "batch", workers?: number, maxTimeMs?: number, mode?: "attached" | "detached", env?: object, dir?: string, deps?: object, tree?: object }} o
  */
 export function submit({ cmd, cwd = process.cwd(), kind = "unit", workers = 1, maxTimeMs = null, mode = "detached", env = process.env, dir = slotDir(env), deps = {}, tree = treeState(cwd) }) {
-    // A test job's key is what it was before batch existed, so an old copy's queued job is still shared.
-    const key = createHash("sha256").update(JSON.stringify([tree.clone, cmd, tree.head, tree.dirty, ...(kind === "batch" ? ["batch", workers] : [])])).digest("hex").slice(0, 16);
+    // The environment a job will RUN with is part of what it is: two submits that differ only in E2E_MODEL run different
+    // things, and sharing answered the second with the first's result (the join line only said "the same tree and
+    // command"). `jobEnv` is the subset a detached job is actually given, secrets excluded; sorted, so the hash does not
+    // depend on object order. A copy from before this key existed records the old one and no longer shares a queued job
+    // with this one, and vice versa: dedupe across versions is given up rather than run the wrong model.
+    const runEnv = JSON.stringify(Object.entries(jobEnv(env)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    const key = createHash("sha256").update(JSON.stringify([tree.clone, cmd, tree.head, tree.dirty, runEnv, ...(kind === "batch" ? ["batch", workers] : [])])).digest("hex").slice(0, 16);
     const ticket = `${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}-${randomBytes(3).toString("hex")}`;
     // The class is read from the WHOLE command: the shape is capped, and its tail may hold the test paths.
     const shape = shapeOf(cmd, tree.clone), cls = classOf(shapeOf(cmd, tree.clone, Infinity));

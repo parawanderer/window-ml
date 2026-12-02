@@ -15,7 +15,7 @@ const SLOT = path.join(ROOT, "scripts", "test-slot.mjs");
 // The bench's ledger, which a granted job joins: this file's own, set before the import reads it.
 process.env.BENCH_LEDGER_FILE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "test-slot-ledger-")), "ledger.json");
 const { ledger, register, unregister } = await import("../tests/e2e/bench/memory-budget.mjs");
-const { jobsFor, capFor, skipReason, submit, finish, exitOf, look, cancel, waitFor, acquire, waitingLine, jobEnv, procLive, startTime, startKey, sameStart, staleStart, staleWriter, priceFor, classOf, priceIn, priceAt, priceOfSizing, fitIn, shapeOf, SHAPE_MAX, BASE_DEFAULT, SLOPE_DEFAULT, SLOPE_MIN, SLOPE_MAX, grantLine, admit, minWorkersFor, maxWorkersFor, promisedBy, MAX_RUNS, BATCH_OVERRUN_MS, BATCH_MAX_WORKERS, batchRefusal, usualMsFor, timeCapFor, enforceCap, parseMaxTime, TIME_CAP_MIN_MS, TIME_CAP_FACTOR, KILL_GRACE_MS, MAX_TIME_MAX_MIN } = await import(SLOT);
+const { jobsFor, capFor, skipReason, submit, finish, exitOf, look, cancel, waitFor, acquire, waitingLine, jobEnv, procLive, startTime, startTimeLocal, startKey, sameStart, staleStart, staleWriter, priceFor, classOf, priceIn, priceAt, priceOfSizing, fitIn, shapeOf, SHAPE_MAX, BASE_DEFAULT, SLOPE_DEFAULT, SLOPE_MIN, SLOPE_MAX, grantLine, admit, minWorkersFor, maxWorkersFor, promisedBy, MAX_RUNS, BATCH_OVERRUN_MS, BATCH_MAX_WORKERS, batchRefusal, usualMsFor, timeCapFor, enforceCap, parseMaxTime, TIME_CAP_MIN_MS, TIME_CAP_FACTOR, KILL_GRACE_MS, MAX_TIME_MAX_MIN } = await import(SLOT);
 
 process.env.TEST_SLOT_POLL_MS = "50";
 process.env.TEST_SLOT_MAX_RUNS = "1";
@@ -918,6 +918,25 @@ test("startTime answers one form whatever the session's locale is", () => {
     }
 });
 
+// THE CLOCK `lstart` PRINTS IS THE SESSION'S TZ AS WELL AS ITS LOCALE. `ps -o lstart=` prints LOCAL time; startTime
+// pins LANG/LC_ALL/LC_TIME but not TZ, so one process reads `21:18:14` under TZ=UTC and `06:18:14` the NEXT DAY under
+// TZ=Asia/Tokyo. Sessions carry both, and a record written under one zone is a REUSED pid to a read under the other:
+// the same loss as the locale made on 2026-11-22 (queued tickets `abandoned`, running jobs `lost`, a slot freed under
+// a live suite), from the same kind of inherited session state.
+test("startTime answers one instant whatever the session's time zone is", () => {
+    const before = process.env.TZ;
+    try {
+        process.env.TZ = "UTC";
+        const utc = startTime(process.pid);
+        process.env.TZ = "Asia/Tokyo";
+        const tokyo = startTime(process.pid);
+        assert.ok(utc && tokyo, "both reads answer");
+        assert.equal(utc, tokyo, `one process read under two zones: ${JSON.stringify([utc, tokyo])}`);
+    } finally {
+        if (before == null) delete process.env.TZ; else process.env.TZ = before;
+    }
+});
+
 test("a start time in the other session's field order is the same instant", () => {
     assert.equal(sameStart("Sun 22 Nov 13:45:20 2026", "Sun Nov 22 13:45:20 2026"), true);
     assert.equal(sameStart("Sat  7 Nov 00:00:00 2026", "Sat Nov  7 00:00:00 2026"), true, "a one-digit day, padded either way");
@@ -1001,6 +1020,51 @@ test("the queue names a stale writer once per folder, and reaps the folder as ev
     writeQueue(clean, [holder(process.pid, "Sat Nov 29 14:07:28 2026")]);
     look("held", { dir: clean, deps: { ...deps, warn: (s) => quiet.push(s) } });
     assert.deepEqual(quiet, []);
+});
+
+// A VERDICT OF `lost` IS NOT A DEATH CERTIFICATE, AND A CURRENT COPY CAN SEE THE ERROR. The record keeps the pid and
+// the start, so a read that finds the process ALIVE at that start has found a foreign reader's mistake — the
+// 2026-11-29 14:07:28Z shape, where a copy from before 2026-11-22 compared raw text and marked two live suites lost.
+// Left `lost`, the memory is counted as free and the queue admits runs underneath the live suite; the record is
+// reap-written (no `durationMs`), and that is the one a read may put back. A `finish`-written `lost` says the runner
+// itself reported the end, and is never restored.
+test("a job marked lost whose process is provably the same one still running is put back", () => {
+    const dir = tmpDir(), started = startTime(process.pid);
+    writeQueue(dir, [holder(process.pid, started, { state: "lost", endedAt: new Date().toISOString(), exit: null })]);
+    const q = look("held", { dir });
+    assert.equal(q.job.state, "running", "the process is alive at its recorded start: a foreign reader's `lost`, not a death");
+});
+// THE OTHER TWO KINDS OF `lost` ARE NOT OURS TO UNDO. A `finish`-written lost is the runner's own report of the end, and
+// carries `durationMs`; and a record whose pid is alive at a DIFFERENT start names a reused pid, not this process.
+test("a lost the runner's finish wrote is its report, and is not restored", () => {
+    const dir = tmpDir();
+    writeQueue(dir, [holder(process.pid, startTime(process.pid), { state: "lost", endedAt: new Date().toISOString(), exit: null, durationMs: 5_000 })]);
+    assert.equal(look("held", { dir }).job.state, "lost");
+});
+
+test("a lost whose pid is alive at another start is a reused pid, and is not restored", () => {
+    const dir = tmpDir();
+    writeQueue(dir, [holder(process.pid, "Mon Jan  1 00:00:00 2001", { state: "lost", endedAt: new Date().toISOString(), exit: null })]);
+    assert.equal(look("held", { dir }).job.state, "lost");
+});
+
+// THE UPGRADE: A QUEUE WRITTEN BY THE OLD CODE UNDER A NON-UTC ZONE. Every record from before the zone pin holds the
+// writer's local time and no `startedKey`, so the new code's pinned read is hours off. It reads once more under the zone
+// it inherited, which in the session that upgrades is the writer's own zone: a live job stays running, and a dead one
+// is still reaped (the second read must not resurrect it).
+test("a queue written under a non-UTC zone, read after the upgrade: live stays running, dead is reaped", () => {
+    const before = process.env.TZ, dir = tmpDir(), dead = deadPid();
+    try {
+        process.env.TZ = "Asia/Tokyo";
+        const started = startTimeLocal(process.pid);   // what the old code recorded: local time, no startedKey
+        assert.ok(started, "the old code's read answers");
+        assert.notEqual(started, startTime(process.pid), "the fixture is from another zone: the pinned read differs");
+        writeQueue(dir, [holder(process.pid, started), holder(dead, started, { ticket: "gone" })]);
+        assert.equal(look("held", { dir }).job.state, "running", "the writer's zone is the reader's inherited zone");
+        assert.equal(look("gone", { dir }).job.state, "lost", "a dead pid stays dead under the second read");
+    } finally {
+        if (before == null) delete process.env.TZ; else process.env.TZ = before;
+    }
 });
 
 // --- after a run dies by a signal: one run, not a wave ---
@@ -1109,6 +1173,20 @@ test("a detached job is shared only while queued, and only for the same clone, c
     finish("held", 0, { dir, deps });
     assert.equal(look(one.ticket, { dir, deps }).job.state, "running");
     assert.equal(submit({ cmd: ["npm", "test"], dir, deps, tree: tree() }).shared, false, "once it runs, a new submit queues again");
+});
+
+// TWO SUBMITS THAT DIFFER ONLY IN AN E2E_* VARIABLE RUN DIFFERENT THINGS. The key carried clone, command, head and tree
+// but not the environment, so a submit with E2E_MODEL=B joined a queued run of E2E_MODEL=A and answered B's question
+// with A's result; the join line only said "the same tree and command". The environment a detached job is recorded with
+// (`jobEnv`: the names and prefixes it is GIVEN) is part of what the run is.
+test("a submit differing only in an environment variable a run reads is not shared", () => {
+    const dir = tmpDir(), deps = { memory, spawnJob: () => ({ pid: process.pid, started: startTime(process.pid) }) };
+    writeQueue(dir, [holder(process.pid, startTime(process.pid))]);
+    const a = submit({ cmd: ["npm", "test"], dir, deps, tree: tree(), env: { ...process.env, E2E_MODEL: "a" } });
+    const b = submit({ cmd: ["npm", "test"], dir, deps, tree: tree(), env: { ...process.env, E2E_MODEL: "b" } });
+    const c = submit({ cmd: ["npm", "test"], dir, deps, tree: tree(), env: { ...process.env, E2E_MODEL: "a" } });
+    assert.notEqual(b.ticket, a.ticket, "a different model is a different run");
+    assert.equal(c.ticket, a.ticket, "the same environment still shares");
 });
 
 // --- detached jobs, with real processes ---
