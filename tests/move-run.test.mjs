@@ -283,7 +283,7 @@ test("a moved run's next turn tells the model, once, as a system note naming the
     await nextTurn(r);
     const notes = movedNotes(r.lastBody());
     assert.equal(notes.length, 1, "one note");
-    assert.match(notes[0].content, /from tab "Site" \(https:\/\/site\.example\/page\) to tab "Other" \(https:\/\/other\.example\/doc\)/);
+    assert.match(notes[0].content, /from the tab at https:\/\/site\.example\/page to the tab at https:\/\/other\.example\/doc;/);
     await nextTurn(r, "and again");
     assert.equal(movedNotes(r.lastBody()).length, 1, "the note is in the history once, not told again on the turn after");
 });
@@ -639,7 +639,7 @@ test("the model is told at the step after a live move, once, as a system note, a
     const bodies = modelBodies(r.bg).slice(before);
     assert.ok(bodies.length >= 2, "the turn asked the model again after the held call");
     assert.equal(movedNotes(bodies[0]).length, 1, "the request right after the step that was out carries the note");
-    assert.match(movedNotes(bodies[0])[0].content, /from tab "Site" \(https:\/\/site\.example\/page\) to tab "Other" \(https:\/\/other\.example\/doc\)/);
+    assert.match(movedNotes(bodies[0])[0].content, /from the tab at https:\/\/site\.example\/page to the tab at https:\/\/other\.example\/doc;/);
     assert.equal(movedNotes(bodies.at(-1)).length, 1, "it stays in the history once");
     const earlier = modelBodies(r.bg).slice(0, before);
     assert.ok(earlier.every((b) => movedNotes(b).length === 0), "no request before the move carried it");

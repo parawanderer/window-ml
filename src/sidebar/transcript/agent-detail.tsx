@@ -60,6 +60,7 @@ import type { AgentTurnGroup } from "../debug-reducer";
 import { ApprovalRow } from "./approval-row";
 import { useRawView } from "../raw-view";
 import { useHeightEase } from "../ease-height";
+import { afterOwnAnimations } from "../after-animations";
 
 // A Jupyter-style In:/Out: block: a gutter label + content, collapsible on its
 // own (a grey inline preview shows when collapsed). If a descriptor targets THIS
@@ -530,8 +531,8 @@ export function ToolStep({ st, hash, slot }: { st: AgentStep; hash?: string; slo
         // conjure the card back.
         // A CODE STEP STAYS OPEN while it runs: the program it starts (an `ml.sh` inside the cell) asks next, and a card
         // over a collapsed row does not say which code wants it. It folds when the step settles (`closeOnSettle`).
-        if (focusMode.value && codeOf(st) && st.pending) { closeOnSettle.current = true; setExpanded(true); setFading(true); setTimeout(() => setFading(false), 220); }
-        else if (focusMode.value) { noteFold(400); setFading(true); close(() => { setFading(false); setExpanded(false); }); }
+        if (focusMode.value && codeOf(st) && st.pending) { closeOnSettle.current = true; setExpanded(true); setFading(true); }
+        else if (focusMode.value) { noteFold(400); setFading(true); close(() => setExpanded(false)); }
         else setExpanded(true);
         if (hash && st.seq != null) decidedSteps.add(stepKey(hash, st.seq));
         void decideGate(st, hash!, st.seq!, ok, persist, feedback);   // fetch_url: grant its host in-gesture, then post
@@ -539,6 +540,9 @@ export function ToolStep({ st, hash, slot }: { st: AgentStep; hash?: string; slo
     };
     // When a step starts awaiting approval, scroll it into view so a gate mid-run isn't missed.
     const approveRef = useRef<HTMLDivElement>(null);
+    // The CARD LEAVES WHEN ITS OWN FOLD HAS RUN, not on a clock (`afterOwnAnimations`): a 220 ms timer under a 400 ms fold took it
+    // away half-folded on a loaded machine, the cell jumping by what was left of it. With nothing animating it leaves at once.
+    useEffect(() => fading ? afterOwnAnimations(approveRef.current, () => setFading(false)) : undefined, [fading]);
     // Reveal a new approval prompt ONLY when the user has scrolled up to read — if they're parked at
     // the bottom, App's stick-to-bottom pins to the true bottom (this scrollIntoView would fight it:
     // block:"nearest" lands shy of the bottom AND its scroll event flips `atBottom` false, defeating
