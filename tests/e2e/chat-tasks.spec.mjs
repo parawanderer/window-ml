@@ -242,6 +242,21 @@ test("feed: nothing is asked while the document is hidden, and asking resumes wh
     await page.close();
 });
 
+test("feed: a request in flight when the document hides schedules no next one when it answers", async () => {
+    const { page, errors } = await open("#/tasks");
+    await expect(page.locator(".task-row")).toHaveCount(8);
+    const first = await listed(page);
+    await page.evaluate(() => { const t = globalThis.__chatTasks; t.hold = new Promise((r) => { globalThis.__releaseList = r; }); });
+    await expect.poll(() => listed(page), { timeout: 5000 }).toBeGreaterThan(first);
+    await page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); });
+    await page.evaluate(() => { globalThis.__chatTasks.hold = null; globalThis.__releaseList(); });
+    const held = await listed(page);
+    await page.waitForTimeout(2600);
+    expect(await listed(page), "the held request answered while hidden: no poll after it").toBe(held);
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
 test("feed: nothing is asked once the list is gone: the summary closed, or the page left", async () => {
     const { page, errors } = await open(`#/s/${encodeURIComponent(WAITING)}/summary/tasks`);
     await expect(page.locator(".chat-dialog .task-row")).toHaveCount(4);

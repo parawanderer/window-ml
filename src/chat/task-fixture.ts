@@ -66,6 +66,8 @@ export interface FixtureTaskService {
     listed: number;
     /** the runtime's clock less this one's, for `at`: a skewed runtime */
     skewMs: number;
+    /** while set, each list waits for it before answering: a request held in flight */
+    hold: Promise<void> | null;
 }
 
 /**
@@ -77,8 +79,8 @@ export interface FixtureTaskService {
  */
 export function fixtureTaskService(runtime: string, rows: TaskRow[], clock: () => number = Date.now): FixtureTaskService {
     const svc: FixtureTaskService = {
-        runtime, rows, calls: [], unconfirmed: new Set(), listed: 0, skewMs: 0,
-        list: async () => { svc.listed++; return { rows: svc.rows.map((r) => ({ ...r, owner: { ...r.owner } })), at: clock() + svc.skewMs }; },
+        runtime, rows, calls: [], unconfirmed: new Set(), listed: 0, skewMs: 0, hold: null,
+        list: async () => { svc.listed++; if (svc.hold) await svc.hold; return { rows: svc.rows.map((r) => ({ ...r, owner: { ...r.owner } })), at: clock() + svc.skewMs }; },
         cancel: async (session, run, id) => {
             svc.calls.push({ session, run, id });
             const r = svc.rows.find((x) => x.owner.session === session && x.owner.run === run && x.id === id);
