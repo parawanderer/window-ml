@@ -1,0 +1,136 @@
+"use strict";
+// A CDP exec holds its tab's debugger attachment: the idle timer (20 s) must not detach under a pending Runtime.evaluate
+// (a detach rejects it at once while the page's script runs on), and the main-world exec is awaited at most 120 s.
+// Exercises sw-cdp.ts directly against a mocked chrome.debugger and node:test's mock timers.
+import { test, mock, afterEach } from "node:test";
+import assert from "node:assert";
+
+const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
+const WRAPPED = { result: { value: { __mlWrapped: true, v: "42", logs: [] } } };
+
+/** A chrome.debugger mock recording detaches. Each Runtime.evaluate returns a promise the test settles through `evals`
+ *  (or never, if it does not). */
+function mockChrome(tabId) {
+    const detaches = [];
+    const evals = [];
+    const listeners = new Set();
+    globalThis.chrome = {
+        permissions: { contains: async () => true },
+        webNavigation: { getFrame: async () => ({ documentId: "doc-7", frameId: 0 }) },
+        debugger: {
+            attach: async () => {},
+            detach: async (t) => { detaches.push(t.tabId); },
+            onDetach: { addListener: () => {} },
+            onEvent: { addListener: (fn) => listeners.add(fn), removeListener: (fn) => listeners.delete(fn) },
+            sendCommand: async (target, method) => {
+                if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "F1" } } };
+                if (method === "Runtime.enable") { [...listeners].forEach(fn => fn({ tabId }, "Runtime.executionContextCreated", { context: { id: 1, auxData: { isDefault: true, frameId: "F1" } } })); return undefined; }
+                if (method !== "Runtime.evaluate") return undefined;
+                return new Promise((resolve) => evals.push(resolve));
+            },
+        },
+    };
+    return { detaches, evals };
+}
+
+let tabs = [];
+afterEach(async () => {
+    const { releaseDebugger } = await import("../src/sw/sw-cdp.ts");
+    tabs.forEach(releaseDebugger);
+    tabs = [];
+    mock.timers.reset();
+});
+const setup = async (tabId) => {
+    tabs.push(tabId);
+    mock.timers.enable({ apis: ["setTimeout"] });
+    return { ...mockChrome(tabId), ...(await import("../src/sw/sw-cdp.ts")) };
+};
+const tick = async (ms) => { mock.timers.tick(ms); await flush(); };
+
+// --- the idle detach still fires after a standalone CDP op ---
+
+test("a standalone CDP op's idle detach fires at 20 s, not before", async () => {
+    const { detaches, ensureDebuggerAttached, touchDebugger } = await setup(101);
+    await ensureDebuggerAttached(101);
+    touchDebugger(101);   // what cdpClick ends with (it needs setClickHide, so the touch is driven directly)
+    await tick(19_900);
+    assert.equal(detaches.length, 0);
+    await tick(100);
+    assert.deepEqual(detaches, [101]);
+});
+
+// --- a pending exec is not detached under ---
+
+test("a cdpEval pending 25 s after an earlier op armed the idle timer is not detached and returns its value", async () => {
+    const { detaches, evals, touchDebugger, cdpEval } = await setup(102);
+    touchDebugger(102);   // an earlier exec's end armed the idle timer
+    const p = cdpEval(102, "doc-7", "1+1");
+    await flush();
+    assert.equal(evals.length, 1, "the evaluate is pending");
+    await tick(25_000);
+    assert.equal(detaches.length, 0, "the hold stopped the idle timer");
+    evals[0](WRAPPED);
+    const r = await p;
+    assert.ok("ok" in r);
+    assert.equal(r.value, "42");
+    await tick(20_000);
+    assert.equal(detaches.length, 1, "the touch after the release re-armed the idle timer");
+});
+
+// --- the cap ends a call that never settles ---
+
+test("a cdpEval that never settles ends at the 120 s cap, saying it is no longer awaited, and the idle detach follows", async () => {
+    const { detaches, cdpEval, CDP_EXEC_CAPPED_TEXT, CDP_EXEC_CAP_MS } = await setup(103);
+    assert.equal(CDP_EXEC_CAP_MS, 120_000);
+    let settled;
+    const p = cdpEval(103, "doc-7", "while(true){}").then(r => (settled = r));
+    await flush();
+    await tick(119_900);
+    assert.equal(settled, undefined, "still pending just before the cap");
+    assert.equal(detaches.length, 0, "no idle detach under the hold");
+    await tick(100);
+    await p;
+    assert.deepEqual(settled, { error: CDP_EXEC_CAPPED_TEXT });
+    assert.match(CDP_EXEC_CAPPED_TEXT, /no longer awaited/);
+    assert.match(CDP_EXEC_CAPPED_TEXT, /may still be running/);
+    assert.doesNotMatch(CDP_EXEC_CAPPED_TEXT, /stopped/);
+    assert.equal(detaches.length, 0, "the idle timer starts at the cap");
+    await tick(20_000);
+    assert.deepEqual(detaches, [103]);
+});
+
+// --- releaseDebugger drops the holds ---
+
+test("releaseDebugger during a hold detaches at once, and the exec's later release adds no second detach", async () => {
+    const { detaches, evals, releaseDebugger, cdpEval } = await setup(104);
+    const p = cdpEval(104, "doc-7", "1+1");
+    await flush();
+    releaseDebugger(104);   // the run's end / Stop
+    await flush();
+    assert.deepEqual(detaches, [104]);
+    evals[0](WRAPPED);
+    await assert.doesNotReject(p);
+    await tick(20_000);
+    assert.equal(detaches.length, 1, "the touch on an unattached tab detaches nothing more");
+});
+
+// --- holds count ---
+
+test("with two holds on a tab, releasing one keeps the idle timer stopped; releasing both and touching re-arms it", async () => {
+    const { detaches, ensureDebuggerAttached, holdDebugger, touchDebugger } = await setup(105);
+    await ensureDebuggerAttached(105);
+    const a = holdDebugger(105);
+    const b = holdDebugger(105);
+    touchDebugger(105);
+    a();
+    a();   // idempotent: does not drop the other hold
+    touchDebugger(105);
+    await tick(25_000);
+    assert.equal(detaches.length, 0);
+    b();
+    touchDebugger(105);
+    await tick(19_900);
+    assert.equal(detaches.length, 0);
+    await tick(100);
+    assert.deepEqual(detaches, [105]);
+});
