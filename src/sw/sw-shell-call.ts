@@ -14,7 +14,7 @@ import type { EffectsData } from "../effects";
 import type { ShCallSpan, ShUnasked } from "../contract";
 import type { TokenStore } from "../pointers/token-pipe";
 import { bytesOf, HostError, hostTakesEnvelope, READ_CHUNK, type HostClient, type HostPutFacts, type HostEnvelope, type HostFacts, type HostStream } from "../shell/host-protocol";
-import { credentialFor, envelopeFor, isShipped, factsFlavour, flavourReplan, envelopeMismatch, envelopeText, manifestFor, manifestsFor, parseShRun, planSpawn, protectedChangesText, shFacts, shOut, shOutcome, shResult, wireCodeOf, REVEALS_CAUSE, revealsAllowOf, revealsListed, ShRefused, SH_HEAD_BYTES, SH_HOST_TIMEOUT_MS, SH_LEASE_MS, type ShFacts, type ShOut, type ShResult, type ShRunRequest } from "../shell/sh-call";
+import { credentialFor, envelopeFor, isShipped, factsFlavour, flavourReplan, envelopeMismatch, envelopeText, manifestFor, manifestsFor, parseShRun, planSpawn, protectedChangesText, shFacts, shOut, shOutcome, shResult, wireCodeOf, REVEALS_CAUSE, revealsAllowOf, revealsListed, ShRefused, SH_HEAD_BYTES, SH_HOST_TIMEOUT_MS, SH_LEASE_MS, type ShFacts, type ShOut, type ShResult, type ShRunRequest, utf8CutTail } from "../shell/sh-call";
 import { OUTPUT_CAP } from "../contract/contract-pointers";
 import { detachedCapMs, detachTask, type TailAnswer, type TaskOutcome } from "./sw-tasks";
 import { toolToken } from "../util";
@@ -31,6 +31,7 @@ import { ASKED_TAIL_CHARS, PEEK_DEFAULT_BYTES, peekBytesFor, peekDetail } from "
 import { forModel } from "./sw-scrub";
 import { registryReady, registrySubsNow } from "./sw-secret-registry";
 import { cutsInJson, heldTail, margin, scrubRange, shiftCuts, tokenTail, type RedactionCut, type RegistrySub } from "../secret-registry";
+import { scrubMarkerEnds } from "../secret-scrub";
 import { holdOutput, shellHost, ShellUnavailable, withShell, type ShellHost } from "./sw-shell";
 import { hideRuleWords, spawnBound } from "./sw-spawn";
 import { manifestsReady, storedManifests } from "./sw-manifests";
@@ -637,13 +638,27 @@ async function keep(ctx: ShCallContext, h: ShellHost, s: HostStream, f: ShFacts)
 async function scrubbedHead(out: ShOut, head: Uint8Array, size: number, counted: (c: Record<string, number>) => void): Promise<ShOut> {
     if (out.error !== undefined || !head.length || binaryKind(head)) return out;
     const whole = head.length >= size;
-    const s = await forModel(new TextDecoder("utf-8", { fatal: false }).decode(head));
+    // A cut head stops before a character the cut split (utf8CutTail), and holds back a tail that begins a registered
+    // form or a GitHub token. Its note names the RAW offset where its text ends, so a read from there skips nothing.
+    const body = whole ? head : head.subarray(0, head.length - utf8CutTail(head));
+    const raw = new TextDecoder("utf-8", { fatal: false }).decode(body);
+    const s = await forModel(raw);
     counted(s.counts);
     let text = s.text;
     let kept = text.length;
     if (!whole) {
         kept = text.length - Math.max(heldTail(text, registrySubsNow()), tokenTail(text));
-        text = `${text.slice(0, kept)}… [first ${head.length} of ${size} bytes]`;
+        // The held characters are WITHHELD from the head's text either way: shown, they would let a form's front through.
+        // They are the raw text's own end exactly when no replacement ends after `kept` (the registry's from its cuts,
+        // the token's and the config's by their markers). Then their UTF-8 bytes are the raw bytes they stand for, and N
+        // is where those bytes start, so a read from N gives them back. Otherwise (a form that starts with a marker's
+        // last characters) there is no raw offset for them: N is the body's end, and what they stand for is lost to a
+        // read from N, never shown and never doubled.
+        const held = text.slice(kept);
+        const ends = [...s.cuts.map(([at, name]) => at + `[REDACTED:${name}]`.length), ...scrubMarkerEnds(text)];
+        const rawTail = !ends.some((e) => e > kept);
+        const n = body.length - (rawTail ? new TextEncoder().encode(held).length : 0);
+        text = `${text.slice(0, kept)}… [first ${n} of ${size} bytes]`;
     }
     const scrubbed = { ...out, text };
     // Kept beside the stream, never on it: the script gets the text and its markers, and only the worker follows them.
