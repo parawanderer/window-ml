@@ -130,9 +130,9 @@ export function ComposerModelBar() {
  *   {"hash": "d4", "title": "Fill in the expense form", "url": "https://shop.example.com/expenses", "lastTs": 1799500000000, "held": false},
  *   {"hash": "e5", "title": "Watch the build log", "url": "https://ci.example.com/builds/42", "lastTs": 1799999900000, "held": true, "running": true}]}}
  * @group card
- * @param props.bring for the gallery: open on the bring list with these rows (read against `now`) instead of the task input
+ * @param props.bring for the gallery: open on the bring list with these rows (read against `now`, searched for `query`) instead of the task input
  */
-export function ComposerCard({ bring }: { bring?: { rows: Bringable[]; now?: number } } = {}) {
+export function ComposerCard({ bring }: { bring?: { rows: Bringable[]; now?: number; query?: string } } = {}) {
     // A refused start comes back with what it took (`startRefused`): the text, the files and the reason, read once.
     const [back] = useState(() => { const d = composerDraft.peek(); composerDraft.value = null; return d?.refusal !== undefined ? d : null; });
     const [text, setText] = useState(back?.text ?? "");
@@ -147,8 +147,8 @@ export function ComposerCard({ bring }: { bring?: { rows: Bringable[]; now?: num
     // Registered values in the draft (SECRET_HANDLES.md): chips with "send as is"; a detection never blocks the send.
     const scan = useTurnScan(text, att.docs, appendTo);
     const budget = composerMaxSteps.value;   // the step budget (persists across opens)
-    // "Bring a session here" (MOVE_RUN.md): the body lists this browser's sessions instead of the task input. A new task
-    // only, and only where the surface sits in a tab (the HUD).
+    // "Move session" (MOVE_RUN.md, "bring a session here"): the body lists this browser's sessions instead of the
+    // task input, chosen by the header's second tab. A new task only, and only where the surface sits in a tab (the HUD).
     const [bringing, setBringing] = useState(!!bring);
     const canBring = target.mode === "new" && !!services().bringHere;
     const ref = useRef<HTMLTextAreaElement>(null);
@@ -202,14 +202,24 @@ export function ComposerCard({ bring }: { bring?: { rows: Bringable[]; now?: num
         <div class="card-app" data-rev={rev.value}>
             <div class="card-head">
                 <span class="card-bot" aria-hidden="true">🤖</span>
-                <span class="card-head-txt" title={appendRun ? (appendRun.title || promptLine(appendRun.task || "", appendRun.taskDisplay)) : undefined}>
-                    {target.mode === "append" ? (appendRun?.status === "pending" ? "Steer this run" : "Add to run") : "New task"}
-                </span>
+                {canBring || bringing ? (
+                    // What the card is for, as two tabs: the header names the mode it is in, and is where it is switched.
+                    <div class="card-mode" role="tablist" aria-label="What to do on this page">
+                        <button type="button" role="tab" class={`card-mode-tab${bringing ? "" : " on"}`} aria-selected={!bringing}
+                            onClick={() => setBringing(false)}>New task</button>
+                        <button type="button" role="tab" class={`card-mode-tab card-mode-bring${bringing ? " on" : ""}`} aria-selected={bringing}
+                            onClick={() => setBringing(true)}>Move session</button>
+                    </div>
+                ) : (
+                    <span class="card-head-txt" title={appendRun ? (appendRun.title || promptLine(appendRun.task || "", appendRun.taskDisplay)) : undefined}>
+                        {target.mode === "append" ? (appendRun?.status === "pending" ? "Steer this run" : "Add to run") : "New task"}
+                    </span>
+                )}
                 <span class="sp" />
-                {target.mode === "append" ? null : <ComposerModelBar />}
+                {target.mode === "append" || bringing ? null : <ComposerModelBar />}
                 <button class="card-x" aria-label="Cancel" title="Cancel" onClick={close}>✕</button>
             </div>
-            {bringing ? <div class="card-body card-body-bring"><BringHereList onDone={close} onBack={() => setBringing(false)} rows={bring?.rows} now={bring?.now} /></div> : <>
+            {bringing ? <div class="card-body card-body-bring"><BringHereList onDone={close} rows={bring?.rows} now={bring?.now} query={bring?.query} /></div> : <>
             <div class="card-body">
                 {el ? <ElementPill ctx={el} onRemove={() => (composerElement.value = null)} /> : null}
                 <ThumbStrip imgs={att.imgs} loading={att.loading} onRemove={att.remove} />
@@ -231,7 +241,6 @@ export function ComposerCard({ bring }: { bring?: { rows: Bringable[]; now?: num
             <div class="card-foot card-cmp-foot">
                 <input ref={att.fileRef} type="file" accept={att.fileAccept} multiple style="display:none"
                     onChange={e => { att.addFiles((e.target as HTMLInputElement).files); (e.target as HTMLInputElement).value = ""; }} />
-                {canBring ? <button type="button" class="card-bring-open" onClick={() => setBringing(true)}>Bring a session here</button> : null}
                 <button class="tt cbtn" onClick={() => att.fileRef.current?.click()} aria-label={att.canFiles ? "Attach a file" : "Attach an image"}>＋<span class="tt-pop left above" role="tooltip">{att.canFiles ? "Attach an image or a text file (or paste or drop one)" : "Attach an image (or paste one)"}</span></button>
                 <span class="card-cmp-hint"><kbd class="kb">↵</kbd> send · <kbd class="kb">esc</kbd> cancel</span>
                 <span class="sp" />
