@@ -6,9 +6,10 @@
 `python_exec` cell (#1642, ffbaf0d8), with the `task` tool (`src/tools/task-tool.ts`) and `ml.current.tasks`; rule 4a,
 a page change (#1751, bf6c7f3e); rule 4b slices A to D: a task outlives its turn (#1810, 159fe160), a durable task
 table and the cap setting (#1854, 43f88825), a finished task starts a turn (#1929, a9bca8b2), the lifetimes in the
-prompt (#1942, 642b4691), and slice E, the HUD task mark (#2082). How each works:
-[`docs/dev/async-calls.md`](../dev/async-calls.md). Not built: mode 1 on `exec`, modes 2 and 3, the no-tab state on
-the chat page, and the sign-in flow
+prompt (#1942, 642b4691), and slice E, the HUD task mark (#2082); the chat page's no-tab state and task mark; the
+release of a run whose tab closed (points 1 to 7, the last #2232); and pieces 1 and 3 of the sign-in flow, a running task's
+tail gets a pointer and the worked example in `agent_api_docs` (2026-12-02). How each works: [`docs/dev/async-calls.md`](../dev/async-calls.md). Not built: mode 1
+on `exec` and on a fetch, modes 2 and 3, the task list and its cancel, and piece 2 of the sign-in flow
 ("A detached call that asks the person to sign in"). This is the one place the design lives. The memories, the
 open-topics map and the specs that touch a piece of it point here, and a build of any mode starts from this file.
 
@@ -345,9 +346,9 @@ inbox at the next turn boundary, as a steer does, labelled with the id.
    inspects more with `tail(id, { lines })` on the handle, and the full capped output is a value it can point at, as
    a tool's large result is today.
 
-## A detached call that asks the person to sign in (proposed 2026-11-20, Shane's ruling; not built)
+## A detached call that asks the person to sign in (proposed 2026-11-20, Shane's ruling; pieces 1 and 3 built 2026-12-02)
 
-**Status: proposed, assigned to the async lane as a spec only; nothing below is built.** A device-flow login
+**Status: pieces 1 and 3 built (2026-12-02); piece 2 not (another lane's).** A device-flow login
 (`gh auth login`, `huggingface-cli login`, a cloud CLI's device login, a Python library's device flow over the network)
 prints a link and a code, then polls until the person approves. It needs no stdin, so none of
 [`SHELL_INTERACTIVE.md`](SHELL_INTERACTIVE.md) applies. It outlives its lease and detaches (mode 1). The model reads
@@ -363,31 +364,40 @@ Every claim about today below is marked **checked** (file and line, read on main
 
 **Today (checked).** `task` is declared `citable: false` (`src/tools/tool-registry.ts:105`), so its schema gets no
 `token` parameter (`src/sw/builtin-texts.ts:42`). The loop mints a pointer for a step only when it is citable
-(`src/agent/agent-loop.ts:1224`). For `task`, that means only when its answer carries a stored whole (`textValue`),
+(`citable`, `src/agent/agent-loop.ts`). For `task`, that means only when its answer carries a stored whole (`textValue`),
 and `tail` stores one only when a stream is past `ASKED_TAIL_CHARS` (8,192 characters per stream, not bytes,
 `src/shell/sh-tail.ts:17`). The paths are `peekTail` (`src/sw/sw-shell-call.ts:245-254`) and `pyTail`
 (`src/sw/sw-python-task.ts:113-123`), entered from `src/sw/sw-tasks.ts:602-608`. Even then the model sees the id only
-through `cutNote` (`agent-loop.ts:365`). An uncut tail, which is what a sign-in prompt is, has no pointer. A detached
-call's own result has a pointer only when cut (`taskPointer`, `agent-loop.ts:940-947`). Nothing has a `pointer`
+through `cutNote` (`agent-loop.ts`). An uncut tail, which is what a sign-in prompt is, has no pointer. A detached
+call's own result has a pointer only when cut (`taskPointer`, `agent-loop.ts`). Nothing has a `pointer`
 field; the detach answer is a sentence plus the tail (`pyDetachedText`, `sw-python-task.ts:66-74`; `detachedText`,
 `sw-shell-call.ts:274-281`).
 
-**Proposed.**
-- **Every `task` tail of a RUNNING task is citable.** The step mints a pointer through the generic path
-  (`tokenStore.note`, `agent-loop.ts:1279`) whose `out` is the snapshot exactly as the model was shown it, after
-  `forModel`'s scrub (`sw-tasks.ts:607-608`). A cut tail keeps today's stored whole as the pointer's value. An uncut
-  one stores no value-store row: the snapshot is in the pointer's `out`, as any small citable output is. A tail of a
-  task that has ended is not new data (it is the stored result) and mints nothing new.
-- **The answer names the pointer on every such tail**, not only on `token: true`, in one line beside the snapshot:
-  `[this output is @tool:<id>; to show it to the person, embed ![label](@tool:<id>:out) in your answer, never retype it]`.
-  That is 117 characters, about 29 tokens at four characters a token (not measured against a backend). It is paid
-  on each tail of a running task only. A cut tail's `cutNote` and this line are one line, not two.
-- **The snapshot is frozen at read time.** A later tail mints another pointer and never changes this one, so an
-  embedded snapshot shows the person exactly what the model read. A program cannot swap the link after the model
-  read it. The log and the exports carry the same text, the rule that the log shows what the model saw.
+**Built (2026-12-02).** What was "today" above is the state before it.
+- **Every `task` tail of a RUNNING task is citable.** The answer carries `cite: <task id>` (`ToolResult.cite`), set by
+  `taskAction` only on the program's OUTPUT (an executor returns output as a `TailAnswer` and its own notice, such as
+  "it has just ended", as a plain string, which is not cited). The loop honours `cite` only for a builtin the worker
+  runs (`WORKER_BUILTINS`), never for a site's tool, a hub-relayed one or a page's delegated answer, and the worker's
+  run host passes it only on an envelope the worker built itself. The step mints a pointer through the generic path
+  (`tokenStore.note`) whose `out` is the snapshot exactly as the model was shown it, after `forModel`'s scrub. A cut
+  tail's pointer value is the whole capped stream the peek returned, stored in the value store. An uncut one stores no value-store row: the snapshot is in
+  the pointer's `out`, as any small citable output is. A tail of a task that has ended is not new data (it is the
+  stored result) and mints nothing new; nor do `await` and `cancel`. With tool tokens off, nothing changes. An
+  `Error:` line in the program's output is data, so it does not withhold the pointer as it would a failed call's.
+- **The answer names the pointer on every such tail**, not only on `token: true`, with the embed line `token: true`
+  already uses, unchanged (ruled 2026-12-02: one wording for one action):
+  `[output token @tool:<id> — EMBED this exact output in your final answer with image syntax: ![label](@tool:<id>:out) (use ":in" for the call/code). It expands in place; don't retype it.]`.
+  About 47 tokens, paid on each tail of a running task only. A cut tail shows two lines, `cutNote`'s and this one, as
+  a cut `token: true` output already does: merging them would change the `token: true` path too, for a saving of a
+  few tokens on a rare case.
+- **The snapshot is frozen at read time.** A later tail that differs mints another pointer and never changes this one,
+  so an embedded snapshot shows the person exactly what the model read. A program cannot swap the link after the
+  model read it. A tail byte-identical to the LAST one cited for the same task reuses that pointer's id and stores
+  nothing new, so a model polling a quiet program does not fill the store; back to an older text, or another task's
+  same text, mints anew. The log and the exports carry the same text, the rule that the log shows what the model saw.
 - **The pipe selects the lines.** The model embeds only the relevant lines by reading the pointer through
   `dereference` with a pipe, e.g. `grep -A2 -i 'https\|code'`. That mints a VIEW pointer and names it for embedding
-  (`agent-loop.ts:609`; `PIPE_CMDS`, `src/pointers/text-pipe.ts:22`: `grep` with `-A/-B/-C`, `head -n`, `tail -n`; there
+  (`mintView`, `agent-loop.ts`; `PIPE_CMDS`, `src/pointers/text-pipe.ts:22`: `grep` with `-A/-B/-C`, `head -n`, `tail -n`; there
   is no line-range verb, `head -n B | tail -n K` is the form `cutNote` teaches). Checked: the pipe composes this way
   today. Guessed: whether the embed syntax itself takes a pipe; the spec does not rely on it.
 - **Lifetime: the session's, until a worker eviction** (`docs/dev/state.md`, "Lost on a worker eviction"). The pointer
@@ -396,9 +406,10 @@ field; the detach answer is a sentence plus the tail (`pyDetachedText`, `sw-pyth
   (`releaseSessionTokens`, `:670`). Checked: for an `ml.sh` call the open native port keeps the worker alive while the
   call runs (rule 4b, "Durable"). A detached cell does not, so between turns the worker can be evicted (about 30 s idle)
   and the model's pointer then dangles, as every pointer does. The flow needs the pointer only within the turn that
-  embeds it. The answer's expansion is captured at the step (`tokenRenders.push`, `agent-loop.ts:1280`, into the
-  result's outputs). Guessed: the person's rendered answer therefore survives an eviction with the saved session; the
-  building PR checks it with a fixture.
+  embeds it. The answer's expansion is captured at the step (`tokenRenders.push`, `agent-loop.ts`, into the
+  result's outputs), and the panel draws an embed from the saved step's `token` and `result`, never from the token
+  store. Checked: the person's rendered answer survives the pointer's eviction with the saved session
+  (`tests/task-tail-pointer.test.mjs`, "an answer that embedded a tail's pointer").
 - **Bounds.** One pointer per tail call, under the step budget, `TASK_TAIL_MAX_LINES` (200, `sw-tasks.ts:127`) and the
   `TokenStore` cap, oldest first. A loop of tails costs steps, never unbounded memory.
 
@@ -407,7 +418,7 @@ field; the detach answer is a sentence plus the tail (`pyDetachedText`, `sw-pyth
 This flow depends on the output-cell link rule the small-fixes lane owns: an embedded output shows http and https
 links as clickable, with the host shown.
 
-### 3. The model knowing the flow: a worked example, written once
+### 3. The model knowing the flow: a worked example, written once (built 2026-12-02)
 
 **Placement (Shane, 2026-11-20).** The flow is the same for every executor that detaches, so it is written once, as
 prose with a worked example, in `agent_api_docs` (no standing prompt cost). A short pointer to it sits where the model
@@ -418,10 +429,17 @@ meets the situation.
   (`src/sw/sw-python-task.ts:66-74`) and `detachedText` (`src/sw/sw-shell-call.ts:274-281`). They share only copied
   wording ("use the task tool (await, tail, cancel). Its result arrives as a [task <id> …] message"). `exec` does not
   detach today (rule 4a: only `ml.sh` and `python_exec` do), so "all three executors" is two now.
-- **Recommended: one shared constant, `SIGN_IN_HINT`, beside `TASK_AWAIT_MAX_MS` in `sw-tasks.ts`.** Both detached
-  texts append it, a detached `exec` appends it when built, and a test asserts each executor's text ends with it. The
-  text: `If its output asks the person to sign in or open a link: agent_api_docs "sign-in prompts".` That is 90
-  characters, about 23 tokens, paid only when a call detaches.
+- **Built: one shared constant, `SIGN_IN_HINT`, beside `TASK_AWAIT_MAX_MS` in `sw-tasks.ts`.** Both detached
+  texts append it, a detached `exec` appends it when built, and a test asserts each executor's text ends with it
+  (`python_exec`'s carries it before the cell's output, so it is never placed after the program's own text). The
+  text, in the call form that reaches the section (static sections are in the list `search` scans):
+  `If its output asks the person to sign in or open a link: agent_api_docs({search: "sign-in prompts"}).` That is 101
+  characters, about 25 tokens, paid only when a call detaches. The default view's "Also searchable by name" line names
+  the section. Each named section now prints its own gloss beside its name (`"Sign-in prompts" (how to show a sign-in
+  prompt)`), carried on the section (`EnvSection.gloss`): the earlier line kept the glosses in one positional list,
+  which had none for "Running programs" and shifted whenever a live section was left out (with self-reading off, every
+  gloss after it named the wrong section). With every section present the line is 383 characters, about 96 tokens, on
+  each default read: about 24 tokens more than main's 286 characters.
 - **The tail's pointer line (piece 1) is the second place**, and it is where the model actually meets the link. It
   says how to embed (above), so it needs no reference to the docs.
 - **No line in the system prompt or in a tool description.** One sentence there (about 25 tokens) would be paid on
@@ -430,15 +448,19 @@ meets the situation.
   `ml.sh` (Shane's condition). The detach and the tail are the two moments the model meets the case, and both carry
   text already. The probe below decides if this is wrong: its second arm adds the sentence to the default prompt.
 
-**The example, as `agent_api_docs` would carry it** (a static section beside the runtime ones in
-`src/tools/api-docs-tool.ts`; single spaces, no aligned columns, per the no-padding rule):
+**The example, as `agent_api_docs` carries it** (`signInPromptsSection`, a static section beside the runtime ones in
+`src/tools/api-docs-tool.ts`; single spaces, no aligned columns, per the no-padding rule). Every call in it is written
+in its tool's call form, and `tests/sign-in-docs.test.mjs` extracts each from the section's own text and runs it:
+step 1 through `parseShRun`, steps 2 and 3 against the `task` and `dereference` schemas, and step 3's pipe through
+`runPipe` over gh's real prompt, which must return the link line and the code line. An example that stops running
+fails there.
 
 ```
 ## Sign-in prompts
 Some programs print a link and a code and wait for the person to approve (gh auth login, huggingface-cli login).
-1. Give the call a time limit long enough to approve in, e.g. ml.sh(["gh","auth","login","--web"], {timeoutMs: 900000}). It detaches.
-2. task tail <id>. The answer names a pointer to that output, e.g. @tool:a1b2.
-3. Optional: dereference @tool:a1b2 with pipe "grep -A1 -i 'https\|code'" for only those lines; it names a new pointer.
+1. Give the call a time limit long enough to approve in, e.g. ml.sh.run(["gh","auth","login","--web"], {timeoutMs: 900000}). It detaches.
+2. task({op: "tail", id: "t1a2b3c"}). The answer names a pointer to that output, e.g. @tool:a1b2.
+3. Optional: dereference({token: "@tool:a1b2", pipe: "grep -i -E 'https|code'"}) for only those lines; it names a new pointer.
 4. Answer the person with the pointer, never the link or code retyped, e.g.:
 To sign in, open this link and enter the code:
 ![sign-in prompt](@tool:a1b2:out)
@@ -446,9 +468,22 @@ Tell me when you have approved it.
 5. Do not open the link yourself, and do not await the task before answering: the person cannot see your answer until you finish. Its result arrives as a [task <id> …] message.
 ```
 
-Measured: 837 characters, about 209 tokens at four characters a token, paid only when the model reads that section. Step 1 matters: an `ml.sh` call
+Measured: 864 characters, about 216 tokens at four characters a token, paid only when the model reads that section.
+Two fixes from the proposed text, both caught by running it: step 1 named `ml.sh(...)`, which is not callable (every
+call is `ml.sh.run(`, and `timeoutMs` is a run option, `RUN_OPTIONS` in `sh-call.ts`); step 3's pipe was
+`grep -A1 -i 'https\|code'`, and the dialect is JavaScript's regex, where `\|` is a literal bar, so it returned nothing.
+The alternation is `-E` with a quoted `|` (a bare `|` separates stages).
+
+**gh, read from source, not run** (cli/cli v2.106.0, cli/oauth v1.3.0). Under `ml.sh` gh has no terminal: it prompts
+only when stdin and stdout are both TTYs (`CanPrompt`, `pkg/iostreams/iostreams.go`). Without one, `--hostname`
+defaults to the default host and the git-protocol, credential-helper and SSH prompts are skipped
+(`pkg/cmd/auth/login/login.go`, `pkg/cmd/auth/shared/login_flow.go`). The device flow writes to stderr
+`! First copy your one-time code: XXXX-XXXX` and `Open this URL to continue in your web browser: <url>`, then polls
+until the person approves or the code expires (`internal/authflow/flow.go`). It does not wait for Enter and does NOT
+open a browser on the host: both happen only with a terminal. The `ml.sh` tail carries stderr, labelled
+(`sh-tail.ts`), so the model reads both lines. Step 1's argv needs no other flag. Step 1 matters: an `ml.sh` call
 that names no `timeoutMs` keeps the host's 120 s default (rule 4b, "The cap"), and a device code usually lasts longer
-than that. The cap clamps it to `detachedTaskMaxMin`. Checked: `TASK_AWAIT_MAX_MS` is 10 min (`sw-tasks.ts:125`). An
+than that. The cap clamps it to `detachedTaskMaxMin`. Checked: `TASK_AWAIT_MAX_MS` is 10 min (`TASK_AWAIT_MAX_MS`, `sw-tasks.ts`). An
 await inside the turn would hold the answer, and so the link, from the person, which is why step 5 says not to.
 Under `taskNotifyOnly` or at the chain cap, the result parks and the person's next message (step 4's "tell me")
 starts the turn that reads it.
@@ -484,9 +519,9 @@ would set it to a stand-in that prints the URL to stdout, where piece 1 picks it
 6. A page cannot cause a tail, read a snapshot, or make a call detach. None of `task`'s paths is in `HANDLE_MAP` or a
    page-started type.
 
-## A run whose tab closed: the release (ruled 2026-11-22; points 1 to 5 and 7 built, point 6 not)
+## A run whose tab closed: the release (ruled 2026-11-22; points 1 to 7 built, and point 8's nsLoss rule)
 
-**Status: ruled by the coordinator 2026-11-22 (#2085). Points 1 to 5 and 7 are built (`sw-release.ts`); point 6, the namespace-drop record, waits for the session store's `noteNsDropped`.** The release itself is decided in
+**Status: ruled by the coordinator 2026-11-22 (#2085). Points 1 to 5 and 7 are built (`sw-release.ts`); point 6, the namespace-drop record, is built too (`dropNamespace` in `offscreen.ts`, `pythonNamespaceDropped` in `sw-sessions.ts`, over the store's `noteNsDropped`), and with it point 8's `nsLoss` rule. A `PY_DELETE_RUN` with no reason writes no record and clears `nsLoss`, as point 4 says.** The release itself is decided in
 [`TABLESS_RUN.md`](TABLESS_RUN.md) ("It ships FIRST", Shane, 2026-11-14), and so is the boundary with the move-run lane
 ("The overlap with the async lane's closed-tab release", the coordinator, 2026-11-17). This section is how it is built,
 read against main 69a73569. The rest was the lane's proposal, now ruled.
@@ -538,8 +573,8 @@ read against main 69a73569. The rest was the lane's proposal, now ruled.
 6. **The one writer of the namespace-drop record** (TABLESS_RUN.md: time, reason, the names capped at 50, the total; on
    the session, in the session store). It lives in the offscreen document because every drop does. `dropNamespace(run,
    reason)` reads `runNsVars` first, deletes it, and posts a fresh `PY_NS_DROPPED { run, at, reason, names?, total? }`
-   to the service worker. `names` and `total` are absent when `runNsVars` held nothing for the run: an unknown list,
-   never an empty one. `killWorker`, the reap and `PY_DELETE_RUN` call it instead of deleting `runNsVars` themselves.
+   to the service worker. `names` and `total` absent mean nothing was known (`runNsVars` held nothing for the run);
+   `names: []` with `total: 0` means the cell's manifest listed no names. `killWorker`, the reap and `PY_DELETE_RUN` call it instead of deleting `runNsVars` themselves.
    The service worker does not write the record itself. `PY_NS_DROPPED`'s handler (`sw-sessions.ts`) checks the
    sender and calls the store's `noteNsDropped(hash, record)`, which keeps only the last record, since the divider
    describes one resume (ruling 2). `PY_NS_DROPPED` is extension-only, like `PY_RESULT`: in neither `HANDLE_MAP` nor
@@ -584,6 +619,19 @@ The build starts after this section and #2082 merge.
 3. A page closing its own tab releases only the runs on that tab, never another session's.
 4. A forged or stale `ml_release_due` entry releases nothing that has a tab (the `chrome.tabs.get` check at release
    time).
+
+## Rulings for the rest of the feature (the coordinator, 2026-12-02, on the async lane's inventory)
+
+- **(a) A delegated DOM tool takes no lease.** Its natural scale is seconds, and `delegateSend`'s cap for a frozen tab
+  already ends one that does not answer.
+- **(b) The person can cancel a task from the UI.** One task, or all of a session's, each through its executor's own
+  cancel; a cancel the executor does not confirm leaves the task `orphaned`. Built with the task list (step 5).
+- **(c) `ml.current.tasks` in Python is deferred** (the open question below).
+- **(d) A parked task result is a notification event.** It carries only durable fields: the session id, the task's tool
+  (`ml.sh` or `python_exec`), its status (a `TaskStatus`: done, failed, cancelled, orphaned) and the time. Never its
+  output, its command line, or the task's name or label if a person or a program can set one, per
+  [`NOTIFICATIONS.md`](NOTIFICATIONS.md)'s lock-screen rule. The async lane builds the event with step 5; what shows
+  it is the chat page's side.
 
 ## Mode 2: the push subscription
 
@@ -788,9 +836,11 @@ the first PR, as every REPL lane does.
 
 ## Open questions
 
-- `ml.current` in a Python cell: the facade has no `current` members today, so `ml.current.tasks` (and the rest of
-  the facade) reaches Python only when that is built, a separate piece from mode 1 (recorded 2026-11-07).
-- The lease's default per tool: a bench, as rule 1 says. The placeholder is seconds, not minutes.
+- RULED 2026-12-02 (c): `ml.current` in a Python cell. The facade has no `current` members today, so
+  `ml.current.tasks` (and the rest of the facade) reaches Python only with the piece that gives the Python facade
+  `ml.current`. Deferred, and out of the async lane.
+- The lease's default per tool: a bench, as rule 1 says. The placeholder is seconds, not minutes. `python_exec`'s 15 s
+  lease stays marked a placeholder; its bench runs after mode 1 on fetch, on Shane's yes.
 - Whether the HUD and the sidebar show a detached call as a chip with its cancel, and whether the Run state panel's
   inbox view is the person's way to pull what a muted policy collected.
 - How a page-hosted loop (no service worker spine) holds a detached call across the page's own navigation: today

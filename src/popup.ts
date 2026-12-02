@@ -130,6 +130,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     for (const field of FIELDS) {
         if (changes[field] && changes[field].newValue !== undefined) {
             $(field).value = changes[field].newValue as string;
+            if (field === "apiKey") showApiKey(false);   // a key changed elsewhere is hidden again, as SecretInput does
         }
     }
     if (changes.theme && changes.theme.newValue !== undefined) applyTheme(changes.theme.newValue as Theme);
@@ -370,6 +371,25 @@ $("agentHud").addEventListener("change", () => chrome.storage.sync.set({ agentHu
 $("cardCorner").addEventListener("change", () => chrome.storage.sync.set({ cardCorner: $("cardCorner").value }));
 $("agentHudInDevtools").addEventListener("change", () => chrome.storage.sync.set({ agentHudInDevtools: $("agentHudInDevtools").checked }));
 $("chatUrl").addEventListener("input", updateConnSummary);
+// The API key's eye (SecretInput's, secret-input.tsx): shows or hides what is typed; the two glyphs are Heroicons eye / eye-slash.
+const EYE_PATHS = {
+    show: ["M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z", "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"],
+    hide: ["M3.98 8.223A10.477 10.477 0 0 0 2.036 11.68a1.012 1.012 0 0 0 0 .639C3.423 16.49 7.36 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.451 10.451 0 0 1 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639a10.522 10.522 0 0 1-4.293 5.774M6.228 6.228 3 3m3.228 3.228 3.65 3.65m7.894 7.894L21 21m-3.228-3.228-3.65-3.65m0 0a3 3 0 1 0-4.243-4.243m4.243 4.243L9.88 9.88"],
+};
+/** Show the API key as text, or hide it again, and draw the eye to match. */
+function showApiKey(shown: boolean): void {
+    $("apiKey").type = shown ? "text" : "password";
+    const eye = $("apiKeyEye");
+    eye.setAttribute("aria-pressed", String(shown));
+    eye.setAttribute("aria-label", `${shown ? "Hide" : "Show"} what is typed`);
+    const svg = eye.querySelector("svg")!;
+    svg.replaceChildren(...EYE_PATHS[shown ? "hide" : "show"].map((d) => {
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path.setAttribute("d", d);
+        return path;
+    }));
+}
+$("apiKeyEye").addEventListener("click", () => showApiKey($("apiKey").type === "password"));
 $("save").addEventListener("click", save);
 $("unload").addEventListener("click", freeVram);
 $("stopAllRuns").addEventListener("click", stopAllRuns);

@@ -1,12 +1,13 @@
 // redteam-files-scrub.test.mjs — the scrub inside /files's read keeps its promises under the shapes a reader can force (#2058): a
-// secret split across a chunk boundary, at either edge of the file, longer than the range read, in another encoding, or registered
-// mid-session is masked byte for byte with 0x2A and the length never changes; a malformed forms answer is EIO and writes nothing; and
-// FILES_SECRET_FORMS answers the offscreen document alone. Source: src/secret-mask.ts, src/session/ranged-reader.ts (the read's
-// widened window), src/sw/sw-python.ts (filesSecretForms).
+// secret split across a chunk boundary, at EVERY split offset of every form (enumerated, not sampled), at either edge of the file,
+// longer than the range read, in another encoding, or registered mid-session is masked byte for byte with 0x2A and the length never
+// changes; a malformed forms answer is EIO and writes nothing; and FILES_SECRET_FORMS answers the offscreen document alone. Source:
+// src/secret-mask.ts, src/session/ranged-reader.ts (the read's widened window), src/sw/sw-python.ts (filesSecretForms).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { RangedReader } from "../src/session/ranged-reader.ts";
 import { maskSecretBytes, maskOverlap, MASK_BYTE } from "../src/secret-mask.ts";
+import { fakeSecretBytes } from "../src/secret-fake.ts";
 
 const SECRET = "sk-live-1234567890abc";
 const enc = new TextEncoder();
@@ -72,6 +73,88 @@ test("RED TEAM (scrub): a value longer than the range read, straddling both of i
     const n = await ch.read(fd, 22, 4, dest);      // four bytes from the middle of the 40
     assert.equal(n, 4);
     assert.deepEqual([...dest], [MASK_BYTE, MASK_BYTE, MASK_BYTE, MASK_BYTE], "a middle range escaped the widened window");
+});
+
+// --- every split offset, enumerated ---
+
+/** Every fragment of `form`'s bytes long enough to matter: 6 bytes, the shortest window a search would use. */
+const fragmentsOf = (form) => {
+    const b = bytes(form);
+    const out = [];
+    for (let i = 0; i + 6 <= b.length; i++) out.push(b.slice(i, i + 6));
+    return out;
+};
+/** What a read of the whole file answers, the law every range must agree with. */
+const wholeMask = (content, forms) => { const copy = new Uint8Array(content); fakeSecretBytes(copy, forms); return copy; };
+
+// ENUMERATED, not sampled: the boundary walks through each form one byte at a time, so every way a caller can cut the
+// file is measured. The multi-byte form and the CRLF are here because the reader never decodes: the split is on UTF-8
+// bytes, and a boundary inside a character has no decoder to fool — what must hold is that neither read answers any
+// fragment of the form's bytes.
+//
+// The two GitHub tokens have NO registered form: they are matched by SHAPE (secret-mask.ts, GITHUB_TOKEN), and the
+// reader's widening must cover the shape's longest reach (maskOverlap's 265) when no form names it. A read widened by
+// the registered forms alone answers the half of a token the window reached and the other half in the next read.
+//
+// ONE TEST PER CASE, not a loop inside one test: a loop stops at its first failing case, so under the widening
+// mutation the ghp_ case fails and github_pat_ is never shown to fail on its own — and the token shapes are the only
+// cases that can catch a widening narrowed below GITHUB_TOKEN_MAX.
+const GHP = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";        // 36 after the prefix
+const PAT = "github_pat_" + "11ABCDEFG0123456789_abcde";              // 25 after the prefix
+/** `label` names the row; the fourth element is its forms list: `null` registers the form itself (the default), and `[]` registers none, leaving the match to the GitHub-token shape alone. */
+const SPLIT_CASES = [
+    ["a registered value", SECRET, "left-pad " + SECRET + " right-pad", null],
+    ["a URL", "https://chat.example.com:8443/api/", "a https://chat.example.com:8443/api/\r\nb", null],
+    ["a multi-byte form", "pässwörd-α-β", "x pässwörd-α-β\r\ny", null],
+    ["a ghp_ token with no registered form", GHP, "x " + GHP + " y", []],
+    ["a github_pat_ token with no registered form", PAT, "x " + PAT + " y", []],
+];
+for (const [label, form, text, registered] of SPLIT_CASES) {
+    test(`RED TEAM (scrub): ${label} is masked in EVERY split of the file, at every offset, through the live read`, async () => {
+        const content = bytes(text);
+        const forms = registered ?? [{ find: form }];
+        const want = wholeMask(content, forms);
+        const frags = fragmentsOf(form);
+        const { ch } = readerWith(content, forms);
+        const { fd } = await ch.open("attached/h1/f.bin");
+        for (let at = 0; at <= content.length; at++) {
+            const first = new Uint8Array(at);
+            const second = new Uint8Array(content.length - at);
+            assert.equal(await ch.read(fd, 0, at, first), at, `${form.slice(0, 9)}…: read [0,${at})`);
+            assert.equal(await ch.read(fd, at, second.length, second), second.length, `${form.slice(0, 9)}…: read [${at},${content.length})`);
+            assert.deepEqual([...first], [...want.subarray(0, at)], `${form.slice(0, 9)}…: the first read is not that range of the whole mask, split at ${at}`);
+            assert.deepEqual([...second], [...want.subarray(at)], `${form.slice(0, 9)}…: the second read is not that range of the whole mask, split at ${at}`);
+            for (const part of [first, second]) {
+                for (const f of frags) {
+                    assert.ok(!Buffer.from(part).includes(Buffer.from(f)), `${form.slice(0, 9)}…: a fragment was answered at split ${at}: ${JSON.stringify(Buffer.from(part).toString("latin1"))}`);
+                }
+            }
+        }
+    });
+}
+
+test("RED TEAM (scrub): a form longer than any read window is not split at any of its offsets either", async () => {
+    // The form sets the widening: every read's window is widened by the longest form less one byte, so a form this
+    // long exercises the branch at its own scale. Every offset is enumerated; the fragment scan is sampled over the
+    // form's length (every 97th window), since the equality above already holds for every byte of every read.
+    const form = "q7X".repeat(1000) + "L";   // 3001 bytes
+    const content = bytes("Z".repeat(7) + form + "Z".repeat(7));
+    const forms = [{ find: form }];
+    const want = wholeMask(content, forms);
+    const frags = fragmentsOf(form).filter((_, i) => i % 97 === 0);
+    const { ch } = readerWith(content, forms);
+    const { fd } = await ch.open("attached/h1/f.bin");
+    for (let at = 0; at <= content.length; at++) {
+        const first = new Uint8Array(at);
+        const second = new Uint8Array(content.length - at);
+        assert.equal(await ch.read(fd, 0, at, first), at, `read [0,${at})`);
+        assert.equal(await ch.read(fd, at, second.length, second), second.length, `read [${at},${content.length})`);
+        assert.deepEqual([...first], [...want.subarray(0, at)], `the first read is not that range of the whole mask, split at ${at}`);
+        assert.deepEqual([...second], [...want.subarray(at)], `the second read is not that range of the whole mask, split at ${at}`);
+        for (const part of [first, second]) {
+            for (const f of frags) assert.ok(!Buffer.from(part).includes(Buffer.from(f)), `a fragment was answered at split ${at}`);
+        }
+    }
 });
 
 test("RED TEAM (scrub): the filler is 0x2A per byte, so st_size and every later offset are unchanged", async () => {

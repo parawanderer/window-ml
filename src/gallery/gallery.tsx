@@ -138,12 +138,12 @@ function Seg<T extends string>({ label, value, options, onPick }: { label: strin
 function Nav({ s }: { s: GalleryState }) {
     const st = statuses.value;
     const re = useMemo(() => { try { return new RegExp(s.q, "i"); } catch { return null; } }, [s.q]);
-    const shown = items.value.filter((it) => !re || re.test(`${it.title} ${it.summary} ${it.groups.join(" ")}`));
+    const shown = items.value.filter((it) => !re || re.test(`${it.id} ${it.title} ${it.summary} ${it.groups.join(" ")}`));
     const groups = new Map<string, GalleryItem[]>();
     for (const it of shown) for (const g of it.groups) groups.set(g, [...(groups.get(g) ?? []), it]);
     return (
         <nav class="gl-nav">
-            <input class="gl-search" type="search" placeholder="search name, summary, group (regex)" value={s.q} onInput={(e) => setState({ q: (e.target as HTMLInputElement).value })} />
+            <input class="gl-search" type="search" placeholder="search id, name, summary, group (regex)" value={s.q} onInput={(e) => setState({ q: (e.target as HTMLInputElement).value })} />
             <div class="gl-count">{shown.length} of {items.value.length} entries · {groups.size} groups</div>
             {[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([g, list]) => (
                 <section key={g} class="gl-group">

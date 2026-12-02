@@ -2,8 +2,8 @@
 
 How a call that outlives its turn is built today. What each mode SHOULD do, the open questions and the rulings live in
 [`docs/spec/ASYNC_CALLS.md`](../spec/ASYNC_CALLS.md); this file holds only what the code does, and grows with each
-slice. Built so far: mode 1 (the escalation lease) on `ml.sh` and on `python_exec`. Not built: mode 1 on `exec`, modes 2
-and 3.
+slice. Built so far: mode 1 (the escalation lease) on `ml.sh` and on `python_exec`, and a pointer on a running task's
+tail. Not built: mode 1 on `exec` and on a fetch, modes 2 and 3.
 
 ## Two tiers, two kinds of executor
 
@@ -234,7 +234,7 @@ so `state.md` needs nothing.
 Tests: `tests/task-row.test.mjs`, `tests/session-index.test.mjs`, `tests/task-mark.test.mjs`,
 `tests/event-admission.test.mjs`.
 
-## A run whose tab closed: the release (docs/spec/ASYNC_CALLS.md, points 1 to 5 and 7)
+## A run whose tab closed: the release (docs/spec/ASYNC_CALLS.md, points 1 to 7)
 
 `sw-release.ts` owns the deadline. `tabs.onRemoved` (`background.ts`) calls `onTabClosed`: each `bgRuns` run on that tab
 with no turn live gets `ml_release_due:<runId>` = `{ due, closedAt }`, with `due` = now + `closedRunGraceMin` minutes
@@ -255,18 +255,69 @@ Known gap: a settled run is not read back into `bgRuns` after an eviction, so a 
 for it. What it held then is what outlived the worker: its Python namespace, which the idle reap ends, and its task rows.
 
 The reason (`ReleaseReason`: `tab-closed`, `person`; none for `forgetRun`, a failed start and the install purge) goes to
-every `onSessionRelease` hook. `deletePythonRun` puts it in `PY_DELETE_RUN`; the offscreen handler accepts it and does
-not read it yet (point 6, the namespace-drop record, is a later change). `endTasks(runId, reason, { keepUndelivered })`
+every `onSessionRelease` hook. `deletePythonRun` puts it in `PY_DELETE_RUN`, and the offscreen handler passes it to
+`dropNamespace` (below). The session store's eviction passes `archived` or `deleted` the same way. `endTasks(runId, reason, { keepUndelivered })`
 is how the task hook reads it: with a reason, the ended rows no turn has read stay in the table (persisted), their
 `result` pointer cleared and `releasedAt` stamped. The inbox text (`[task <id> done after 3 s: <text>; its value was
 released at <ISO time>]`), an `await` and a `tail` of that row say so. Running tasks are cancelled; archive and delete
 keep nothing.
+
+The namespace-drop record (point 6) has one writer, `dropNamespace(run, reason)` in `offscreen.ts`. Every drop calls it
+instead of deleting `runNsVars` itself: `killWorker` (`timeout`, `start-timeout`, `stopped`, `library-removed`,
+`kernel-death`, `crashed`; never `install-deadline`, since an install candidate runs with no wire and is in no run's
+`runPrincipals`, so its kill drops no run's namespace and leaves no record), the idle reap (`idle`, `idle-between-turns`) and the `PY_DELETE_RUN`
+handler (`tab-closed`, `person`). It reads `runNsVars` first, deletes it, sets `nsLoss` (the line the run's next cell
+prints) and posts `PY_NS_DROPPED { run, at, reason, names?, total? }`: `names` at most 50, names only. `names` and `total`
+absent mean nothing was known (`runNsVars` held nothing for the run); `names: []` with `total: 0` means the cell's
+manifest listed no names. A `PY_DELETE_RUN` with reason `archived` or `deleted`, or
+with none (`forgetRun`, a failed start, the install purge), deletes `runNsVars`, clears `nsLoss` and posts nothing: no
+session is left to hold a record. The kernel's death is written here, inside `killWorker`, and nowhere else.
+`pythonNamespaceDropped` (`sw-sessions.ts`, routed from `background.ts`) answers only the offscreen document (this
+extension's id, its URL, no tab), validates the shape, and hands `SessionStore.noteNsDropped(runId, record)` the record
+(the run id is the session hash); the type is in neither `HANDLE_MAP` nor `PAGE_STARTED_TYPES`. Tests:
+`tests/python-ns-dropped.test.mjs` (the writer), `tests/python-ns-dropped-sw.test.mjs` (the handler over a real store).
 
 The session row's `releaseAt` is `setReleaseAtReader(releaseAtOf)` (`background.ts`); `armRelease` and `cancelRelease`
 refresh the row. The person's release is the `session.release` command (`session-commands.ts`), which no page sends
 yet (the chat page's Stop sends `session.cancel`): this browser's own pages only (`from.via`; a hub device is
 `forbidden`), `conflict` while a turn runs, reason `person`. Tests: `tests/release.test.mjs`
 (the bundle, with `loadBackground({ alarms: true })`), `tests/session-commands.test.mjs`.
+
+## A running task's tail gets a pointer (sign-in piece 1)
+
+A `task` tail of a RUNNING task answers with `cite: <task id>` (`ToolResult.cite`, `contract-agent.ts`), so the step
+mints a pointer although `task` is not citable, and names it with the same embed line `token: true` gets. Only
+OUTPUT is cited: an executor's `tail(lines, asked)` returns the program's output as a `TailAnswer` (`{ text, value?,
+chars? }`, `value` set only when a stream was cut) and its own notice ("it has just ended") as a plain string, and
+`taskAction` (`sw-tasks.ts`) sets `cite` only on the object. A tail of an ended task, `await` and `cancel` carry none.
+
+`cite` reaches the loop through the same hops as `textValue`: `tool-exec.ts`, then the worker's run host
+(`sw-run-host.ts`). The loop (`agent-loop.ts`) honours it only for a name in `WORKER_BUILTINS` and not `meta.remote`,
+which does not cover a page-built run: there the worker delegates even a worker builtin's name (`task`,
+`python_exec`) to the page, and the page's answer passes the name check. The run host's gate is what stops it: it
+passes `cite` only on an envelope in `workerEnvelopes`, one the worker made itself. A cited
+result is never withheld as failed for an `Error:` line in it: that is the program's output. The pointer's `out` is
+the scrubbed text the model read, and `TokenValue.citeKey` is the task id. `lastCited` reuses the newest pointer
+with the same tool and key when the text is byte-identical, so a model polling a quiet program adds nothing to the
+store; any other text mints a new pointer, and an old one never changes.
+
+The person's answer draws an embed from the saved step's `token` and `result`, not from the token store, so it
+survives the pointer's eviction. Tests: `tests/task-tail-pointer.test.mjs`; the executors' side in
+`tests/sh-lease.test.mjs` and `tests/python-lease.test.mjs`.
+
+## The sign-in worked example (sign-in piece 3)
+
+The flow is written once, as the static `agent_api_docs` section "Sign-in prompts" (`signInPromptsSection`,
+`api-docs-tool.ts`), and every executor's detached text ends its own words with `SIGN_IN_HINT` (`sw-tasks.ts`), a call
+that reaches it: `agent_api_docs({search: "sign-in prompts"})`. A static section goes in the tool's `env` list, so the
+default view only names it and `search` returns it. A section carries its own `gloss`, printed beside its name in the
+"Also searchable by name" line (`api-docs-query.ts`), so leaving a live section out never shifts another's gloss.
+
+Every call the section teaches is run by `tests/sign-in-docs.test.mjs`, extracted from the section's own text: a new
+step or a changed call must still pass `parseShRun` or its tool's schema, and the pipe must still return gh's link and
+code lines. Two traps it caught on the way in: `ml.sh` is not callable (`ml.sh.run` is), and the pipe's grep is
+JavaScript's regex, so `\|` is a literal bar and alternation is `-E 'a|b'`. The extraction keeps a backslash as the
+character the model reads; evaluating it as a JS string would turn `\|` into `|` and pass the broken form.
 
 ## Traps
 

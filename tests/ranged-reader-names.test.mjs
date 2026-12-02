@@ -295,6 +295,44 @@ for (const [label, last, form] of [
     });
 }
 
+// The markers are STATIC: a put is reserved whether or not that secret is set, so a refusal never says which are set
+// (ruling 131). No form is configured in any of these.
+for (const marker of ["[server]", "[price service]", "[API key]", "[model filter]", "([model filter])"]) {
+    test(`with no secret configured, a create, a mkdir and a rename to a new name holding ${marker} are EACCES reserved`, T, async () => {
+        const { ch, forms } = setup();
+        assert.equal(forms.length, 0);
+        await put(ch, "agent/src", "1");
+        const t = await ch.begin();
+        for (const p of [ch.openWrite(`agent/x${marker}y`, "w", t), ch.mkdir(`agent/d${marker}`, t), ch.rename("agent/src", `agent/r${marker}`, t)]) {
+            const err = await refused(p, "EACCES");
+            assert.match(err.message, /is reserved: it holds a marker a masked name is shown with$/);
+        }
+    });
+}
+
+test("UPGRADE: a file named with [server] while no server was set, under the old per-configuration list, still lists, reads, writes, renames away and unlinks", T, async () => {
+    const { ch, agent } = setup();
+    // What the old code let a cell make: with no server configured `[server]` was free, so the store holds it.
+    await agent.commit("s1", [{ op: "put", path: "note[server].txt", data: new Blob(["old"]) }]);
+    assert.deepEqual(await names(ch, "agent"), ["note[server].txt"]);
+    assert.equal(await slurp(ch, "agent/note[server].txt"), "old");
+    // A write names a file that is there, so it is not a create and is not reserved: it replaces the bytes.
+    await put(ch, "agent/note[server].txt", "new");
+    assert.equal(await slurp(ch, "agent/note[server].txt"), "new");
+    let t = await ch.begin();
+    await ch.rename("agent/note[server].txt", "agent/note.txt", t);
+    await ch.commitTx(t);
+    assert.deepEqual(await names(ch, "agent"), ["note.txt"]);
+    // Renamed back it would be a new name holding the marker: refused.
+    t = await ch.begin();
+    await refused(ch.rename("agent/note.txt", "agent/note[server].txt", t), "EACCES");
+    await agent.commit("s1", [{ op: "put", path: "gone[server].txt", data: new Blob(["x"]) }]);
+    t = await ch.begin();
+    await ch.unlink("agent/gone[server].txt", t);
+    await ch.commitTx(t);
+    assert.deepEqual(await names(ch, "agent"), ["note.txt"]);
+});
+
 test("a file that already exists under that literal name opens for write", T, async () => {
     const { ch, agent } = setup();
     await agent.commit("s1", [{ op: "put", path: "old[REDACTED:X]", data: new Blob(["1"]) }]);

@@ -9,6 +9,10 @@ export interface SecretSub { find: string; put: string; ci?: boolean; }
 const SERVER = "[server]";
 /** The same for the price service's URL. */
 const PRICES = "[price service]";
+/** What the saved API key is written as. */
+const API_KEY_PUT = "[API key]";
+/** What the model filter is written as (also inside its error form, `([model filter])`). */
+const MODEL_FILTER_PUT = "[model filter]";
 
 /** Regex metacharacters bar `.`: a filter with none of them reads as a model name ("qwen3.5"), which is also in text
  *  that names that model, so only its error form is scrubbed. */
@@ -24,6 +28,42 @@ export const GITHUB_TOKEN = /\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za
 
 /** What stands in for one. */
 export const GITHUB_TOKEN_PUT = "[a GitHub token]";
+
+/**
+ * Every marker the runtime can write into a shown name in place of a masked value: the registry's `[REDACTED` (bare
+ * and `[REDACTED:<NAME>]`), the GitHub token's, and each config field's put. STATIC, whether or not that secret is set:
+ * a refusal that held only while a secret is set would tell whoever is refused which secrets are set (ruling 131).
+ */
+export const SHOWN_MARKERS: readonly string[] = ["[REDACTED", GITHUB_TOKEN_PUT, SERVER, PRICES, API_KEY_PUT, MODEL_FILTER_PUT];
+
+/**
+ * Whether text holds a marker a masked name is shown with ({@link SHOWN_MARKERS}), anywhere in it.
+ * @param text a name, a path or a glob
+ * @returns true when one is present
+ */
+export function holdsShownMarker(text: string): boolean {
+    return SHOWN_MARKERS.some((m) => text.includes(m));
+}
+
+/**
+ * Where each marker {@link scrubSecrets} writes ends in a text it scrubbed: the GitHub token's and each config field's
+ * put (the model filter's `([model filter])` form included), and the registry's bare `[REDACTED]`, which its cuts do not
+ * list. Found by the marker's text, so a program that printed the same words counts too: a caller asking "did a
+ * replacement end after here?" errs toward yes. The registry's named markers are not here; `scrubRegistry` reports
+ * where it cut.
+ * @param text the scrubbed text
+ * @returns the end offsets, in any order
+ */
+export function scrubMarkerEnds(text: string): number[] {
+    const ends: number[] = [];
+    for (const m of [GITHUB_TOKEN_PUT, SERVER, PRICES, API_KEY_PUT, MODEL_FILTER_PUT, "[REDACTED]"]) {
+        for (let i = text.indexOf(m); i >= 0; i = text.indexOf(m, i + 1)) {
+            const end = i + m.length;
+            ends.push(m === MODEL_FILTER_PUT && text[i - 1] === "(" && text[end] === ")" ? end + 1 : end);
+        }
+    }
+    return ends;
+}
 
 /** The longest text `GITHUB_TOKEN` matches: `github_pat_` and 255 characters. */
 export const GITHUB_TOKEN_MAX = 266;
@@ -102,13 +142,13 @@ export function secretFieldsOf(config: Partial<Pick<MlConfig, "chatUrl" | "apiKe
     if (filter) {
         // The form the worker's errors write it in ("blocked by the model filter (/re/)"), parenthesised so a short
         // filter does not take `/a/` out of every path; the bare pattern only when it cannot be a model's name.
-        filterSubs.push({ find: `(/${filter}/)`, put: "([model filter])" });
-        if (REGEX_META.test(filter) && filter.length >= 4) filterSubs.push(...encodedForms(filter).map((find) => ({ find, put: "[model filter]" })));
+        filterSubs.push({ find: `(/${filter}/)`, put: `(${MODEL_FILTER_PUT})` });
+        if (REGEX_META.test(filter) && filter.length >= 4) filterSubs.push(...encodedForms(filter).map((find) => ({ find, put: MODEL_FILTER_PUT })));
     }
     return [
         { slug: "window-ml-server", subs: urlForms(config.chatUrl ?? "").flatMap(encodedForms).map((find) => ({ find, put: SERVER, ci: true })) },
         { slug: "window-ml-prices", subs: urlForms(config.priceSnapshotUrl ?? "").flatMap(encodedForms).map((find) => ({ find, put: PRICES, ci: true })) },
-        { slug: API_KEY_SLUG, subs: key.length >= MIN_KEY ? encodedForms(key).map((find) => ({ find, put: "[API key]" })) : [] },
+        { slug: API_KEY_SLUG, subs: key.length >= MIN_KEY ? encodedForms(key).map((find) => ({ find, put: API_KEY_PUT })) : [] },
         { slug: "window-ml-model-filter", subs: filterSubs },
     ];
 }
