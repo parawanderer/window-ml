@@ -152,8 +152,8 @@ test("{ search } that matches too many types degrades to a name list, not a full
 // The runtime/environment sections the tool resolves live and passes in (HUD shortcut, source).
 // Body deliberately says "Keyboard: … shortcut" NON-adjacently, to prove tokenized search.
 const ENV = [
-    { name: "Opening the HUD", body: "## Opening the HUD\n\n- **Keyboard: `Alt+Space`** — the shortcut bound RIGHT NOW. Returns text.\n" },
-    { name: "My source", body: "## My source\n\n- Public repository: https://example.test/repo\n" },
+    { name: "Opening the HUD", body: "## Opening the HUD\n\n- **Keyboard: `Alt+Space`** — the shortcut bound RIGHT NOW. Returns text.\n", gloss: "how you are opened" },
+    { name: "My source", body: "## My source\n\n- Public repository: https://example.test/repo\n", gloss: "your source commit" },
 ];
 
 // --- the runtime environment sections: named by default, served by a search ---
@@ -161,7 +161,7 @@ const ENV = [
 test("default view NAMES the runtime env sections as searchable, and does not print them", () => {
     // Every panel model (2026-10-09) counted them as noise for an API question; a search still serves them.
     const out = queryApiDocs(FIXTURE, {}, ENV);
-    assert.match(out, /searchable by name: "Opening the HUD", "My source"/, "the default view should name what a search reaches");
+    assert.match(out, /searchable by name: "Opening the HUD" \(how you are opened\), "My source" \(your source commit\)/, "the default view should name what a search reaches");
     assert.doesNotMatch(out, /Alt\+Space/, "the section's body is a search away, not in the default view");
 });
 

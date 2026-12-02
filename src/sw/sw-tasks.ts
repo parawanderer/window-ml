@@ -138,6 +138,10 @@ interface Task extends Omit<TaskSpec, "exec"> {
 
 /** The longest `task await` may wait in one call: past it the await detaches again, as any leased call does. */
 export const TASK_AWAIT_MAX_MS = 10 * 60_000;
+/** The one line every executor's detached text carries, pointing the model at the sign-in worked example in
+ *  agent_api_docs (docs/spec/ASYNC_CALLS.md, "A detached call that asks the person to sign in", piece 3). Model-facing:
+ *  paid only when a call detaches. */
+export const SIGN_IN_HINT = `If its output asks the person to sign in or open a link: agent_api_docs({search: "sign-in prompts"}).`;
 /** The most tail lines one `task tail` returns. */
 export const TASK_TAIL_MAX_LINES = 200;
 

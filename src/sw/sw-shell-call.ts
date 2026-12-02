@@ -16,7 +16,7 @@ import type { TokenStore } from "../pointers/token-pipe";
 import { bytesOf, HostError, hostTakesEnvelope, READ_CHUNK, type HostClient, type HostPutFacts, type HostEnvelope, type HostFacts, type HostStream } from "../shell/host-protocol";
 import { credentialFor, envelopeFor, isShipped, factsFlavour, flavourReplan, envelopeMismatch, envelopeText, manifestFor, manifestsFor, parseShRun, planSpawn, protectedChangesText, shFacts, shOut, shOutcome, shResult, wireCodeOf, REVEALS_CAUSE, revealsAllowOf, revealsListed, ShRefused, SH_HEAD_BYTES, SH_HOST_TIMEOUT_MS, SH_LEASE_MS, type ShFacts, type ShOut, type ShResult, type ShRunRequest, utf8CutTail } from "../shell/sh-call";
 import { OUTPUT_CAP } from "../contract/contract-pointers";
-import { detachedCapMs, detachTask, type TailAnswer, type TaskOutcome } from "./sw-tasks";
+import { detachedCapMs, detachTask, SIGN_IN_HINT, type TailAnswer, type TaskOutcome } from "./sw-tasks";
 import { toolToken } from "../util";
 import { defineState } from "../state-registry";
 import { binaryKind } from "./body-read";
@@ -322,7 +322,7 @@ export function detachedText(id: string, leaseMs: number, r: Pick<ShRunRequest, 
         ? `you expected ~${s(r.expectMs)} and it is still running: investigate the stall, or`
         : `no expectMs was given, so the ${s(leaseMs)} default applied and it is still running: estimate (expectMs), investigate, or`;
     return `Detached: ml.sh detached as task ${id}; ${why} use the task tool (await, tail, cancel). Its result arrives as a [task ${id} …] message. `
-        + `It keeps running after your answer, until it finishes or a cancel; a result that comes after your answer is read at the start of the next turn. The host kills it at ${s(r.timeoutMs ?? SH_HOST_TIMEOUT_MS)} (timeoutMs).`;
+        + `It keeps running after your answer, until it finishes or a cancel; a result that comes after your answer is read at the start of the next turn. The host kills it at ${s(r.timeoutMs ?? SH_HOST_TIMEOUT_MS)} (timeoutMs). ${SIGN_IN_HINT}`;
 }
 
 /**

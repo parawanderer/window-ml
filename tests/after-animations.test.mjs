@@ -124,6 +124,28 @@ test("afterOwnAnimations: in a hidden document, which draws no frame, it lets go
     } finally { f.restore(); delete globalThis.document; }
 });
 
+test("afterOwnAnimations: hidden while a frame is asked for, it lets go on visibilitychange, not after the stall; the listener goes with it", async () => {
+    const a = anim();
+    const f = frames([a]);
+    const listeners = new Set();
+    globalThis.document = { hidden: false, addEventListener: (t, fn) => { if (t === "visibilitychange") listeners.add(fn); }, removeEventListener: (t, fn) => { if (t === "visibilitychange") listeners.delete(fn); } };
+    try {
+        let n = 0;
+        afterOwnAnimations(el([a]), () => n++, 60_000);
+        f.draw(10);   // a look taken: the next is a stall (a minute) away, then a frame that a hidden tab never draws
+        assert.equal(listeners.size, 1);
+        globalThis.document.hidden = true;
+        for (const fn of [...listeners]) fn();
+        assert.equal(n, 1, "let go when the tab was hidden, without waiting a stall");
+        assert.equal(listeners.size, 0, "stop() removed the listener");
+        globalThis.document.hidden = false;
+        const cancel = afterOwnAnimations(el([anim()]), () => n++, 60_000);
+        assert.equal(listeners.size, 1);
+        cancel();
+        assert.equal(listeners.size, 0, "a cancel removes it too");
+    } finally { f.restore(); delete globalThis.document; }
+});
+
 test("afterOwnAnimations: with frames drawn and the animation's time held (paused), it lets go after one look a stall apart", async () => {
     const a = anim();
     const f = frames([a]);

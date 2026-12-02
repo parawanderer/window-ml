@@ -207,6 +207,13 @@ test("pyDetachedText says 'you expected ~N s' with expect_ms and 'no expect_ms w
     assert.match(without, /Output so far:\nx$/);
 });
 
+test("every python_exec Detached text carries the sign-in hint at the end of its own words, before the cell's output (docs/spec/ASYNC_CALLS.md, sign-in piece 3)", async () => {
+    const { SIGN_IN_HINT } = await import("../src/sw/sw-tasks.ts");
+    assert.ok(pyDetachedText("tabc123", 15_000, 45_000, "").endsWith(` ${SIGN_IN_HINT}`));
+    const withTail = pyDetachedText("tabc123", PY_LEASE_MS, null, "! First copy your one-time code: 1A2B-3C4D");
+    assert.ok(withTail.includes(` ${SIGN_IN_HINT}\nOutput so far:\n`), "the hint is the extension's text, never placed after the program's output");
+});
+
 // --- the kernel lock ---
 
 test("while a cell is detached pyKernelBusy names its task id; once the cell settles it is null again", T, async () => {

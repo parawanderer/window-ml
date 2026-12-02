@@ -290,12 +290,16 @@ for (const [kind, d] of [
         const block = await mountCode(d);
         assert.equal(block.tabIndex, 0, "the block is focusable, so the shortcut is scoped to it and not the page");
         assert.equal(block.querySelector(".r-find"), null);
+        assert.equal(block.classList.contains("finding"), false, "no bar, no `finding`");
         await openFind(block);
         assert.ok(block.querySelector(".code-find .r-find"), "the bar opens in the block's sticky holder");
+        // `finding` is what hides the block's toolbar under the bar (sidebar.css), where a `:has(> .code-find)` used to.
+        assert.equal(block.classList.contains("finding"), true, "the block says the bar is open");
         assert.equal(await type(block, "total"), "1 of 2");
         block.querySelector(".r-find-q").dispatchEvent(new doc.defaultView.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         await tick();
         assert.equal(block.querySelector(".r-find"), null, "Esc closes it");
+        assert.equal(block.classList.contains("finding"), false, "and the class goes with it");
     });
 
     // A failing line numbers the gutter and carries a hidden explanation: neither is the code, and both used to count.
