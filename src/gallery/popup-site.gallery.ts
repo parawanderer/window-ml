@@ -37,6 +37,18 @@ interface Vram { capacityGB: number | null; models: Resident[] }
 
 const GEMMA: Resident = { model: "gemma4:31b", ctx: 262144, vramGB: 42.85, sizeGB: 42.85 };
 
+/** Many sessions, for the search: a few on this site (github.com), the rest elsewhere, newest first. */
+const MANY: Bringable[] = (() => {
+    const tasks = ["Review the open pull requests", "Summarise the issue thread", "Compare the two release notes", "Draft a reply to the reviewer",
+        "Find the failing test in CI", "Extract the changelog entries", "Fill in the expense form", "Check the pricing tiers", "Translate the README",
+        "List the open security advisories", "Read the paper's method section", "Collect the conference deadlines", "Track the parcel", "Book the train to Leeds"];
+    const hosts = ["github.com", "docs.example.net", "shop.example.com", "ci.example.com", "arxiv.org", "mail.example.com"];
+    const ages = ["2 min", "15 min", "1 h", "3 h", "1 d", "2 d", "4 d", "1 wk", "2 wk", "1 mo"];
+    return Array.from({ length: 42 }, (_, i) => ({ title: tasks[i % tasks.length], host: hosts[(i * 5) % hosts.length], age: ages[Math.min(ages.length - 1, Math.floor(i / 4))], ...(i === 3 ? { running: true } : {}) }));
+})();
+/** The list shows a search once it holds more than this many. */
+const SEARCH_FROM = 5;
+
 const SESSIONS: Bringable[] = [
     { title: "Summarise the pricing table", host: "shop.example.com", age: "10 min" },
     { title: "Watch the build log", host: "ci.example.com", age: "1 min", running: true },
@@ -63,6 +75,7 @@ const ICON = {
     chevron: svg(`<path d="m8.25 4.5 7.5 7.5-7.5 7.5"/>`, 2),
     back: svg(`<path d="M15.75 19.5 8.25 12l7.5-7.5"/>`, 2),
     lock: svg(`<path d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z"/>`),
+    search: svg(`<path d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z"/>`),
     refresh: svg(`<path d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/>`),
     x: svg(`<path d="M6 18 18 6M6 6l12 12"/>`, 2),
     out: svg(`<path d="M13.5 6H5.25A2.25 2.25 0 0 0 3 8.25v10.5A2.25 2.25 0 0 0 5.25 21h10.5A2.25 2.25 0 0 0 18 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/>`),
@@ -190,6 +203,24 @@ const CSS = /* css */ `
 .st-bring .st-chev { transition:transform .22s ${EASE}; }
 .st-bring[aria-expanded=true] .st-chev { transform:rotate(90deg); }
 .st-list { padding-top:6px; display:flex; flex-direction:column; gap:2px; }
+.st-search { display:flex; align-items:center; gap:6px; margin:2px 0 4px; padding:5px 8px; border-radius:8px; background:var(--panel);
+  border:1px solid var(--border); transition:border-color .15s; }
+.st-search:focus-within { border-color:var(--accent); }
+.st-search .ic { color:var(--fg-faint); }
+.st-search .ic svg { width:14px; height:14px; }
+.st-search input { flex:1; min-width:0; border:none; outline:none; background:none; color:var(--fg); font:inherit; font-size:12px; padding:0; }
+.st-scroll { display:flex; flex-direction:column; gap:2px; }
+.st-scroll.many { max-height:228px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  mask-image:linear-gradient(to bottom, #000 calc(100% - 18px), transparent); }
+.st-row b { color:var(--fg); font-weight:700; }
+.st-row-m b { color:var(--fg-dim); }
+.st-group { font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--fg-faint); padding:8px 8px 2px; }
+.st-group:first-child { padding-top:2px; }
+.st-none { font-size:12px; color:var(--fg-faint); padding:10px 8px; }
+.st-all { display:flex; align-items:center; justify-content:center; gap:5px; margin-top:4px; padding:6px; border:none;
+  border-radius:7px; background:none; font-size:12px; color:var(--fg-dim) !important; }
+.st-all:hover { background:var(--panel); color:var(--fg) !important; }
+.st-all .ic svg { width:12px; height:12px; }
 .st-row { display:flex; flex-direction:column; gap:2px; padding:6px 8px; border:none; border-radius:7px; background:none;
   text-align:left; transition:background .12s; }
 .st-row:hover { background:var(--panel); }
@@ -272,10 +303,32 @@ function agentsLine(p: SiteMockProps): string {
     return `<div class="coll${allowedOf(p) ? "" : " shut"}" data-coll="agents"><div><div class="st-line"><span class="st-label">Agents</span>${inner}</div></div></div>`;
 }
 
+/** Text with the query's matches in bold, escaped. */
+function marked(text: string, q: string): string {
+    if (!q) return esc(text);
+    const i = text.toLowerCase().indexOf(q.toLowerCase());
+    return i < 0 ? esc(text) : `${esc(text.slice(0, i))}<b>${esc(text.slice(i, i + q.length))}</b>${esc(text.slice(i + q.length))}`;
+}
+
+/** The rows, grouped: this site's sessions first, then the rest, each filtered by the query over title and host. */
+function bringRows(p: SiteMockProps, q: string): string {
+    const site = (() => { try { return new URL(p.origin).host; } catch { return ""; } })();
+    const hit = (s: Bringable) => !q || `${s.title} ${s.host}`.toLowerCase().includes(q.toLowerCase());
+    const row = (s: Bringable) => `<button class="st-row" role="option"><span class="st-row-t">${marked(s.title, q)}</span><span class="st-row-m">${
+        s.running ? `<span class="tt"><span class="dot" aria-label="Running"></span><span class="tt-pop" role="tooltip">Running: it moves here when its current step ends</span></span>` : ""}${marked(s.host, q)} · ${esc(s.age)} ago</span></button>`;
+    const here = p.sessions.filter((s) => s.host === site && hit(s));
+    const rest = p.sessions.filter((s) => s.host !== site && hit(s));
+    if (!here.length && !rest.length) return `<div class="st-none">No session matches “${esc(q)}”.</div>`;
+    const grouped = p.sessions.length > SEARCH_FROM && here.length;
+    return `${grouped ? `<div class="st-group">On this site</div>` : ""}${here.map(row).join("")}${grouped && rest.length ? `<div class="st-group">Recent</div>` : ""}${rest.map(row).join("")}`;
+}
+
 function bringList(p: SiteMockProps): string {
     if (!p.sessions.length) return `<div class="st-list"><span class="pm-hint" style="padding:6px 8px">No other session to bring here.</span></div>`;
-    return `<div class="st-list" role="listbox">${p.sessions.map((s) => `<button class="st-row" role="option"><span class="st-row-t">${esc(s.title)}</span><span class="st-row-m">${
-        s.running ? `<span class="tt"><span class="dot" aria-label="Running"></span><span class="tt-pop" role="tooltip">Running: it moves here when its current step ends</span></span>` : ""}${esc(s.host)} · ${esc(s.age)} ago</span></button>`).join("")}</div>`;
+    const many = p.sessions.length > SEARCH_FROM;
+    return `<div class="st-list">${many ? `<div class="st-search"><span class="ic">${ICON.search}</span><input type="search" data-bring-q placeholder="Search ${p.sessions.length} sessions" aria-label="Search sessions"></div>` : ""}
+<div class="st-scroll${many ? " many" : ""}" role="listbox" data-bring-rows>${bringRows(p, "")}</div>
+${many ? `<button class="st-all"><span>All sessions</span><span class="ic">${ICON.out}</span></button>` : ""}</div>`;
 }
 
 const SWATCH = ["#818cf8", "#34d399", "#f472b6", "#fbbf24", "#60a5fa"];
@@ -385,6 +438,7 @@ export const gallery: GalleryEntry[] = [{
         "settings, permissions open": v({ view: "settings", section: "permissions" }),
         "settings, permissions, incognito on": v({ view: "settings", section: "permissions", incognito: true }),
         "settings, permissions, nothing granted": v({ view: "settings", section: "permissions", sheets: false }),
+        "bring list, many sessions": v({ agents: "ask", bringOpen: true, sessions: MANY }),
         "off, bring list open": v({ access: "unknown", bringOpen: true }),
         "vram: two models, one partly on CPU": v({ vram: { capacityGB: 48, models: [{ model: "qwen3:14b", ctx: 40960, vramGB: 11.2, sizeGB: 11.2 }, { model: "llama3.3:70b-instruct-q4_K_M", ctx: 8192, vramGB: 30.1, sizeGB: 42.5 }] } }),
         "vram: capacity unknown": v({ vram: { capacityGB: null, models: [GEMMA] } }),
@@ -398,6 +452,7 @@ export const gallery: GalleryEntry[] = [{
         "- Agents shows only while access is on, and folds away when it goes Off. Self-approval and a denied level are set elsewhere, so they read as a line, not a choice.",
         "- Bring a session here is the HUD's list (card-bring.tsx, MOVE_RUN.md shape (a)); a running session carries the chat list's dot, its meaning in the panel's tooltip. From the popup the worker must take the destination as the popup's active tab, since a popup has no `sender.tab`.",
         "- Permissions are switches (`role=switch`), a primitive the build adds to ui-kit. Google Sheets: on asks the browser (`chrome.permissions.request`), the knob waiting mid-track while its prompt is up; off removes the grant. Incognito: the browser alone changes it, so the switch shows `isAllowedIncognitoAccess()` and a click opens the extension's page (↗); the popup re-reads it when it opens.",
+        "- Many sessions: past five the list gets a search (title and host, matches in bold, focused when the list opens), groups this site's sessions above Recent, scrolls inside a five-row area, and ends with All sessions ↗ (the chat page). The worker sends every bringable session today, uncapped; past a few hundred the query should go to the worker instead.",
         "- On a site that may not use window.ml, the bring list says what bringing a session means there: the move itself is the consent the run needs for that origin (MOVE_RUN.md step 4), so nothing more is asked.",
         "- Settings is a second view that slides over the first, with Back; its groups are rows of one card that open in place, rather than separate boxes appended above Manage.",
         "- VRAM: one row per resident model (name, context, size; an Unload in the size's place on hover: `OLLAMA_UNLOAD` already takes one model), a bar split by model against the box's capacity when `OLLAMA_INFO` reports it (no bar when it does not: unknown is never drawn as a guess), and a `% CPU` chip when part of a model sits in system RAM.",
@@ -478,6 +533,7 @@ export const gallery: GalleryEntry[] = [{
                 p = { ...p, bringOpen: !p.bringOpen };
                 q('[data-act="bring"]').setAttribute("aria-expanded", String(p.bringOpen));
                 q('[data-coll="bring"]').classList.toggle("shut", !p.bringOpen);
+                if (p.bringOpen) host.querySelector<HTMLInputElement>("[data-bring-q]")?.focus({ preventScroll: true });
                 setTimeout(fit, 0); setTimeout(fit, 240);
             } else if (act === "gear" || act === "back") {
                 p = { ...p, view: act === "back" || p.view === "settings" ? "main" : "settings" };
@@ -496,7 +552,13 @@ export const gallery: GalleryEntry[] = [{
                 fit();
             }
         };
+        const onInput = (e: Event) => {
+            const t = e.target as HTMLInputElement;
+            if (!t.matches("[data-bring-q]")) return;
+            q("[data-bring-rows]").innerHTML = bringRows(p, t.value.trim());
+        };
         host.addEventListener("click", onClick);
+        host.addEventListener("input", onInput);
         draw();
         // The collapsibles change height after a transition; keep the viewport fitted to the pane.
         const ro = new ResizeObserver(fit);
@@ -506,7 +568,7 @@ export const gallery: GalleryEntry[] = [{
                 p = { ...BASE, ...(next as Partial<SiteMockProps>) }; draw();
                 ro.disconnect(); host.querySelectorAll(".pm-pane").forEach((n) => ro.observe(n));
             },
-            destroy: () => { ro.disconnect(); host.removeEventListener("click", onClick); style.remove(); host.remove(); },
+            destroy: () => { ro.disconnect(); host.removeEventListener("click", onClick); host.removeEventListener("input", onInput); style.remove(); host.remove(); },
         };
     },
 }];
