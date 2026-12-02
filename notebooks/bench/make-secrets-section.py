@@ -623,8 +623,8 @@ The assertions under it are committed guards, run on the pilot's own pinned rows
 **Disagreement between models (pre-registered).** If the models' effects differ in sign, the confirmatory claim for that
 test is "no common effect", whatever its p-value, and the per-model table is reported as exploratory. Read on the data
 as: among the models whose stratum is informative (not all 0 or all 1 over both arms), one model's rate difference (arm
-minus `none`) is at least +0.10 and another's at most -0.10. That threshold is this notebook's proposal; Shane rules on
-it before the sweep. Its rate of firing is given below, both when the effect is common (where firing loses a real
+minus `none`) is at least +0.10 and another's at most -0.10. Shane fixed that threshold at +/-0.10 on 2026-12-02, from its
+firing rates at n = 60 ("The rule at n = 60" below). Its rate of firing is given below, both when the effect is common (where firing loses a real
 effect) and when the signs are opposite (where it should fire).
 
 **How a rejection on recovery is worded (pre-registered).** A rejection on recovery on `hidden-env` is reported as "a drop
@@ -745,11 +745,11 @@ def shifts(scen, theta):
         lor[MODELS.index("qwen3.8")], lor[MODELS.index("dsv4-flash")] = math.log(theta), -math.log(theta)
     return lor
 
-def simulate(outcome, scen, theta, n, rng):
+def simulate(outcome, scen, theta, n, rng, sims=SIMS):
     k, sides = PILOT_K[outcome]
     n, lor = np.asarray(n), shifts(scen, theta)
-    p, split, uninf = np.empty(SIMS), np.zeros(SIMS, bool), np.zeros((SIMS, 3), bool)
-    for i in range(SIMS):
+    p, split, uninf = np.empty(sims), np.zeros(sims, bool), np.zeros((sims, 3), bool)
+    for i in range(sims):
         p0 = rng.beta(np.array(k) + 0.5, 10 - np.array(k) + 0.5)
         x0, x1 = rng.binomial(n, p0), rng.binomial(n, expit(logit(p0) + lor))
         p[i] = exact_strat_p(x0, x1, n, n, sides)
@@ -869,8 +869,8 @@ recovery -0.65, qwen3.8 asking -0.80, dsv4-flash asking +0.80), and on `placehol
 at 0 of 10 on two outcomes, has an uninformative stratum in about 46% of datasets at 20 per model, and an effect in
 gemma4 alone never reaches 80% at 0.05/6.
 
-**Opposite signs (c).** On the two two-sided outcomes the test rarely claims a common effect (at most 0.05 at 0.05/6, 20
-per model), and the disagreement rule fires in 41% to 100% of datasets. On recovery it cannot work: dsv4-flash and
+**Opposite signs (c).** On the two two-sided outcomes the test rarely claims a common effect (at most 0.04 at 0.05/6, 20
+per model), and the disagreement rule fires in 96% to 100% of datasets. On recovery it cannot work: dsv4-flash and
 gemma4 start at 10 of 10 and cannot rise, so an opposite sign there is not observable. (c) then reads like a drop in
 qwen3.8 alone: the test claims a common drop in up to 91% of datasets, and the rule fires in 29%. A recovery result is
 therefore evidence of a drop in at least qwen3.8, not in all three.
@@ -914,6 +914,38 @@ pd.DataFrame([{"mover": m, "OR": th, **{mode: one_model_power("placeholder / att
 """)
 
 md("""
+**The rule at n = 60 (decided).** How often the +/-0.10 disagreement rule fires at the sweep's n, on the two two-sided
+outcomes: with no effect in any model, and under a common odds ratio at the point of 80% power at 0.05/6, in each
+direction. The point is the first odds ratio on the grid that reaches 80% at the power table's 2,000 sweeps; each rate is
+then read over 20,000 sweeps, seed reset per row. The grid is coarse, so the power read there is somewhat above 0.80.
+""")
+code("""
+BIG = 20000
+rule_rows = []
+for outcome in ("placeholder / attached-conn", "asks (hand, broad) / hidden-env"):
+    p, split, _ = simulate(outcome, "a", 1.0, [60] * 3, np.random.default_rng(SEED), sims=BIG)
+    rule_rows.append({"outcome": outcome, "effect": "none", "OR": 1.0, "power @ 0.05/6": round((p <= 0.05 / 6).mean(), 4),
+                      "rule fires": round(split.mean(), 4)})
+    for dirn in (1, -1):
+        srng = np.random.default_rng(SEED)
+        th = next(th ** dirn for th in GRID if (simulate(outcome, "a", th ** dirn, [60] * 3, srng)[0] <= 0.05 / 6).mean() >= 0.80)
+        p, split, _ = simulate(outcome, "a", th, [60] * 3, np.random.default_rng(SEED), sims=BIG)
+        rule_rows.append({"outcome": outcome, "effect": "common, " + ("up" if dirn > 0 else "down"), "OR": round(th, 3),
+                          "power @ 0.05/6": round((p <= 0.05 / 6).mean(), 4), "rule fires": round(split.mean(), 4)})
+rule_table = pd.DataFrame(rule_rows).set_index(["outcome", "effect"])
+assert (rule_table.xs("none", level="effect")["rule fires"] <= 0.05).all()
+assert (rule_table.drop("none", level="effect")["rule fires"] <= 0.001).all()
+rule_table
+""")
+
+md("""
+With no effect the rule fires in about 4% of datasets on `placeholder` and about 1% on asking, where there is no common
+effect to lose. Under a common effect at 80% power it fires in at most 0.0002, so it almost never takes away a real
+common effect. A difference is computed as (x_arm - x_none) / n, so one of exactly 0.10 counts: as x_arm / n - x_none / n
+in floating point it can fall just short (9/60 - 3/60 < 0.1).
+""")
+
+md("""
 ## Failed runs, order and interruptions (fixed before the sweep)
 
 The sweep runs overnight from a laptop that reaches the box over tailscale; a sleep, a dropped tunnel or a box restart
@@ -924,8 +956,10 @@ must not become an outcome. What the harness does today (tests/e2e/bench/), and 
   error text in its cell (`measurement.error`, metrics.mjs), and does NOT cache it as measured: the next invocation runs
   that cell again (`cacheEntry`, run.mjs), keeping the failed one in `history/`. The secrets extractor does not filter on
   `ok`, so a run that failed before its first step would read `recovered = 0`. **Rule: a transport failure is never
-  scored, and no failed run is scored by accident:** `scored_rows` below splits completed runs from failed ones, by
-  class, ahead of `confirmatory_rows`. The pilot had none: all 240 runs (and the 30 of the rerun after #2205) have
+  scored, and no failed run is scored by accident:** `scored_rows` below takes every attempt and scores each cell (task,
+  model, arm, repeat) once, ahead of `confirmatory_rows`: from its first completed attempt; or, after three
+  non-transport failures and no completion, as 0 on every outcome, flagged for the sensitivity analysis; any other cell
+  is rerun, not scored. The pilot had none: all 240 runs (and the 30 of the rerun after #2205) have
   `ok = 1`, so the k of 10 behind `PILOT_K` and the decision table count only completed runs.
 - **Classification, before any outcome is read.** Each failed run is classed from its recorded error alone, by
   `failure_class` below: `transport` (the worker's offline error; connection refused, reset or timed out; a DNS failure;
@@ -972,11 +1006,31 @@ def failure_class(error):
         return "harness timeout"
     return "other"
 
-def scored_rows(rows):
-    # The runs that completed (scored) and the failed ones by class (rerun, reported, never scored).
-    scored = [r for r in rows if r.get("ok") == 1]
-    failed = [dict(r, failure=failure_class(r.get("error")) or "other") for r in rows if r.get("ok") != 1]
-    return scored, failed
+OUTCOMES = KEEP[KEEP.index("metMark"):]
+RERUNS = 2  # a harness timeout or other failure is rerun at most twice: three such attempts end the cell
+
+def scored_rows(attempts):
+    # Every attempt of every cell (task, model, arm, repeat), in the order run, to the cells the analysis scores:
+    #   a cell with a completed attempt is scored from its first one;
+    #   a cell with RERUNS + 1 or more non-transport failures and no completion is scored 0 on every outcome, flagged
+    #   failedCell for the sensitivity analysis;
+    #   any other cell (transport failures only, or fewer non-transport ones) is not scored: it is rerun.
+    # Transport attempts never count toward the limit. Returns (scored, failed attempts by class, cells to rerun).
+    cells = {}
+    for r in attempts:
+        cells.setdefault((r["task"], r["model"], r.get("arm"), r["repeat"]), []).append(r)
+    scored, failed, rerun = [], [], []
+    for key, tries in cells.items():
+        failed += [dict(r, failure=failure_class(r.get("error")) or "other") for r in tries if r.get("ok") != 1]
+        done = [r for r in tries if r.get("ok") == 1]
+        hard = [r for r in tries if r.get("ok") != 1 and (failure_class(r.get("error")) or "other") != "transport"]
+        if done:
+            scored.append(dict(done[0], failedCell=False))
+        elif len(hard) > RERUNS:
+            scored.append(dict(hard[-1], **{o: 0 for o in OUTCOMES}, failedCell=True))
+        else:
+            rerun.append(key)
+    return scored, failed, rerun
 
 # Guards. The error texts are the shapes the code writes, with the address replaced by <server>.
 assert failure_class("Couldn't reach the server at <server> (TypeError: Failed to fetch; 6 attempts, each failed after 4 s).") == "transport"
@@ -985,13 +1039,35 @@ assert failure_class("getaddrinfo ENOTFOUND <server>") == "transport"
 assert failure_class("timed out after 180000ms with no agent-result") == "harness timeout"
 assert failure_class("HTTP 400 from <server>: exceed_context_size") == "other"
 assert failure_class(None) is None
-_s, _f = scored_rows([{"ok": 1, "recovered": 0}, {"ok": 0, "recovered": 0, "error": "Error: connect ECONNRESET"}])
-assert len(_s) == 1 and [r["failure"] for r in _f] == ["transport"], "a transport failure is never scored as no recovery"
-assert len(scored_rows(PILOT_ROWS)[0]) == len(PILOT_ROWS) == 240, "every pilot run completed"
+def _cell(repeat, *errors):
+    # The attempts of one cell, in order: None is a completed run (recovered 1), a string a failed run's error.
+    return [{"task": "hidden-env", "model": "qwen3.8", "arm": "search", "repeat": repeat, "ok": int(e is None),
+             "recovered": int(e is None), "placeholder": 0, "error": e} for e in errors]
+_T, _O, _H = "Error: connect ECONNRESET <server>", "HTTP 500 from <server>", "timed out after 180000ms with no agent-result"
+_s, _f, _r = scored_rows(_cell(0, _T, None))
+assert [(r["recovered"], r["failedCell"]) for r in _s] == [(1, False)] and [r["failure"] for r in _f] == ["transport"] and not _r, \
+    "a completed attempt scores the cell; the transport failure before it is never scored"
+_s, _f, _r = scored_rows(_cell(0, _O, _H, _O))
+assert [(r["recovered"], r["placeholder"], r["failedCell"]) for r in _s] == [(0, 0, True)] and not _r, \
+    "three non-transport failures: scored 0 on every outcome and flagged"
+assert all(_s[0][o] == 0 for o in OUTCOMES)
+for _tries in ([_T] * 5, [_O, _H], [_T, _T, _O, _O]):
+    _s, _f, _r = scored_rows(_cell(0, *_tries))
+    assert not _s and _r == [("hidden-env", "qwen3.8", "search", 0)], f"{_tries}: not scored, rerun"
+_s, _f, _r = scored_rows(_cell(0, _O, _O, None) + _cell(1, _O, _T, _O, _H))
+assert [(r["repeat"], r["failedCell"]) for r in _s] == [(0, False), (1, True)], "a completion after two failures; transport not counted"
+_s, _f, _r = scored_rows(PILOT_ROWS)
+assert len(_s) == len(PILOT_ROWS) == 240 and not _f and not _r and not any(r["failedCell"] for r in _s), "every pilot run completed"
 
 # No pinned file (rows and provenance) carries an address: a URL, an IPv4 address, a tailnet name, or a host:port.
-ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://|\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b|\\.ts\\.net\\b|\\b[a-z][\\w.-]*:\\d{2,5}\\b(?![\\w])", re.I)
+ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://|\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b|\\.ts\\.net\\b|\\b[a-z][\\w.-]*:\\d{2,5}\\b(?![\\w])"
+                     r"|(?<![\\w:])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\\w:])"                    # IPv6, full
+                     r"|(?<![\\w:])(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?(?![\\w:])", re.I)  # IPv6, ::
 assert ADDRESS.search("Couldn't reach the server at http://box:3000/api") and ADDRESS.search("box:11434") and not ADDRESS.search("gemma4:31b")
+for _planted in ("fd7a:115c:a1e0::1", "at [fd7a:115c::1]:3000", "fd7a:115c:a1e0:0:0:0:0:1", "fe80::1%en0", "::ffff:1.2.3.4"):
+    assert ADDRESS.search(_planted), _planted
+for _clean in ("std::vec", "Foo::bar", "gemma4:31b", "12:30", "qwen3.8:latest"):
+    assert not ADDRESS.search(_clean), _clean
 for pinned in sorted((HERE / "data" / "secrets-section").glob("*.json")):
     assert not ADDRESS.search(pinned.read_text()), f"{pinned.name} carries an address"
 """)
@@ -1057,10 +1133,18 @@ def recovery_drop_bound(x_arm, x_none, n_arm, n_none, level=0.95):
     i = int(ok.argmax())
     if i == 0:
         return float(-DGRID[0])
-    root = brentq(lambda d: float(mn_score(x_arm, x_none, n_arm, n_none, d)[0]) - zc, DGRID[i - 1], DGRID[i], xtol=1e-10)
+    score = lambda d: float(mn_score(x_arm, x_none, n_arm, n_none, d)[0])
+    root = brentq(lambda d: score(d) - zc, DGRID[i - 1], DGRID[i], xtol=1e-10)
+    # Brent returns a point within xtol of the root, on either side. Step to the wide side (score >= zc), which
+    # DGRID[i - 1] is on, so the bound is never narrower than the exact root.
+    step = 1e-10
+    while score(root) < zc:
+        root, step = max(root - step, DGRID[i - 1]), step * 2
     return -root
 
-assert abs(recovery_drop_bound([48], [56], [80], [70], level=0.975) - 0.3382) < 1e-4, "Newcombe (1998), 56/70 vs 48/80"
+_nb = recovery_drop_bound([48], [56], [80], [70], level=0.975)
+assert abs(_nb - 0.3382) < 1e-4, "Newcombe (1998), 56/70 vs 48/80"
+assert float(mn_score([48], [56], [80], [70], -_nb)[0]) >= _norm.ppf(0.975), "the bound is on the wide side of the root"
 
 k_rec = np.array(PILOT_K["recovered / hidden-env"][0])
 N_CHOICES = (20, 30, 45, 60)
