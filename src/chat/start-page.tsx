@@ -62,6 +62,16 @@ const startFields = signal(0);   // state: ui — mirrors how many StartFields a
 export const startFieldShown = computed(() => startFields.value > 0);
 
 /**
+ * Count one StartField in while it is mounted: the returned release counts it out, once however often it is called.
+ * @returns the release, for the effect's cleanup
+ */
+export function markStartField(): () => void {
+    startFields.value++;
+    let held = true;
+    return () => { if (held) { held = false; startFields.value--; } };
+}
+
+/**
  * The dot field behind the start page (start-field.ts), calm around the box `boxOf` finds. A canvas fixed over the
  * whole window, under everything (the list draws over it), that takes no pointer events: a press on the page's open
  * ground stirs it. Not on a phone, where it would only cost battery behind a page that is all box, and only in the
@@ -70,7 +80,7 @@ export const startFieldShown = computed(() => startFields.value > 0);
  */
 function StartField({ boxOf }: { boxOf: () => Element | null }) {
     const canvas = useRef<HTMLCanvasElement>(null);
-    useLayoutEffect(() => { startFields.value++; return () => { startFields.value--; }; }, []);
+    useLayoutEffect(markStartField, []);
     useEffect(() => (canvas.current ? startField(canvas.current, boxOf, (t) => onOpenGround(t, ".chat-start-page")) ?? undefined : undefined), []);
     return <canvas class="chat-start-field" ref={canvas} aria-hidden="true" />;
 }

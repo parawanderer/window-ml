@@ -39,3 +39,22 @@ test("restyle: no :has() in chat.css or sidebar.css is anchored on .chat, .chat-
         assert.deepEqual(largeAnchors(css), [], `${f}: set a class from the component instead (docs/dev/chat-page.md, Traps)`);
     }
 });
+
+// --- the start field's class: a count of mounted fields, not a flag ---
+
+test("restyle: start-field stays on while any StartField is mounted: two mount, one unmounts, then the other", async () => {
+    const { markStartField, startFieldShown } = await import("../src/chat/start-page.tsx");
+    assert.equal(startFieldShown.value, false);
+    const a = markStartField(), b = markStartField();
+    assert.equal(startFieldShown.value, true);
+    a();
+    assert.equal(startFieldShown.value, true, "the second field is still mounted");
+    a();
+    assert.equal(startFieldShown.value, true, "a release called twice counts out once");
+    b();
+    assert.equal(startFieldShown.value, false, "none mounted");
+    const c = markStartField();   // mounted after another unmounted
+    assert.equal(startFieldShown.value, true);
+    c();
+    assert.equal(startFieldShown.value, false);
+});

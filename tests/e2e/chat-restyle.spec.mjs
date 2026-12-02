@@ -147,12 +147,14 @@ test("busy pulse: on a pending step with its cell open, the dot reads the step's
 
 test("busy pulse: with reduced motion nothing animates and the step, its rail and its dot hold still", async () => {
     const { page, errors } = await open(DESKTOP, session(WAITING), { reducedMotion: "reduce" });
-    await page.locator(".astep.tool.pending").waitFor();
+    const step = page.locator(".astep.tool.pending");
+    await step.waitFor();
+    if (!(await step.locator(":scope > .astep-body").count())) await step.locator(":scope > .astep-head").click();
+    await expect(step.locator(":scope > .astep-body")).toBeVisible();
     for (let i = 0; i < 4; i++) {
         const f = await pulseFrame(page);
         expect(f.anims).toBe(0);
-        expect(f.step).toBe(1);
-        expect(f.dot).toBe(1);
+        for (const k of ["step", "dot", "body", "deep", "chevron", "tip"]) expect(f[k], `${k} holds still at 1`).toBe(1);
     }
     expect(errors).toEqual([]);
     await page.close();

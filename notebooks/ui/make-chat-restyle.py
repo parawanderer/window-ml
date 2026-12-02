@@ -31,7 +31,7 @@ style recalculation (827 ms, 104k elements restyled; layout 82 ms, in the base t
 
 1. **`:has()` anchored on the page root.** `.chat:has(.chat-start-field)` and three `.chat-main:has(> …)` rules. Inserts,
    removes and class writes under `.chat` or `.chat-main` re-match them, and a match restyles the subtree: in the base
-   trace 14 of the 36 recalcs of 500+ elements (165 ms) follow an invalidation these rules scheduled.
+   trace 14 of the 36 recalcs of 500+ elements (165.5 ms) follow an invalidation these rules scheduled.
 2. **`--busy-fade`, an inherited registered property animated on a pending step.** It changes every frame, so every
    element under the step is restyled every frame, the open cell's output included.
 
