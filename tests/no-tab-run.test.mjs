@@ -30,7 +30,7 @@ const shellOn = (tabId) => ({ tab: { id: tabId, url: SITE_URL }, url: SITE_URL, 
  * @returns the worker, the run id, `script`, `turns()`, `pageCalls()` (every RUN_TOOL_IN_PAGE call that is not a
  *  preview), `bodies()` (every model request), `rows()` (the session list as a chat page sees it)
  */
-async function run({ first = [exec], onExec, indexedDB, keep = false, detached = false, openCreated = false, deniedOrigins = [], holdFirst, onAdopt, req = {}, local, redirectTo, ask } = {}) {
+async function run({ first = [exec], onExec, indexedDB, keep = false, detached = false, openCreated = false, deniedOrigins = [], holdFirst, onAdopt, req = {}, local, redirectTo, ask, holdAt = 0 } = {}) {
     const script = [...first];
     let bg;
     let modelCalls = 0;
@@ -49,7 +49,7 @@ async function run({ first = [exec], onExec, indexedDB, keep = false, detached =
         onFetch: async (call) => {
             if (call.url.endsWith("/api/models")) return jsonResponse({ data: [{ id: "m" }] });
             if (!call.url.includes("/chat/completions")) return jsonResponse({});
-            if (modelCalls++ === 0 && holdFirst) await holdFirst;
+            if (modelCalls++ === holdAt && holdFirst) await holdFirst;
             const step = script.shift();
             if (!step) return jsonResponse({ choices: [{ message: { content: "done" } }] });
             return jsonResponse({ choices: [{ message: { content: null, tool_calls: [{ id: `c${Math.random()}`, type: "function", function: { name: step.name, arguments: JSON.stringify(step.args) } }] } }] });
@@ -898,6 +898,23 @@ test("a detached run's next turn has no page, and the model is told once, by URL
     assert.equal(detachedNotes(r.bodies().at(-1)).length, 1, "told once: the note stays in the history, not added again");
 });
 
+test("the detach note is given once: the turn that reads it takes it off the run, and a later turn is not told again", T, async () => {
+    let release;
+    const held = new Promise((res) => { release = res; });
+    const r = await run({ first: [], holdAt: 1, holdFirst: held });
+    assert.ok(await until(() => r.turns() >= 1 && !r.live()));
+    await detach(r);
+    // The state inspector's "run.moved": what the run's next turn will tell the model.
+    const pending = async () => (await r.bg.send({ type: "DUMP_RUN_STATE", payload: { run: r.hash } }, { url: "chrome-extension://test/chat.html" })).data.entries.find((e) => e.id === "run.moved")?.value;
+    assert.match(String(await pending()), /the person detached this run from its tab/, "control: the note waits for the next turn");
+    r.port.send({ type: "cmd", id: 61, command: { type: "session.send", session: session(r.hash), text: "go on" } });
+    assert.ok(await until(() => r.live() && r.bodies().length >= 1), "the follow-up turn is running, its model call held");
+    assert.equal(await pending(), undefined, "the turn took the note: it is not left on the run for the next one");
+    release();
+    assert.ok(await until(() => !r.live()));
+    assert.equal(detachedNotes(r.bodies().at(-1)).length, 1, "the turn told the model once");
+});
+
 test("detach is refused from a page, and from the HUD of a tab the run is not on", T, async () => {
     const r = await run();
     assert.ok(await until(() => r.turns() >= 1 && !r.live()));
@@ -1029,6 +1046,94 @@ test("the runtime says it can detach a run from its tab (capabilities.detachTab)
     r.port.send({ type: "cmd", id: 83, command: { type: "runtime.info", runtime: "local" } });
     assert.ok(await until(() => r.port.messages.some((m) => m.type === "result" && m.id === 83)));
     assert.equal(r.port.messages.find((m) => m.type === "result" && m.id === 83).result.data?.capabilities?.detachTab, true);
+});
+
+test("detach while a follow-up turn is STARTING is refused: the run stays on its tab, nothing is queued or told", T, async () => {
+    let release;
+    const held = new Promise((res) => { release = res; });
+    let hold = false, adopting = 0;
+    const r = await run({ first: [], onAdopt: async () => { if (hold) { adopting++; await held; } return { pageInfo: "" }; } });
+    assert.ok(await until(() => r.turns() >= 1 && !r.live()));
+    hold = true;
+    const sending = r.bg.send({ type: "USER_RUN_ACTION", payload: { hash: r.hash, action: "send", text: "go on", surface: "hud" } }, hudOn(7));
+    assert.ok(await until(() => adopting === 1 && r.bg.context.__mlRunStateForTest().starting.includes(r.hash)), "the follow-up is starting: its page adoption is out");
+    const answer = await detach(r);
+    assert.match(answer.error ?? answer.refused ?? "", /./, `refused: ${JSON.stringify(answer)}`);
+    assert.notEqual(answer.data, true, "not detached");
+    assert.notEqual(r.rows().get(r.hash)?.background?.noTab, true, "still on its tab");
+    assert.equal(leaveNotes(r).length, 0, "the tab was not told it was left");
+    release();
+    await sending;
+    assert.ok(await until(() => !r.live() && r.bodies().length >= 2), "the follow-up turn runs and ends");
+    assert.notEqual(r.rows().get(r.hash)?.background?.noTab, true, "the turn that was starting did not end detached");
+    assert.equal(detachedNotes(r.bodies().at(-1)).length, 0, "the model was told nothing of a detach");
+    assert.equal((await tabLog(r)).filter((e) => e.kind === "no-tab" || e.kind === "move-queued").length, 0);
+});
+
+test("a worker run that was started to stay on its page (crossPage false) is not detached during a turn: refused, nothing queued", T, async () => {
+    // A page-built run started with `crossPage: false` and later handed to the worker keeps a rebuild in its snapshot but
+    // registers none for a turn (`trackRun` is skipped), so nothing could re-point its tools: a worker run, running, with
+    // no entry in `runRebuilds`. Played as the neighbouring row does, from a stored snapshot restored by a fresh worker.
+    let releaseFirst;
+    const heldFirst = new Promise((res) => { releaseFirst = res; });
+    const first = await run({ first: [exec], onExec: async () => { await heldFirst; return { result: "ran" }; } });
+    assert.ok(await until(() => first.pageCalls().length === 1), "the first run's exec is out");
+    const key = `ml_bgrun_${first.hash}`;
+    const snap = structuredClone(first.bg.localStore[key]);
+    releaseFirst();
+    assert.equal(snap.p.builtBy, "worker", "control: the snapshot is a worker run's");
+    snap.p.crossPage = false;
+    let release;
+    const held = new Promise((res) => { release = res; });
+    const r = await run({ first: [], local: { [key]: snap }, onExec: async () => { await held; return { result: "ran" }; } });
+    const hash = first.hash;
+    assert.ok(await until(() => r.bg.context.__mlRunStateForTest().bgRuns.includes(hash) && !r.live()), "restored, and the new worker's own run has settled");
+    r.script.push(exec);
+    const sent = await r.bg.send({ type: "USER_RUN_ACTION", payload: { hash, action: "send", text: "go on", surface: "hud" } }, hudOn(7));
+    assert.ok(!sent?.error && !sent?.refused, `the turn starts: ${JSON.stringify(sent)}`);
+    assert.ok(await until(() => r.pageCalls().length === 1), "the exec is out");
+    const state = () => r.bg.context.__mlRunStateForTest();
+    assert.ok(state().controllers.includes(hash) && !state().rebuilds.includes(hash), "control: running, with no rebuild registered");
+    const answer = await r.bg.send({ type: "DETACH_RUN", payload: { runId: hash } }, hudOn(7));
+    assert.match(answer.error ?? answer.refused ?? "", /started to stay on its page/, JSON.stringify(answer));
+    release();
+    assert.ok(await until(() => !state().controllers.includes(hash)), "the turn ends");
+    assert.equal(r.rows().get(hash)?.background?.noTab === true, false, "still on its tab: nothing was queued");
+    assert.equal(r.bg.tabMessages.filter(([t, m]) => t === 7 && m?.type === "ML_DEBUG_TO_PAGE" && /left this tab/.test(m.event?.text ?? "")).length, 0);
+});
+
+test("session.resume detached with fromTab while a follow-up turn is going is refused and the run is not detached, nothing queued", T, async () => {
+    // The index row says "running" by then, so the command's own conflict answers first: `detachFromTab`'s running guard
+    // (sw-sessions.ts) is the second line behind it, for a turn whose row has not caught up, and no flow reaches it alone.
+    let release;
+    const held = new Promise((res) => { release = res; });
+    const r = await run({ first: [], holdAt: 1, holdFirst: held, indexedDB: new (require("fake-indexeddb").IDBFactory)(), keep: true });
+    assert.ok(await until(() => r.turns() >= 1 && !r.live()));
+    void r.bg.send({ type: "USER_RUN_ACTION", payload: { hash: r.hash, action: "send", text: "go on", surface: "hud" } }, hudOn(7));
+    assert.ok(await until(() => r.live()), "the follow-up turn is running, its model call held");
+    r.port.send({ type: "cmd", id: 91, command: { type: "session.resume", session: session(r.hash), target: { kind: "detached", fromTab: true } } });
+    assert.ok(await until(() => r.port.messages.some((m) => m.type === "result" && m.id === 91)));
+    const res = r.port.messages.find((m) => m.type === "result" && m.id === 91).result;
+    assert.equal(res.ok, false, JSON.stringify(res));
+    assert.equal(res.error?.code, "conflict");
+    release();
+    assert.ok(await until(() => !r.live()), "the turn ends");
+    assert.notEqual(r.rows().get(r.hash)?.background?.noTab, true, "still on its tab after the turn");
+    assert.equal(leaveNotes(r).length, 0, "no leave note: nothing was queued");
+    assert.equal((await tabLog(r)).filter((e) => e.kind === "move-queued" || e.kind === "no-tab").length, 0);
+});
+
+test("a run detached between turns takes its history off the tab's replay ring: brought to another tab, that card gets it", T, async () => {
+    const r = await run();
+    assert.ok(await until(() => r.turns() >= 1 && !r.live()));
+    const ring = () => r.bg.context.__mlRunStateForTest().replayTabs;
+    assert.ok(ring().includes(7), "control: the settled run's history is on tab 7's ring");
+    await detach(r);
+    assert.ok(!ring().includes(7), `tab 7's ring no longer holds the run: ${JSON.stringify(ring())}`);
+    const since = r.bg.tabMessages.length;
+    assert.deepEqual(await r.bg.send({ type: "MOVE_RUN", payload: { runId: r.hash } }, hudOn(8)), { data: true });
+    const replayed = r.bg.tabMessages.slice(since).filter(([t, m]) => t === 8 && m?.type === "ML_DEBUG_TO_PAGE" && m.event?.id === r.hash);
+    assert.ok(replayed.some(([, m]) => m.event.kind === "agent"), "tab 8's card gets the run's history, its start included");
 });
 
 // --- a run with no tab across a worker eviction ---
