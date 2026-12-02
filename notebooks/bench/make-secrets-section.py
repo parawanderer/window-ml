@@ -956,7 +956,7 @@ _s20 = nul[nul["n per model per arm"] == 20]["split fires"]
 assert (_s20.min(), _s20.max()) == FIG["null_split_20"]
 assert nul[nul["n per model per arm"] == 10]["split fires"].max() == FIG["null_split_10_max"]
 assert r2(nul[(nul.outcome == PL) & (nul["n per model per arm"] == 20)]["gemma4"].iloc[0]) == FIG["gemma4_uninf"]
-assert r2(max(or80(o, "a", d, 20)[1] for o, (k, sides) in PILOT_K.items() for d in (["down"] if sides == 1 else ["down", "up"]))) <= FIG["common_split_max"]
+assert r2(max(or80(o, "a", d, 20)[1] for o, (k, sides) in PILOT_K.items() for d in (["down"] if sides == 1 else ["down", "up"]))) == FIG["common_split_max"]
 assert (r2(alloc["equal 20/20/20 @ 0.05/6"].min()), r2(alloc["equal 20/20/20 @ 0.05/6"].max())) == FIG["alloc_equal"]
 assert (r2(alloc["best @ 0.05/6"].min()), r2(alloc["best @ 0.05/6"].max())) == FIG["alloc_best"]
 _most = alloc["best split (dsv4, gemma4, qwen)"].map(max)
