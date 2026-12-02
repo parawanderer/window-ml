@@ -302,22 +302,26 @@ on real captured output in its PR.
   form's), each marker once, in span order: a registered value whose last characters are a token's `gh` reads
   `[REDACTED:<NAME>][a GitHub token]`. `forModel`, the page's, the stored and the composed scrubs (`scrubAll`) and an
   `ml.sh.read` range (`scrubRange`, which scans the config fields' forms too and writes the markers of a merged span's
-  hits that overlap the range) apply it; `scrubRegistry` applies it to the registry alone, and a file's name under
-  `/files` (`maskName`) to the forms and the token. A config field's case-insensitive form is compared as a `gi` regular
-  expression compared it before the one scan, one code unit for one, so every offset holds (`foldCase`, ECMA-262's
-  Canonicalize for a pattern with no `u` flag: a code unit's upper case, kept as it is when that is not one code unit or
-  would map a non-ASCII character to ASCII; `ς`, `σ` and `Σ` match one another, `İ` and the Kelvin sign only themselves,
-  and an astral letter only in its own case). Lowering the whole text with `toLowerCase` made `İ` two code units and
-  moved every later hit. Before this, tokens and config fields were replaced first and the registry read that output, so
-  a value whose end was a token's front showed its front, and two registered values that overlapped showed the second's
-  remainder; and a read's range scan matched no config field, so a token whose body ended in a config form's first
-  characters left the rest of the form to a later scrub that no longer saw it whole. Its cost, measured on 1 MiB with 20
-  registered values (80 forms) and 13 config forms: 7.6 ms for the scan against 10.9 ms for the sequence it replaces,
-  and 3.9 ms against 6.0 ms for a 512 KiB range. Text stored before the one scan keeps what the old scrub left (the
-  upgrade). A resumed history's tool results and the model's replies go through `forModel` again (`forModelHistory`), so
-  a token the old word boundary let through is marked on the way to the model. The stored session is not rewritten, a
-  stored render is not scrubbed again on read, and a session row (`session-row-scrub`, `scrubRegistry`) never matched
-  tokens.
+  hits that overlap the range) apply it. The config fields' forms `scrubRange` scans are read in the worker
+  (`configSecrets` in `shRead`, `src/sw/sw-shell-call.ts`); no config value or form crosses to the process host, which
+  is sent only the read's pointer, offset and length, or to a page. `scrubRegistry` applies it to the registry alone,
+  and a file's name under `/files` (`maskName`) to the forms and the token. A config field's case-insensitive form is
+  compared as the `gi` regular expression of the old scrub compared it, one code unit for one, so every offset holds
+  (`foldCase`, ECMA-262's Canonicalize for a pattern with no `u` flag: a code unit's upper case, kept as it is when that
+  is not one code unit or would map a non-ASCII character to ASCII; `ς`, `σ` and `Σ` match one another, `İ` and the
+  Kelvin sign only themselves, and an astral letter only in its own case). A row enumerates it: every BMP code unit,
+  each as a `gi` regular expression with no `u` flag built as the old scrub built it, run over all 65,536 and compared
+  with the fold (`tests/secret-registry.test.mjs`, "foldCase: two code units fold equal exactly when one…"). Lowering
+  the whole text with `toLowerCase` made `İ` two code units and moved every later hit. Before this, tokens and config
+  fields were replaced first and the registry read that output, so a value whose end was a token's front showed its
+  front, and two registered values that overlapped showed the second's remainder; and a read's range scan matched no
+  config field, so a token whose body ended in a config form's first characters left the rest of the form to a later
+  scrub that no longer saw it whole. Its cost, measured on 1 MiB with 20 registered values (80 forms) and 13 config
+  forms: 7.6 ms for the scan against 10.9 ms for the sequence it replaces, and 3.9 ms against 6.0 ms for a 512 KiB
+  range. Text stored before the one scan keeps what the old scrub left (the upgrade). A resumed history's tool results
+  and the model's replies go through `forModel` again (`forModelHistory`), so a token the old word boundary let through
+  is marked on the way to the model. The stored session is not rewritten, a stored render is not scrubbed again on read,
+  and a session row (`session-row-scrub`, `scrubRegistry`) never matched tokens.
 - **The GitHub token's shape** (`GITHUB_TOKEN_SHAPES` in `src/secret-scrub.ts`, the one source for the match and the
   cut head's hold) has no word boundary on either side: a letter, digit or `_` glued before `gh` or after the body, or a
   registered value replaced there, no longer lets a token through. Its price, measured: on 309 MB of package text
@@ -356,8 +360,11 @@ on real captured output in its PR.
   turn's words, a right-clicked element, its files' text and the page context a run starts with, behind
   `scrubPersonInput`), so a token in it that is neither registered nor the extension's own key reaches the model until
   the shape detector (ruling 39, PR 3); a value that was transformed or only partly echoed (threat 2); a value
-  registered after a session stored it (re-scrubbing stored sessions is a later slice); a GitHub token's body in a session stored before the one scan, where a registered value ending in the token's first letters was glued to it (`Secret-77gh` before `ghp_…`): the old scrub stored `[REDACTED:<NAME>]p_<body>`, which no shape matches any more, so a resume sends the body to the model; deleting the session clears it; anything a pattern does not know
-  until PR 2 (the one pattern applied today is the GitHub token's shape, `GITHUB_TOKEN` in `src/secret-scrub.ts`); a
+  registered after a session stored it (re-scrubbing stored sessions is a later slice); a GitHub token's body in a
+  session stored before the one scan, where a registered value ending in the token's first letters was glued to it
+  (`Secret-77gh` before `ghp_…`): the old scrub stored `[REDACTED:<NAME>]p_<body>`, which no shape matches any more, so
+  a resume sends the body to the model; deleting the session clears it; anything a pattern does not know until PR 2 (the
+  one pattern applied today is the GitHub token's shape, `GITHUB_TOKEN` in `src/secret-scrub.ts`); a
   script or model that already holds a guess can confirm it, by echoing the guess and seeing the marker, and attempts
   are unbounded, so any value the model can enumerate (a dictionary word, a default credential, a name plus a year, a
   known-format token) is recoverable in a single call: the 8-character floor is a dictionary bound, not a length bound
