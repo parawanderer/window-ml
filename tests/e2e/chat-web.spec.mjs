@@ -1624,7 +1624,10 @@ test("Summary opens the session's summary page from a row's menu and from the op
     await expect(sheet).toBeVisible();
     await sheet.getByRole("button", { name: "Close" }).click();
     await expect(sheet).toHaveCount(0);
-    expect(p.url(), "an overlay, not a route: the session stays open where it was").toBe(at);
+    // The page has an address now (`s/<key>/summary`, SESSION_SUMMARY.md): closing it puts the session's back, and the
+    // transcript under it never moved.
+    await expect.poll(() => p.url(), { message: "closing the summary returns the address to the session's" }).toBe(at);
+    await expect(p.locator(".chat-transcript")).toBeVisible();
     expect([...errors, ...phone.errors]).toEqual([]);
     await p.close();
 });

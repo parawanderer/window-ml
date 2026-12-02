@@ -149,6 +149,14 @@ export interface SidebarServices {
      *  panel's own view, or on the HUD card the chat page at that view. Null or absent where this surface can open
      *  neither, and then such a link renders as its label. */
     openAddress?: ((route: import("../link-address").PanelRoute) => void) | null;
+    /** The background tasks of {@link SidebarServices.tasksRuntime}, every session's, as the worker's task table answers
+     *  (docs/spec/CHAT_PAGE.md, "Background tasks"). Absent where nothing reaches a task table: the list then says the
+     *  runtime does not report tasks, and nothing polls. */
+    tasks?: (() => Promise<import("../chat/task-rows").TaskFeed>) | null;
+    /** Stop one task. `confirmed: false` when the runtime could not say it stopped; the row then shows as not confirmed. */
+    cancelTask?: ((session: string, run: string, id: string) => Promise<{ confirmed: boolean }>) | null;
+    /** The runtime `tasks` answers for: the nav's count sums only its sessions' running tasks. */
+    tasksRuntime?: string | null;
     /** persist a display preference (the bench's state, and the like) */
     savePref(key: string, value: unknown): void;
     /** Hand a finished file to the person: a download in a browser, the share sheet on a phone. The EXPORTS go
