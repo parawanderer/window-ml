@@ -8,13 +8,22 @@
 export async function openFlyout(page, tile, row) {
     // The menu rises ABOVE the gear: give the tile the room, or it draws over the card's heading.
     await tile.evaluate((el) => { el.style.paddingTop = "340px"; el.style.paddingBottom = "130px"; });
+    // THE MENU IS THIS TILE'S, and the page holds MORE THAN ONE GearMenu: the Stage mounts a tile for every variant, so
+    // the other variant's instance is beside this one. A page-wide `.chat-gear-menu` is a STRICT locator against that
+    // page, and when the previous variant's flow left its menu open, this click's pointerdown closes it — the menu stays
+    // mounted for its 110 ms leaving beat (useDismiss, product behaviour), and for that beat a page-wide locator sees
+    // two. That is the strict-mode violation the gallery check hit on 2026-12-01 (GearMenuPanels, panels flyout).
+    const siblings = await page.locator(".chat-gear").count();
+    if (siblings < 2) throw new Error(`expected another variant's GearMenu mounted on this page, found ${siblings}`);
     await tile.locator(".chat-gear-btn").click();
-    const menu = page.locator(".chat-gear-menu");
+    const menu = tile.locator(".chat-gear-menu");
     await menu.waitFor({ timeout: 5_000 });
     const narrow = await page.evaluate(() => matchMedia("(max-width: 760px)").matches);
     if (narrow) return { menu, flyout: null, narrow, parent: menu.locator(".chat-menu-item", { hasText: row }) };
     const parent = menu.locator(".chat-menu-item", { hasText: row });
     await parent.hover();
+    // The flyout is NOT in the tile: MenuGroup re-hosts it under `.chat` (or the body) so no clipping ancestor cuts it
+    // (src/chat/menu.tsx), and `flyoutOpen` is one signal for the page — exactly one can be open, so page-wide is safe.
     const flyout = page.locator(".chat-menu-flyout");
     await flyout.waitFor({ timeout: 5_000 });
     await page.waitForTimeout(500);
