@@ -52,6 +52,79 @@ test("formatAddress is parseAddress's inverse on every address that parses", asy
     for (const a of addresses) assert.equal(formatAddress(parseAddress(a)), a, a);
 });
 
+// --- a chat page view by address: the tasks page and a session's summary tab ---
+
+test("links (views): tasks, a status, a session and its summary tab parse; an unknown tab, status or extra part is null", async () => {
+    const { parseViewAddress } = await import("../src/link-address.js");
+    assert.deepEqual(parseViewAddress("tasks"), { main: "tasks" });
+    assert.deepEqual(parseViewAddress("tasks/running"), { main: "tasks", status: "running" });
+    assert.equal(parseViewAddress("tasks/nope"), null, "an unknown status is no link, where the hash opens the page");
+    assert.equal(parseViewAddress("tasks/running/done"), null, "one status at most");
+    assert.deepEqual(parseViewAddress("s/laptop:3f9a0c21"), { session: "laptop:3f9a0c21" });
+    assert.deepEqual(parseViewAddress("s/laptop:3f9a0c21/summary"), { session: "laptop:3f9a0c21", summary: "summary" });
+    assert.deepEqual(parseViewAddress("s/laptop%3A3f9a0c21/summary/tasks"), { session: "laptop:3f9a0c21", summary: "tasks" }, "the ':' encoded or bare");
+    assert.equal(parseViewAddress("s/laptop:3f9a0c21/summary/nope"), null, "an unknown tab is no link");
+    assert.equal(parseViewAddress("s/laptop:3f9a0c21/step/4"), null, "no step address yet");
+    assert.equal(parseViewAddress("s/nokey"), null, "a key with no runtime");
+    for (const bad of ["tasks?x=1", "tasks#y", "s/laptop:3f9a0c21/summary/tasks?cancel=1", "s/a%ZZ:b", "javascript:alert(1)", ""]) assert.equal(parseViewAddress(bad), null, bad);
+    assert.equal(parseViewAddress("settings/extension/advanced"), null, "a Settings address is parseAddress's");
+});
+
+// --- red-team: an address a page, a model or a link can write, and what it must not become ---
+
+test("red-team (views): a query, a fragment, a malformed escape, a case or space variant, an empty, doubled, leading or trailing segment is no link", async () => {
+    const { parseViewAddress } = await import("../src/link-address.js");
+    const k = "laptop:3f9a0c21";
+    const bad = [
+        // a query or a fragment, on the page and on the summary form
+        "tasks?x=1", "tasks#y", "tasks/running?cancel=1", `s/${k}/summary/tasks?stop=1`, `s/${k}/summary#tasks`,
+        // a malformed %-escape
+        "s/a%ZZ:b", "s/%E0%A4%A:b", "tasks/%zz", "tasks/%",
+        // case variants
+        "TASKS", "Tasks/running", "tasks/RUNNING", `s/${k}/summary/Tasks`, "S/" + k,
+        // empty, doubled, leading or trailing segments
+        "tasks/", "tasks//running", "/tasks", `s/${k}//summary`, `s/${k}/summary/`, "s/", "s//summary", "tasks/running/ ",
+        // an extra part, a status list, a stop typed into the path
+        "tasks/running/done", "tasks/running/stop", `s/${k}/summary/tasks/cancel`, `s/${k}/step/4`, `s/${k}/stop`,
+        // a key the grammar does not hold: no runtime, an empty one
+        "s/nokey", "s/:", "s/:x", "s/laptop%2F3f9a0c21",
+    ];
+    for (const a of bad) assert.equal(parseViewAddress(a), null, a);
+    // An overlong key is not a parse error: it names that exact session, which no surface lists, so it renders as text
+    // at the surface (LINKS.md, threat 5) — the parser's job is to say which session, never to cap its length.
+    const long = `s/${"a".repeat(4000)}:b`;
+    assert.deepEqual(parseViewAddress(long), { session: `${"a".repeat(4000)}:b` });
+});
+
+test("red-team (views): no address a link can name carries a verb — it names a view, and the view's fields are a fixed few", async () => {
+    const { parseViewAddress } = await import("../src/link-address.js");
+    const k = "laptop:3f9a0c21";
+    const good = ["tasks", ...["running", "done", "failed", "cancelled", "orphaned"].map((s) => `tasks/${s}`),
+        `s/${k}`, `s/${k}/summary`, ...["resources", "files", "access", "tasks"].map((t) => `s/${k}/summary/${t}`)];
+    for (const a of good) {
+        const r = parseViewAddress(a);
+        assert.ok(r, a);
+        const keys = Object.keys(r).sort();
+        assert.ok(keys.every((x) => ["main", "session", "status", "summary"].includes(x)), `${a}: only the view's own parts — got ${keys}`);
+        assert.equal(typeof r, "object");
+    }
+    // A part that reads as an action is not a part: the grammar has no verb to reach.
+    for (const a of ["tasks/stop", "tasks/cancel", "tasks/running/stop", "tasks/running/cancel", `s/${k}/stop`,
+        `s/${k}/summary/tasks/cancel`, `s/${k}/summary/tasks/stop`, `s/${k}/summary/stop`])
+        assert.equal(parseViewAddress(a), null, a);
+});
+
+test("red-team (views): an encoded '/' stays inside the key and never splits the address into a tab", async () => {
+    const { parseViewAddress } = await import("../src/link-address.js");
+    // The key holding a slash names ITS OWN session, one segment, and no summary tab — not the session plus a tab.
+    assert.deepEqual(parseViewAddress("s/laptop:3f9a0c21%2Fsummary"), { session: "laptop:3f9a0c21/summary" });
+    assert.notDeepEqual(parseViewAddress("s/laptop:3f9a0c21%2Fsummary"), parseViewAddress("s/laptop:3f9a0c21/summary"),
+        "an encoded slash is a different session, never the same one with a tab open");
+    assert.deepEqual(parseViewAddress("s/a%2Fb:c"), { session: "a/b:c" });
+    const r = parseViewAddress("s/laptop:3f9a0c21/summary/tasks");
+    assert.notDeepEqual(r, parseViewAddress("s/laptop:3f9a0c21%2Fsummary%2Ftasks"), "two slashes encoded are one key, not two parts");
+});
+
 // --- the chat page's hash for a link it opens ---
 
 // The extension's chat page opens a link by setting its own hash (`addressHash`); the router reads it with parseRoute.
