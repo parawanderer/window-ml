@@ -8,29 +8,32 @@ import assert from "node:assert";
 const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
 const WRAPPED = { result: { value: { __mlWrapped: true, v: "42", logs: [] } } };
 
-/** A chrome.debugger mock recording detaches. Each Runtime.evaluate returns a promise the test settles through `evals`
- *  (or never, if it does not). */
+/** A chrome.debugger mock recording detaches and attaches. Each Runtime.evaluate returns a promise the test resolves
+ *  through `evals` or rejects through `fails` (or never settles, if it does neither). */
 function mockChrome(tabId) {
     const detaches = [];
+    const attaches = [];
     const evals = [];
+    const fails = [];
     const listeners = new Set();
     globalThis.chrome = {
         permissions: { contains: async () => true },
         webNavigation: { getFrame: async () => ({ documentId: "doc-7", frameId: 0 }) },
         debugger: {
-            attach: async () => {},
+            attach: async (t) => { attaches.push(t.tabId); },
             detach: async (t) => { detaches.push(t.tabId); },
             onDetach: { addListener: () => {} },
             onEvent: { addListener: (fn) => listeners.add(fn), removeListener: (fn) => listeners.delete(fn) },
             sendCommand: async (target, method) => {
                 if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "F1" } } };
+                if (method === "Page.createIsolatedWorld") return { executionContextId: 11 };
                 if (method === "Runtime.enable") { [...listeners].forEach(fn => fn({ tabId }, "Runtime.executionContextCreated", { context: { id: 1, auxData: { isDefault: true, frameId: "F1" } } })); return undefined; }
                 if (method !== "Runtime.evaluate") return undefined;
-                return new Promise((resolve) => evals.push(resolve));
+                return new Promise((resolve, reject) => { evals.push(resolve); fails.push(reject); });
             },
         },
     };
-    return { detaches, evals };
+    return { detaches, attaches, evals, fails };
 }
 
 let tabs = [];
@@ -43,7 +46,7 @@ afterEach(async () => {
 const setup = async (tabId) => {
     tabs.push(tabId);
     mock.timers.enable({ apis: ["setTimeout"] });
-    return { ...mockChrome(tabId), ...(await import("../src/sw/sw-cdp.ts")) };
+    return { ...mockChrome(tabId), ...(await import("../src/sw/sw-cdp.ts")), runInCdpWorld: (await import("../src/sw/sw-isolated-exec.ts")).runInCdpWorld };
 };
 const tick = async (ms) => { mock.timers.tick(ms); await flush(); };
 
@@ -133,4 +136,86 @@ test("with two holds on a tab, releasing one keeps the idle timer stopped; relea
     assert.equal(detaches.length, 0);
     await tick(100);
     assert.deepEqual(detaches, [105]);
+});
+
+// --- a stale release does not drop a later attachment's hold ---
+
+test("an exec on an attachment released by the run's end, settling after a new exec holds the re-attached tab, does not let the idle timer detach under the new one", async () => {
+    const { detaches, attaches, evals, fails, releaseDebugger, cdpEval } = await setup(106);
+    const first = cdpEval(106, "doc-7", "1+1");
+    await flush();
+    assert.equal(evals.length, 1);
+    releaseDebugger(106);   // the run's end
+    await flush();
+    assert.deepEqual(detaches, [106]);
+    const second = cdpEval(106, "doc-7", "2+2");   // the next run re-attaches and holds
+    await flush();
+    assert.equal(attaches.length, 2, "re-attached");
+    assert.equal(evals.length, 2, "the second evaluate is pending");
+    fails[0](new Error("Detached while handling command."));   // the first exec's evaluate rejects late, and its finally releases
+    assert.match(JSON.stringify(await first), /Detached while handling command/);
+    await tick(25_000);
+    assert.deepEqual(detaches, [106], "no idle detach under the second exec");
+    evals[1](WRAPPED);
+    const r = await second;
+    assert.equal(r.value, "42");
+    await tick(20_000);
+    assert.deepEqual(detaches, [106, 106], "the second exec's release re-armed the idle timer");
+});
+
+test("holdDebugger: a release from before releaseDebugger leaves a hold taken after it", async () => {
+    const { detaches, ensureDebuggerAttached, releaseDebugger, holdDebugger, touchDebugger } = await setup(107);
+    await ensureDebuggerAttached(107);
+    const stale = holdDebugger(107);
+    releaseDebugger(107);
+    await ensureDebuggerAttached(107);
+    const fresh = holdDebugger(107);
+    stale();
+    touchDebugger(107);
+    await tick(25_000);
+    assert.deepEqual(detaches, [107], "only the releaseDebugger detach");
+    fresh();
+    touchDebugger(107);
+    await tick(20_000);
+    assert.deepEqual(detaches, [107, 107]);
+});
+
+// --- runInCdpWorld holds the attachment too ---
+
+const ISO_WRAPPED = { result: { value: { __mlWrapped: true, v: "42", logs: [] } } };
+
+test("an isolated exec over CDP pending 25 s after an earlier op armed the idle timer is not detached and returns its value", async () => {
+    const { detaches, evals, touchDebugger, runInCdpWorld } = await setup(108);
+    touchDebugger(108);   // an earlier exec's end armed the idle timer
+    const p = runInCdpWorld(108, "doc-7", "r1", "1+1", {});
+    await flush();
+    assert.equal(evals.length, 1, "the evaluate is pending");
+    await tick(25_000);
+    assert.equal(detaches.length, 0, "the hold stopped the idle timer");
+    evals[0](ISO_WRAPPED);
+    const r = await p;
+    assert.equal(r.value, "42");
+});
+
+test("an isolated exec over CDP releases its hold when it settles: the idle detach follows 20 s later", async () => {
+    const { detaches, evals, runInCdpWorld } = await setup(109);
+    const p = runInCdpWorld(109, "doc-7", "r1", "1+1", {});
+    await flush();
+    evals[0](ISO_WRAPPED);
+    await p;
+    await tick(19_900);
+    assert.equal(detaches.length, 0);
+    await tick(100);
+    assert.deepEqual(detaches, [109]);
+});
+
+test("an isolated exec over CDP whose evaluate rejects still releases its hold", async () => {
+    const { detaches, evals, fails, runInCdpWorld } = await setup(110);
+    const p = runInCdpWorld(110, "doc-7", "r1", "1+1", {});
+    await flush();
+    assert.equal(evals.length, 1);
+    fails[0](new Error("boom"));
+    assert.match(JSON.stringify(await p), /The isolated exec failed \(boom\)/);
+    await tick(20_000);
+    assert.deepEqual(detaches, [110]);
 });

@@ -27,10 +27,11 @@ export async function hasDebuggerPermission(): Promise<boolean> {
 const attachedDebuggees = new Set<number>();          // tabIds we currently hold the debugger on
 const debuggerIdleTimers = new Map<number, ReturnType<typeof setTimeout>>();
 const DEBUGGER_IDLE_MS = 20_000;   // detach a tab's debugger after this long with no CDP use (covers a standalone CDP_CLICK with no run to clean up)
-/** Pending CDP execs per tab. A detach rejects a pending `Runtime.evaluate` at once while the script runs on in the
- *  page, so the idle timer never detaches a tab while one is held; the hold is bounded by the exec's own end (a cap on
- *  the main-world fallback, the run's end otherwise). */
-const debuggerHolds = new Map<number, number>();   // state: plumbing
+/** Pending CDP execs per tab, one token each. A detach rejects a pending `Runtime.evaluate` at once while the script
+ *  runs on in the page, so the idle timer never detaches a tab while one is held; the hold is bounded by the exec's own
+ *  end (a cap on the main-world fallback, the run's end otherwise). Tokens, not a count: `releaseDebugger` drops the
+ *  tab's set, so a release from before it (an exec on the old attachment) cannot drop a hold on the next one. */
+const debuggerHolds = new Map<number, Set<symbol>>();   // state: plumbing
 /** How long a main-world exec through the debugger (a strict page's fallback) is awaited before the call ends. */
 export const CDP_EXEC_CAP_MS = 120_000;
 /** What the model is told when that cap ends the call: the script was never stopped, only no longer awaited. */
@@ -83,7 +84,7 @@ export function releaseDebugger(tabId: number): void {
 export function touchDebugger(tabId: number): void {
     const prev = debuggerIdleTimers.get(tabId);
     if (prev) clearTimeout(prev);
-    if (debuggerHolds.get(tabId)) { debuggerIdleTimers.delete(tabId); return; }   // a pending exec: its release touches again
+    if (debuggerHolds.get(tabId)?.size) { debuggerIdleTimers.delete(tabId); return; }   // a pending exec: its release touches again
     const timer = setTimeout(() => { debuggerIdleTimers.delete(tabId); releaseDebugger(tabId); }, DEBUGGER_IDLE_MS);
     // Node only: a pending idle-detach would hold a test file's process open 20 s after its last test (browsers have no unref).
     (timer as unknown as { unref?: () => void }).unref?.();
@@ -91,18 +92,18 @@ export function touchDebugger(tabId: number): void {
 }
 
 /** Hold `tabId`'s attachment while a CDP exec is pending: the idle timer is stopped until the returned release runs
- *  (once; a `releaseDebugger` in between drops the hold with the attachment). The caller touches after releasing. */
+ *  (idempotent; a `releaseDebugger` in between drops the hold with the attachment, and this release then touches no
+ *  later hold). The caller touches after releasing. */
 export function holdDebugger(tabId: number): () => void {
     const timer = debuggerIdleTimers.get(tabId);
     if (timer) { clearTimeout(timer); debuggerIdleTimers.delete(tabId); }
-    debuggerHolds.set(tabId, (debuggerHolds.get(tabId) ?? 0) + 1);
-    let released = false;
+    const token = Symbol("hold");
+    let held = debuggerHolds.get(tabId);
+    if (!held) debuggerHolds.set(tabId, (held = new Set()));
+    held.add(token);
     return () => {
-        if (released) return;
-        released = true;
-        const n = debuggerHolds.get(tabId);
-        if (!n) return;
-        if (n === 1) debuggerHolds.delete(tabId); else debuggerHolds.set(tabId, n - 1);
+        held.delete(token);   // a no-op once releaseDebugger dropped this set, and on a second call
+        if (!held.size && debuggerHolds.get(tabId) === held) debuggerHolds.delete(tabId);
     };
 }
 // Chrome detached the debugger out from under us (DevTools opened on the tab, the target crashed/closed, or
@@ -209,20 +210,20 @@ export async function mainWorldContext(tabId: number): Promise<number | undefine
 export async function cdpEval(tabId: number, documentId: string, source: string, onStream?: (text: string, ts?: number) => void): Promise<{ ok: true; value: string; logs: string[]; dropped: number; text: string } | { error: string; needsPermission?: true; pageShaped?: true }> {
     const at = await ensureDebuggerAttached(tabId);   // reuses a live attachment; attach/detach is the dominant per-exec cost on a strict page
     if ("error" in at) return { error: `Couldn't attach the debugger to run exec (${at.error}). Another debugger (DevTools?) may be attached to this tab.`, ...(at.needsPermission ? { needsPermission: true } : {}) };
+    // Held from the attach to the finally, so the idle timer cannot detach under a pending command (the context lookup
+    // included); and the whole exec is awaited for at most CDP_EXEC_CAP_MS, which bounds the hold (nothing here can stop
+    // the page's script, so the cap ends the call, not the script).
+    const release = holdDebugger(tabId);
     const target: chrome.debugger.Debuggee = { tabId };
     type WrapVal = { __mlWrapped: true; v?: string; threw?: string; logs?: Record<string, unknown>; n?: number; dropped?: number };
     type EvalResult = { result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string }; text?: string } };
     /** The context the wrapper runs in and the binding's calls are taken from. */
     let contextId: number | undefined;
     try { contextId = await mainWorldContext(tabId); } catch { contextId = undefined; }
-    if (contextId === undefined) { touchDebugger(tabId); return { error: "The exec did not run: the page's main world could not be found." }; }
+    if (contextId === undefined) { release(); touchDebugger(tabId); return { error: "The exec did not run: the page's main world could not be found." }; }
     // Resolved on whatever document the frame held; checked AFTER, so a context on any later document is refused (a
     // context dies with its document, and every evaluate below names this one).
-    if (!(await stillOn(tabId, documentId))) { touchDebugger(tabId); return { error: "The exec did not run: the page navigated before it started." }; }
-    // Held from here to the finally, so the idle timer cannot detach under the pending evaluate; and the whole exec is
-    // awaited for at most CDP_EXEC_CAP_MS, which bounds the hold (nothing here can stop the page's script, so the cap
-    // ends the call, not the script).
-    const release = holdDebugger(tabId);
+    if (!(await stillOn(tabId, documentId))) { release(); touchDebugger(tabId); return { error: "The exec did not run: the page navigated before it started." }; }
     let capTimer: ReturnType<typeof setTimeout> | undefined;
     const capped = new Promise<never>((_, reject) => { capTimer = setTimeout(() => reject(CAPPED), CDP_EXEC_CAP_MS); });
     capped.catch(() => {});   // a race that settled first leaves this one unobserved
