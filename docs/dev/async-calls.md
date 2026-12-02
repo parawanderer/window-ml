@@ -305,6 +305,20 @@ The person's answer draws an embed from the saved step's `token` and `result`, n
 survives the pointer's eviction. Tests: `tests/task-tail-pointer.test.mjs`; the executors' side in
 `tests/sh-lease.test.mjs` and `tests/python-lease.test.mjs`.
 
+## The sign-in worked example (sign-in piece 3)
+
+The flow is written once, as the static `agent_api_docs` section "Sign-in prompts" (`signInPromptsSection`,
+`api-docs-tool.ts`), and every executor's detached text ends its own words with `SIGN_IN_HINT` (`sw-tasks.ts`), a call
+that reaches it: `agent_api_docs({search: "sign-in prompts"})`. A static section goes in the tool's `env` list, so the
+default view only names it and `search` returns it; naming it also means a phrase in the "Also searchable by name"
+line (`api-docs-query.ts`).
+
+Every call the section teaches is run by `tests/sign-in-docs.test.mjs`, extracted from the section's own text: a new
+step or a changed call must still pass `parseShRun` or its tool's schema, and the pipe must still return gh's link and
+code lines. Two traps it caught on the way in: `ml.sh` is not callable (`ml.sh.run` is), and the pipe's grep is
+JavaScript's regex, so `\|` is a literal bar and alternation is `-E 'a|b'`. The extraction keeps a backslash as the
+character the model reads; evaluating it as a JS string would turn `\|` into `|` and pass the broken form.
+
 ## Traps
 
 - **A short `expectMs` shortens the lease.** The deadline is `expectMs ?? SH_LEASE_MS`, and models underestimate: on

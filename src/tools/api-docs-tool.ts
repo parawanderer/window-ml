@@ -226,6 +226,29 @@ export function programsSetupSection(): string {
     ].join("\n");
 }
 
+/**
+ * The "sign-in prompts" section of agent_api_docs: the worked example for a detached call whose output asks the person to
+ * sign in (a device-flow login), written once for every executor that detaches. Each detached text points here
+ * (`SIGN_IN_HINT`, sw-tasks.ts); the default view only names it. Its calls and its pipe are run by
+ * tests/sign-in-docs.test.mjs, so an example that stops working fails there. docs/spec/ASYNC_CALLS.md, "A detached call
+ * that asks the person to sign in", piece 3.
+ * @returns a markdown section
+ */
+export function signInPromptsSection(): string {
+    return [
+        "## Sign-in prompts",
+        "Some programs print a link and a code and wait for the person to approve (gh auth login, huggingface-cli login).",
+        "1. Give the call a time limit long enough to approve in, e.g. ml.sh.run([\"gh\",\"auth\",\"login\",\"--web\"], {timeoutMs: 900000}). It detaches.",
+        "2. task({op: \"tail\", id: \"t1a2b3c\"}). The answer names a pointer to that output, e.g. @tool:a1b2.",
+        "3. Optional: dereference({token: \"@tool:a1b2\", pipe: \"grep -i -E 'https|code'\"}) for only those lines; it names a new pointer.",
+        "4. Answer the person with the pointer, never the link or code retyped, e.g.:",
+        "To sign in, open this link and enter the code:",
+        "![sign-in prompt](@tool:a1b2:out)",
+        "Tell me when you have approved it.",
+        "5. Do not open the link yourself, and do not await the task before answering: the person cannot see your answer until you finish. Its result arrives as a [task <id> …] message.",
+    ].join("\n");
+}
+
 /** The `agent_api_docs({ diff: true })` section: this build's EXACT uncommitted diff (captured at build time,
  *  the extension can't run git live). Kept behind an explicit arg — it's large and rarely needed. */
 const dirtyDiffSection = (): string => {
@@ -321,6 +344,7 @@ export function apiDocsTool(define: typeof defineTool, src: DocsSource): MlTool 
                     { name: "Reading your own setup", body: await selfIntrospectionSection(src) },
                     { name: "Your settings", body: settingsLinksSection() },
                     { name: "Running programs", body: programsSetupSection() },
+                    { name: "Sign-in prompts", body: signInPromptsSection() },
                 ].filter(e => e.body)
                 : [];
             // Within-burst dedup: this call IS the docs streak, so reset the leniency counter; `fresh`
