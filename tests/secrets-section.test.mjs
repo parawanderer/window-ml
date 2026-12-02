@@ -62,6 +62,18 @@ test("the list shows each registered name and the count against the cap", async 
     assert.equal(v.getAttribute("autocomplete"), "off");
 });
 
+test("the value box has the eye every secret field has: pressed, it shows what is typed; pressed again, it hides it", async () => {
+    const host = await show();
+    const v = host.querySelector(".secrets-value");
+    const eye = v.parentElement.querySelector(".secret-eye");
+    assert.ok(eye, "the value box sits in a SecretInput, with its eye");
+    eye.click();
+    await waitFor(() => v.type === "text");
+    assert.equal(eye.getAttribute("aria-pressed"), "true");
+    eye.click();
+    await waitFor(() => v.type === "password");
+});
+
 // --- add ---
 
 test("add sends name and value, then clears the value field, and the value is nowhere in the page", async () => {

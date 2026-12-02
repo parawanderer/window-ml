@@ -8,6 +8,30 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 export interface PopPlace { left: number; top?: number; bottom?: number; width: number; maxHeight: number }
 
 /**
+ * WHERE A PICKER'S LIST GOES: below its button when there is room, otherwise above, and never past the window's edge,
+ * in either direction. The list's height is capped by the room on the side it opens, with no floor: a window too short
+ * for a comfortable list gets a short one that scrolls, since what is past the edge of an extension's popup window is
+ * cut off, not scrolled to. The width is kept between `minW` and `maxW` and inside the window, 8 px from each side.
+ * @param r the button's rect, in the window's coordinates
+ * @param view the window's size
+ * @param align which edge of the button the list lines up with
+ * @returns the list's place, in fixed coordinates
+ */
+export function placePop(r: { left: number; right: number; top: number; bottom: number; width: number }, view: { width: number; height: number },
+    [minW, maxW]: [number, number], align: "start" | "end" = "start"): PopPlace {
+    const MARGIN = 8, GAP = 6;
+    const width = Math.max(0, Math.min(maxW, Math.max(r.width, minW), view.width - 2 * MARGIN));
+    const left = Math.max(MARGIN, Math.min(align === "end" ? r.right - width : r.left, view.width - width - MARGIN));
+    // Below when there is room, otherwise above, and never past the window's edge: the list's height is capped by the
+    // room on the side it opens, so a short window gets a shorter list that scrolls rather than one whose bottom rows
+    // are off the page. A fixed cap alone did that whenever the room was between the two numbers, and so did a floor.
+    const below = Math.max(0, view.height - r.bottom - GAP - MARGIN), above = Math.max(0, r.top - GAP - MARGIN);
+    const down = below >= 320 || below >= above;
+    const maxHeight = Math.min(520, down ? below : above);
+    return down ? { left, top: r.bottom + GAP, width, maxHeight } : { left, bottom: view.height - r.top + GAP, width, maxHeight };
+}
+
+/**
  * A picker's popover state. `picksFor(q)` is what the arrows walk for filter text `q`, in the order drawn; `onOpen` runs
  * each time it opens (to ask for a fresh list). Rows mark themselves with `.tp-row.hot` for the arrows to scroll to.
  */
@@ -32,17 +56,7 @@ export function usePickerPop<V>({ picksFor, value, onPick, onOpen, width: [minW,
 
     const place = () => {
         const r = btn.current?.getBoundingClientRect();
-        if (!r) return;
-        const width = Math.min(maxW, Math.max(r.width, minW), window.innerWidth - 16);
-        const left = Math.max(8, Math.min(align === "end" ? r.right - width : r.left, window.innerWidth - width - 8));
-        // Below when there is room, otherwise above, and never past the window's edge: the list's height is capped by
-        // the room on the side it opens, so a short window gets a shorter list that scrolls rather than one whose
-        // bottom rows are off the page. A fixed cap alone did that whenever the room was between the two numbers.
-        const GAP = 6, MARGIN = 8;
-        const below = window.innerHeight - r.bottom - GAP - MARGIN, above = r.top - GAP - MARGIN;
-        const down = below >= 320 || below >= above;
-        const maxHeight = Math.max(120, Math.min(520, down ? below : above));
-        setAt(down ? { left, top: r.bottom + GAP, width, maxHeight } : { left, bottom: window.innerHeight - r.top + GAP, width, maxHeight });
+        if (r) setAt(placePop(r, { width: window.innerWidth, height: window.innerHeight }, [minW, maxW], align));
     };
     const openIt = () => { place(); setQ(""); setHot(Math.max(0, picks.indexOf(value))); setOpen(true); onOpen?.(); };
     const close = (refocus = false) => { setOpen(false); if (refocus) btn.current?.focus(); };
