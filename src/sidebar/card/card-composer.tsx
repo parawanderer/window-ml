@@ -19,7 +19,7 @@ import { visionFor, visionTip } from "../../vision-choice";
 import { STEP_BUDGETS } from "../../agent/step-budget";
 import { toHost } from "../parent-channel";
 import { imagesRefusal, promptLine } from "../../contract/contract-run";
-import { BringHereList } from "./card-bring";
+import { BringHereList, type Bringable } from "./card-bring";
 import { TurnChips, useTurnScan } from "../transcript/turn-scan-ui";
 
 // The composer's model control: a chip showing the run's model (the per-call pick, else the default) that
@@ -121,7 +121,18 @@ export function ComposerModelBar() {
 // The Spotlight composer — the HUD morphed into a task input. Reuses the card's head/body/foot anatomy
 // (same 🤖 in the same top-left spot as every other state) so it reads as the SAME blob reshaping, not a
 // new panel. On send it posts `startRun` to the shell → the page runs a real ml.agent() (hash, resumable).
-export function ComposerCard() {
+/**
+ * The HUD composer card: the task input, or (after "Bring a session here") the list of sessions to move to this tab.
+ * @gallery bring list {"bring": {"now": 1800000000000, "rows": [
+ *   {"hash": "a1", "title": "Summarise the pricing table", "url": "https://shop.example.com/pricing", "lastTs": 1799999400000, "held": true},
+ *   {"hash": "b2", "title": "Find the cheapest flight to Lisbon in March and compare the layovers across every airline listed on the results page", "url": "https://flights.example.org/search?q=lis", "lastTs": 1799996400000, "held": false},
+ *   {"hash": "c3", "title": "Extract the changelog entries", "url": "https://docs.example.net/changelog", "lastTs": 1799900000000, "held": false},
+ *   {"hash": "d4", "title": "Fill in the expense form", "url": "https://shop.example.com/expenses", "lastTs": 1799500000000, "held": false},
+ *   {"hash": "e5", "title": "Watch the build log", "url": "https://ci.example.com/builds/42", "lastTs": 1799999900000, "held": true, "running": true}]}}
+ * @group card
+ * @param props.bring for the gallery: open on the bring list with these rows (read against `now`) instead of the task input
+ */
+export function ComposerCard({ bring }: { bring?: { rows: Bringable[]; now?: number } } = {}) {
     // A refused start comes back with what it took (`startRefused`): the text, the files and the reason, read once.
     const [back] = useState(() => { const d = composerDraft.peek(); composerDraft.value = null; return d?.refusal !== undefined ? d : null; });
     const [text, setText] = useState(back?.text ?? "");
@@ -138,7 +149,7 @@ export function ComposerCard() {
     const budget = composerMaxSteps.value;   // the step budget (persists across opens)
     // "Bring a session here" (MOVE_RUN.md): the body lists this browser's sessions instead of the task input. A new task
     // only, and only where the surface sits in a tab (the HUD).
-    const [bringing, setBringing] = useState(false);
+    const [bringing, setBringing] = useState(!!bring);
     const canBring = target.mode === "new" && !!services().bringHere;
     const ref = useRef<HTMLTextAreaElement>(null);
     // Focus after a frame so the container's morph (and the shell's frame.focus) has landed.
@@ -198,7 +209,7 @@ export function ComposerCard() {
                 {target.mode === "append" ? null : <ComposerModelBar />}
                 <button class="card-x" aria-label="Cancel" title="Cancel" onClick={close}>✕</button>
             </div>
-            {bringing ? <div class="card-body"><BringHereList onDone={close} onBack={() => setBringing(false)} /></div> : <>
+            {bringing ? <div class="card-body card-body-bring"><BringHereList onDone={close} onBack={() => setBringing(false)} rows={bring?.rows} now={bring?.now} /></div> : <>
             <div class="card-body">
                 {el ? <ElementPill ctx={el} onRemove={() => (composerElement.value = null)} /> : null}
                 <ThumbStrip imgs={att.imgs} loading={att.loading} onRemove={att.remove} />

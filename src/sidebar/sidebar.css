@@ -3003,8 +3003,12 @@ html[data-surface="card"] ::-webkit-scrollbar-thumb:hover { background: var(--pa
 .card-cmp-err { margin-top: 8px; color: var(--err); font-size: .85em; line-height: 1.4;
     border-left: 3px solid var(--err); padding-left: 8px; }
 /* The HUD composer's "bring a session here" list (card-bring.tsx): a session per row, its site and age on the right. */
-.card-bring { display: flex; flex-direction: column; gap: 6px; }
-.card-bring-list { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; }
+/* The bring view scrolls in ONE place: the list. The body does not scroll (so "Back to a new task" stays in view when the
+   shell caps the card), and the list takes the room that is left; card-fit.ts counts what it clips (data-fit-scroller). */
+.card-body-bring { display: flex; flex-direction: column; overflow-y: hidden; }
+.card-bring { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-height: 0; }
+.card-bring-list { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.card-bring-back { flex: 0 0 auto; }
 .card-bring-row { width: 100%; text-align: left; background: transparent; border: none; color: inherit; font: inherit; }
 .card-bring-row:disabled { opacity: .6; cursor: progress; }
 .card-bring-meta { flex: 0 0 auto; color: var(--fg-faint); font-size: .78em; font-variant-numeric: tabular-nums; }

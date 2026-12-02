@@ -281,6 +281,24 @@ test("card surface: 'Add to current run' opens the composer in APPEND mode and s
     assert.equal(sent.elementContext.selector, "div#price", "carries the element context to fold in page-side");
 });
 
+test("card composer: opening the bring list, and its rows arriving, post a fresh height (the pinned body never resizes, so the card watches its own contents)", async () => {
+    const w = await loadSidebarWorld({ sync: { debugMode: "off", model: "m" } });
+    const posted = [];
+    w.window.postMessage = (d) => posted.push(d);
+    await w.raw({ __mlSidebarSurface: "card" });
+    await w.raw({ __mlAddToCurrentRun: { ctx: { selector: "p#x", role: "paragraph", text: "hi" } } });
+    await w.flush();
+    const open = w.window.document.querySelector(".card-bring-open");
+    assert.ok(open, "the composer offers Bring a session here");
+    await new Promise((r) => setTimeout(r, 100));
+    const before = posted.filter((m) => m.__mlSidebarCardH !== undefined).length;
+    open.click();
+    await w.flush();
+    await new Promise((r) => setTimeout(r, 100));
+    assert.ok(w.window.document.querySelector(".card-body-bring .card-bring-list, .card-body-bring .card-bring-empty"), "the bring view is up");
+    assert.ok(posted.filter((m) => m.__mlSidebarCardH !== undefined).length > before, "the swap re-measured the card ");
+});
+
 test("card surface: 'Add to current run' with NO open run falls back to a fresh composer (never a dead entry)", async () => {
     const w = await loadSidebarWorld({ sync: { debugMode: "off", model: "m" } });   // a model is set so the new-run path isn't blocked by the preflight
     const posted = [];

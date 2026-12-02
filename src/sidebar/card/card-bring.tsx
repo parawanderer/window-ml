@@ -4,7 +4,8 @@ import { services } from "../services";
 import { fmtAge } from "../timestamps";
 import { cursorTipOn } from "../ui-kit";
 
-type Bringable = { hash: string; title: string; url: string; lastTs: number; held: boolean; running?: true };
+/** One session the HUD can bring to this tab. */
+export type Bringable = { hash: string; title: string; url: string; lastTs: number; held: boolean; running?: true };
 
 /** The host a session's page is on, for its row; the full URL is the row's tooltip. */
 function hostOf(url: string): string {
@@ -51,7 +52,7 @@ export function BringHereList({ onDone, onBack, rows: given, now: clock }: { onD
         <div class="card-bring">
             {rows === null ? <div class="card-bring-empty">Loading sessions…</div>
                 : !rows.length ? <div class="card-bring-empty">No other session to bring here.</div>
-                    : <div class="card-bring-list" role="listbox" aria-label="Sessions to bring here">
+                    : <div class="card-bring-list" data-fit-scroller role="listbox" aria-label="Sessions to bring here">
                         {rows.map((s) => (
                             <button key={s.hash} type="button" role="option" aria-selected={false} class="cmp-model-row card-bring-row"
                                 disabled={!!busy} {...cursorTipOn(s.url)} onClick={() => void bring(s.hash)}>
