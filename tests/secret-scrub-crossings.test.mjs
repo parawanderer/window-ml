@@ -40,7 +40,7 @@ globalThis.chrome = {
 };
 const { _setRegistryForTest, _coldRegistryForTest, registryReady } = await import("../src/sw/sw-secret-registry.ts");
 const { forModel, forModelHistory, forLive, forPerson, redactedNote } = await import("../src/sw/sw-scrub.ts");
-const { shRun, shRead } = await import("../src/sw/sw-shell-call.ts");
+const { shRun, shRead, SH_READ_MAX } = await import("../src/sw/sw-shell-call.ts");
 const { SH_HEAD_BYTES } = await import("../src/shell/sh-call.ts");
 const { TokenStore } = await import("../src/pointers/token-pipe.ts");
 const { runAgentLoop } = await import("../src/agent/agent-loop.ts");
@@ -124,6 +124,109 @@ test("a whole output that ends in a short ghp_ run reads as printed and is compl
     assert.ok("ok" in r);
     assert.equal(r.ok.stdout.complete, true);
     assert.equal(r.ok.stdout.text, "token ghp_abc");
+});
+
+// --- a cut head, then a read from where its note says it ends: nothing skipped, nothing doubled ---
+
+/**
+ * Run `out`, then read on from the offset the head's note names to the end, and join the two as the model would.
+ * @param runId the run
+ * @param out the program's stdout
+ * @returns the head's text without its note, N, the joined text, and the head as returned
+ */
+async function headThenRest(runId, out) {
+    hostPrinting(out);
+    const ctx = ctxFor(runId);
+    const r = await shRun(ctx, [["ls"], { expectMs: 5000 }]);
+    assert.ok("ok" in r, JSON.stringify(r).slice(0, 300));
+    assert.equal(r.ok.stdout.complete, false);
+    const m = /… \[first (\d+) of (\d+) bytes\]$/.exec(r.ok.stdout.text);
+    assert.ok(m, r.ok.stdout.text.slice(-80));
+    const n = Number(m[1]), size = Number(m[2]);
+    assert.equal(size, Buffer.byteLength(out));
+    const head = r.ok.stdout.text.slice(0, m.index);
+    let rest = "";
+    for (let at = n; at < size;) {
+        const x = await shRead(ctx, [r.ok.stdout.token, { offset: at, length: Math.min(SH_READ_MAX, size - at) }]);
+        assert.ok("ok" in x, JSON.stringify(x));
+        rest += x.ok.text;
+        at += x.ok.length;
+    }
+    return { head, n, joined: head + rest };
+}
+
+test("a cut head held back at a short ghp_ run: its note's N is where the held bytes start, and head + read is the output byte for byte", T, async () => {
+    const pad = "a".repeat(SH_HEAD_BYTES - 7);
+    const out = `${pad} ghp_abcd xyz rest\n`;   // the head ends at "ghp_ab": held, it is no token, and the read gives it back
+    const { head, n, joined } = await headThenRest("run-n-short", out);
+    assert.equal(head, `${pad} `);
+    assert.equal(n, Buffer.byteLength(`${pad} `), "N is the raw offset where the head's text ends");
+    assert.equal(joined, out);
+});
+
+test("a cut head held back at a registered value's front: head + read is the whole output scrubbed in one pass", T, async () => {
+    const pad = "a".repeat(SH_HEAD_BYTES - 6);
+    const out = `${pad}${VALUE} and more after it\n`;
+    const { joined } = await headThenRest("run-n-value", out);
+    assert.equal(joined, (await forModel(out)).text);
+    assert.ok(!leaks(joined));
+});
+
+test("a cut head held back at a GitHub token that completes after the cut: head + read reads it as the marker, once", T, async () => {
+    const pad = "a".repeat(SH_HEAD_BYTES - 15);
+    const out = `${pad} ghp_${"Ab3dEf6hIj".repeat(4).slice(0, 36)} after it\n`;
+    const { joined } = await headThenRest("run-n-token", out);
+    assert.equal(joined, (await forModel(out)).text);
+    assert.equal(joined.split("[a GitHub token]").length, 2);
+});
+
+test("a registered value replaced inside the head and another held at its end: N counts the raw bytes, not the marker's", T, async () => {
+    const pad = "a".repeat(SH_HEAD_BYTES - VALUE.length - 20);
+    const out = `x${VALUE}${pad.slice(1)}${"b".repeat(14)}${VALUE} tail\n`;
+    const { joined } = await headThenRest("run-n-both", out);
+    assert.equal(joined, (await forModel(out)).text);
+    assert.ok(!leaks(joined));
+});
+
+test("a cut inside a multi-byte character: the head stops before it, N is its first byte, and head + read is the output", T, async () => {
+    for (const into of [1, 2]) {   // the cut after the first or second of the € sign's three bytes
+        const pad = "a".repeat(SH_HEAD_BYTES - into);
+        const out = `${pad}€ rest\n`;
+        const { head, n, joined } = await headThenRest(`run-n-euro-${into}`, out);
+        assert.equal(head, pad);
+        assert.ok(!head.includes("\uFFFD"), "no replacement character for a cut the program did not make");
+        assert.equal(n, pad.length);
+        assert.equal(joined, out);
+    }
+});
+
+test("a held tail and a partial character at one cut: both are left to the read, and head + read is the output", T, async () => {
+    // A space before the token: the shape needs a word boundary before "gh", so "aaaghp_ab" is no token's front.
+    const pad = `${"a".repeat(SH_HEAD_BYTES - 9)} `;
+    const out = `${pad}ghp_ab€ rest\n`;   // the cut lands two bytes into the €, right behind "ghp_ab"
+    const { head, n, joined } = await headThenRest("run-n-both-cuts", out);
+    assert.equal(head, pad);
+    assert.equal(n, pad.length);
+    assert.equal(joined, out);
+});
+
+test("a held tail that begins inside a marker stays withheld, and N is the raw end: lost to the read, never shown", T, async () => {
+    // A second registered value that starts with "]", the last character of every marker: a head ending in the first
+    // value's marker and "tail-s" holds back "]tail-s", which is no raw text (the "]" is the marker's). Nothing of it shows.
+    const B = "]tail-secret-9f3c";
+    _setRegistryForTest([{ name: NAME, value: VALUE }, { name: "TAIL_PW", value: B }]);
+    try {
+        const pad = "a".repeat(SH_HEAD_BYTES - VALUE.length - 6);
+        hostPrinting(`${pad}${VALUE}tail-secret and more\n`);
+        const r = await shRun(ctxFor("run-n-in-marker"), [["ls"], { expectMs: 5000 }]);
+        assert.ok("ok" in r);
+        const m = /… \[first (\d+) of \d+ bytes\]$/.exec(r.ok.stdout.text);
+        assert.ok(m, r.ok.stdout.text.slice(-80));
+        const head = r.ok.stdout.text.slice(0, m.index);
+        assert.ok(!head.includes("tail-s") && !leaks(head), head.slice(-60));
+        assert.ok(head.endsWith(MARK.slice(0, -1)), "the held characters, the marker's \"]\" among them, are withheld");
+        assert.equal(Number(m[1]), SH_HEAD_BYTES, "N is the raw end of the head's bytes");
+    } finally { _setRegistryForTest([{ name: NAME, value: VALUE }]); }
 });
 
 // --- ml.sh.read: a range, widened by the margin ---
