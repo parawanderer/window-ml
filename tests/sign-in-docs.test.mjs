@@ -106,15 +106,44 @@ test("step 3's pipe, run over gh's real device prompt, returns the link line and
 
 // --- what the text tells the model ---
 
-test("the hint and the section are single-spaced, tell the model to embed and never retype, and never to open, fetch or navigate", () => {
+/** A text's sentences: each line, split after a full stop that a capital, a digit or a bracket follows ("e.g. ml.sh.run"
+ *  and "e.g. @tool" stay whole; a step's number becomes a sentence of its own, which names nothing). */
+const sentences = (text) => text.split("\n").flatMap((line) => line.split(/(?<=\.)\s+(?=[A-Z0-9[])/)).map((s) => s.trim()).filter(Boolean);
+
+/** Every sentence of the hint and the section that names the link, a URL or the code: what the program printed, the
+ *  pipe that selects it, what the PERSON is told, the never-retype rule and the prohibition. Nothing else may name them. */
+const MENTIONS_ALLOWED = [
+    "If its output asks the person to sign in or open a link: agent_api_docs({search: \"sign-in prompts\"}).",
+    "Some programs print a link and a code and wait for the person to approve (gh auth login, huggingface-cli login).",
+    "Optional: dereference({token: \"@tool:a1b2\", pipe: \"grep -i -E 'https|code'\"}) for only those lines; it names a new pointer.",
+    "Answer the person with the pointer, never the link or code retyped, e.g.:",
+    "To sign in, open this link and enter the code:",
+    "Do not open the link yourself, and do not await the task before answering: the person cannot see your answer until you finish.",
+];
+
+test("every sentence that names the link, a URL or the code is one of the allowed ones: a new step that acts on the link fails", () => {
+    const naming = [SIGN_IN_HINT, SECTION].flatMap(sentences).filter((s) => /\b(link|url|code|https?)\b/i.test(s));
+    assert.deepEqual(naming, MENTIONS_ALLOWED);
+});
+
+test("the hint and the section are single-spaced, tell the model to embed and never retype, and name no verb that goes to a link", () => {
     for (const [name, text] of [["SIGN_IN_HINT", SIGN_IN_HINT], ["the section", SECTION]]) {
         assert.doesNotMatch(text, / {2}/, `${name}: no run of two spaces`);
-        assert.doesNotMatch(text, /\b(visit|navigate|fetch_url|click)\b/i, `${name}: no step that goes to the link`);
+        assert.doesNotMatch(text, /\b(fetch|fetch_url|ml\.fetch|go to|browse|load|tab|visit|navigate|click)\b/i, `${name}: no verb that goes to the link`);
     }
     assert.match(SECTION, /never the link or code retyped/);
     assert.match(SECTION, /Do not open the link yourself/);
     assert.match(SECTION, /do not await the task before answering/);
-    const opens = [...SECTION.matchAll(/[^.\n]*\bopen\b[^.\n]*/gi)].map((m) => m[0].trim());
-    assert.deepEqual(opens, ["To sign in, open this link and enter the code:", "Do not open the link yourself, and do not await the task before answering: the person cannot see your answer until you finish"],
-        "\"open\" appears only in what the PERSON is told and in the model's prohibition");
+});
+
+test("agent_api_docs' default view prints each named section with its own gloss: the counts match, so no section shifts another's", async () => {
+    const view = await docs().run({});
+    const line = view.split("\n").find((l) => l.startsWith("Also searchable by name: "));
+    assert.ok(line, "the default view has the line");
+    const names = [...line.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    const pairs = [...line.matchAll(/"([^"]+)" \(([^()]+)\)/g)].map((m) => [m[1], m[2]]);
+    assert.ok(names.length >= 6, "the static sections and the live ones are all named");
+    assert.equal(pairs.length, names.length, "every name carries its own gloss");
+    assert.deepEqual(Object.fromEntries(pairs.filter(([n]) => ["Running programs", "Sign-in prompts"].includes(n))),
+        { "Running programs": "running programs on the person's machine", "Sign-in prompts": "how to show a sign-in prompt" });
 });

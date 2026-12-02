@@ -435,7 +435,11 @@ meets the situation.
   text, in the call form that reaches the section (static sections are in the list `search` scans):
   `If its output asks the person to sign in or open a link: agent_api_docs({search: "sign-in prompts"}).` That is 101
   characters, about 25 tokens, paid only when a call detaches. The default view's "Also searchable by name" line names
-  the section ("how to show a sign-in prompt", 30 characters, about 7 tokens on each default read).
+  the section. Each named section now prints its own gloss beside its name (`"Sign-in prompts" (how to show a sign-in
+  prompt)`), carried on the section (`EnvSection.gloss`): the earlier line kept the glosses in one positional list,
+  which had none for "Running programs" and shifted whenever a live section was left out (with self-reading off, every
+  gloss after it named the wrong section). With every section present the line is 383 characters, about 96 tokens, on
+  each default read: about 24 tokens more than main's 286 characters.
 - **The tail's pointer line (piece 1) is the second place**, and it is where the model actually meets the link. It
   says how to embed (above), so it needs no reference to the docs.
 - **No line in the system prompt or in a tool description.** One sentence there (about 25 tokens) would be paid on

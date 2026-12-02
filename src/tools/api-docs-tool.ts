@@ -339,12 +339,12 @@ export function apiDocsTool(define: typeof defineTool, src: DocsSource): MlTool 
             const wantEnv = isDefaultQuery(args) || !!(args.search && args.search.trim());
             const env = wantEnv
                 ? [
-                    { name: "Opening the HUD", body: await invocationSection(src) },
-                    { name: "My source", body: sourceSection() },
-                    { name: "Reading your own setup", body: await selfIntrospectionSection(src) },
-                    { name: "Your settings", body: settingsLinksSection() },
-                    { name: "Running programs", body: programsSetupSection() },
-                    { name: "Sign-in prompts", body: signInPromptsSection() },
+                    { name: "Opening the HUD", body: await invocationSection(src), gloss: "how you are opened" },
+                    { name: "My source", body: sourceSection(), gloss: "your source commit" },
+                    { name: "Reading your own setup", body: await selfIntrospectionSection(src), gloss: "what you can read about your own setup" },
+                    { name: "Your settings", body: settingsLinksSection(), gloss: "the person's settings and how to link to one" },
+                    { name: "Running programs", body: programsSetupSection(), gloss: "running programs on the person's machine" },
+                    { name: "Sign-in prompts", body: signInPromptsSection(), gloss: "how to show a sign-in prompt" },
                 ].filter(e => e.body)
                 : [];
             // Within-burst dedup: this call IS the docs streak, so reset the leniency counter; `fresh`

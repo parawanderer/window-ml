@@ -310,8 +310,8 @@ survives the pointer's eviction. Tests: `tests/task-tail-pointer.test.mjs`; the 
 The flow is written once, as the static `agent_api_docs` section "Sign-in prompts" (`signInPromptsSection`,
 `api-docs-tool.ts`), and every executor's detached text ends its own words with `SIGN_IN_HINT` (`sw-tasks.ts`), a call
 that reaches it: `agent_api_docs({search: "sign-in prompts"})`. A static section goes in the tool's `env` list, so the
-default view only names it and `search` returns it; naming it also means a phrase in the "Also searchable by name"
-line (`api-docs-query.ts`).
+default view only names it and `search` returns it. A section carries its own `gloss`, printed beside its name in the
+"Also searchable by name" line (`api-docs-query.ts`), so leaving a live section out never shifts another's gloss.
 
 Every call the section teaches is run by `tests/sign-in-docs.test.mjs`, extracted from the section's own text: a new
 step or a changed call must still pass `parseShRun` or its tool's schema, and the pipe must still return gh's link and
