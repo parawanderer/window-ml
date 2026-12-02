@@ -11,7 +11,8 @@ export const ANIMATION_STALL_MS = 1000;
 /**
  * Call `then` once every finite animation running on `el` itself (not its subtree) has finished, been cancelled or stopped advancing.
  * With none (reduced motion, a surface that does not animate it, a DOM with no Web Animations) it calls through at once. The stall
- * check is for an animation that will never finish: it lets go when the document is hidden (a tab that draws nothing), or when no
+ * check is for an animation that will never finish: it lets go when the document is or becomes hidden (a tab that draws nothing:
+ * a frame already asked for would not come until the tab is shown again, so `visibilitychange` lets go at once), or when no
  * animation's time or state has changed between two looks at least {@link ANIMATION_STALL_MS} apart. Each look is taken in a
  * `requestAnimationFrame` callback, so two looks always lie on different drawn frames: a long main-thread task, however long,
  * cannot make a running animation read as stopped, since `currentTime` read inside a task is the time of the last drawn frame. It
@@ -26,17 +27,22 @@ export function afterOwnAnimations(el: Element | null | undefined, then: () => v
     let timer: ReturnType<typeof setTimeout> | undefined;
     let frame: number | undefined;
     const raf = globalThis.requestAnimationFrame?.bind(globalThis);
-    const stop = (): void => { live = false; clearTimeout(timer); if (frame != null) globalThis.cancelAnimationFrame?.(frame); };
+    const doc = globalThis.document;
+    const hidden = (): boolean => doc?.hidden === true;
+    const onVisibility = (): void => { if (hidden()) done(); };
+    const stop = (): void => {
+        live = false; clearTimeout(timer); if (frame != null) globalThis.cancelAnimationFrame?.(frame);
+        doc?.removeEventListener?.("visibilitychange", onVisibility);
+    };
     const done = (): void => { if (live) { stop(); then(); } };
     const anims = (el?.getAnimations?.() ?? []).filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming?.().endTime ?? 0)));
     if (!anims.length) { done(); return stop; }
-    const hidden = (): boolean => globalThis.document?.hidden === true;
+    doc?.addEventListener?.("visibilitychange", onVisibility);
     const at = (): string => anims.map((a) => `${a.playState}:${a.currentTime}`).join();
     let seen: string | undefined;
     const look = (): void => {   // in a frame callback: the animations' times are this frame's
         frame = undefined;
         if (!live) return;
-        if (hidden()) return done();
         const now = at();
         if (now === seen) return done();
         seen = now;

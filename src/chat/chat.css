@@ -1405,8 +1405,8 @@ html[data-calm]:not([data-theme="light"]), html[data-calm]:not([data-theme="ligh
    element of a header-less calm page, and this floats over it — so the ⋮ landed on the band, overlapping
    "Review ›". The bar reserves the width instead, and the button centres on its one line, which reads as one
    strip with two controls rather than two things fighting for a corner. */
-.chat-main:has(> .chat-waiting) > .chat-more-corner { top: 2px; }
-.chat-main:has(> .chat-more-corner) > .chat-waiting { padding-right: 52px; }
+.chat-main.has-waiting > .chat-more-corner { top: 2px; }
+.chat-main.has-corner > .chat-waiting { padding-right: 52px; }
 .chat-more-corner { position: absolute; top: 8px; right: 10px; z-index: 3; }
 .chat-more-corner .hbtn { min-width: 36px; min-height: 36px; border-radius: 50%; }
 .chat-more-float { transition: opacity .12s linear; }
@@ -1725,9 +1725,9 @@ html[data-calm]:not([data-theme="light"]), html[data-calm]:not([data-theme="ligh
    block of every `position: fixed` inside it, and the row menu (`.chat-row-menu`) is placed in window coordinates,
    so on the list itself it opened offset by the list's position and slid with the list (a click on "Pin to the top"
    met <html>). Both are stacking contexts (z-index), so the layer's -1 keeps it inside them. */
-.chat:has(.chat-start-field) .chat-list { position: relative; z-index: 1; }
-.chat:has(.chat-start-field) :is(.chat-list, .chat-rail) { background: transparent; }
-.chat:has(.chat-start-field) :is(.chat-list, .chat-rail)::before {
+.chat.start-field .chat-list { position: relative; z-index: 1; }
+.chat.start-field :is(.chat-list, .chat-rail) { background: transparent; }
+.chat.start-field :is(.chat-list, .chat-rail)::before {
     content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
     background: linear-gradient(to right, var(--bg) 0%, color-mix(in srgb, var(--bg) 88%, transparent) 45%, color-mix(in srgb, var(--bg) 55%, transparent) 100%);
     -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
@@ -2409,7 +2409,7 @@ html[data-calm] .tt-layer { --notice: var(--accent); --notice-fg: var(--accent-f
 .chat-more-corner .chat-files-btn, .chat.narrow .chat-head .chat-files-btn { min-height: 36px; border-radius: 18px; }
 @media (pointer: coarse) { .chat-files-btn, .chat-more-corner .chat-files-btn, .chat.narrow .chat-head .chat-files-btn { min-height: 40px; min-width: 40px; } }
 /* The approval bar clears the corner it shares with this button, as it clears the ⋮ alone. */
-.chat-main:has(> .chat-more-corner .chat-files-btn) > .chat-waiting { padding-right: 132px; }
+.chat-main.has-corner-files > .chat-waiting { padding-right: 132px; }
 .chat-files-n { font-variant-numeric: tabular-nums; }
 
 .chat-main.files-open { position: relative; }

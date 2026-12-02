@@ -10,7 +10,8 @@
 //
 // Rendered by capability like the rest: only the kinds some runtime offers and this client may start, the "where"
 // only on a runtime with tabs, and nothing at all (the old sentence) when nothing can be started.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { signal } from "@preact/signals";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { FileProgress, ModelChoice, RuntimeInfo } from "../session/session-host";
 import { loadDraft, loadDraftFiles, loadDraftImages, saveDraft, saveDraftFiles, saveDraftImages } from "../sidebar/drafts";
 import { IconSend, IconWarn } from "../sidebar/icons";
@@ -52,6 +53,11 @@ export function useHeldTrue(on: boolean, ms: number): boolean {
     return on || held;
 }
 
+/** Whether the start page's dot field is drawn: the page root takes `start-field` from it, so the list and the rail
+ * frost over the field. A class the component sets, never `.chat:has(.chat-start-field)`, which re-matched against
+ * the whole page on every insert and restyled all of it (docs/dev/chat-page.md, Traps). */
+export const startFieldShown = signal(false);   // state: ui — mirrors whether StartField is mounted
+
 /**
  * The dot field behind the start page (start-field.ts), calm around the box `boxOf` finds. A canvas fixed over the
  * whole window, under everything (the list draws over it), that takes no pointer events: a press on the page's open
@@ -61,6 +67,7 @@ export function useHeldTrue(on: boolean, ms: number): boolean {
  */
 function StartField({ boxOf }: { boxOf: () => Element | null }) {
     const canvas = useRef<HTMLCanvasElement>(null);
+    useLayoutEffect(() => { startFieldShown.value = true; return () => { startFieldShown.value = false; }; }, []);
     useEffect(() => (canvas.current ? startField(canvas.current, boxOf, (t) => onOpenGround(t, ".chat-start-page")) ?? undefined : undefined), []);
     return <canvas class="chat-start-field" ref={canvas} aria-hidden="true" />;
 }

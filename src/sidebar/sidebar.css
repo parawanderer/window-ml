@@ -1391,6 +1391,13 @@ html[data-calm] .live-call-quiet { display: inline-flex; align-self: center; mar
 }
 .astep.tool.pending .dot.pending { animation: none; opacity: var(--busy-fade); }
 @keyframes busy-fade { 50% { --busy-fade: 0.3; } }
+/* THE CLOCK STOPS AT EVERY CHILD THAT HOLDS NO DOT. An inherited property that changes every frame restyles every
+   element under it every frame: a pending cell with its output open is ~800 elements, ~1,900 with two, for a value
+   two of them read. A child that sets its own value computes the same style each frame, so the restyle stops there;
+   what is left is the path to the dot (step > head > .tt > .dot) and its siblings. */
+.astep.tool.pending > :not(.astep-head),
+.astep.tool.pending > .astep-head > :not(.tt),
+.astep.tool.pending > .astep-head > .tt > :not(.dot) { --busy-fade: 1; }
 @media (prefers-reduced-motion: reduce) { .astep.tool.pending { animation: none; } }
 .appr { font-size: 0.72em; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; padding: 0 6px; border-radius: 999px; border: 1px solid; flex: 0 0 auto; line-height: 1.6; }
 .appr.yes { color: var(--ok); border-color: var(--ok); }

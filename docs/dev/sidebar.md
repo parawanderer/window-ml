@@ -315,6 +315,7 @@ only after that; the worker refuses a widening removal without it. Nothing in th
 
 ## Traps
 
+- **An animated custom property that INHERITS restyles every element under the animated one, every frame** (`--busy-fade` on a pending step: ~800 elements a cell). Give each child off the path to the element that reads it its own value, which stops the restyle there (sidebar.css, under `busy-fade`), or animate the reader itself. The measurement: `notebooks/ui/chat-restyle.ipynb`.
 - **Something that leaves with an animation is removed when that animation has run, not on a timer** (`afterOwnAnimations`,
   `after-animations.ts`). A timer counts from the click and the animation from its first drawn frame; on a loaded machine they
   drift, and a timer as long as the animation, or shorter, cuts it: the approval card was unmounted half-folded at 220 ms of a
