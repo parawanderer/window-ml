@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { jsonResponse, loadBackground } = require("./helpers");
 const { PAGE_STARTED_TYPES } = await import("../src/page-relay.ts");
-const { scrubSecrets, secretsOf, scrubErrors } = await import("../src/secret-scrub.ts");
+const { scrubSecrets, secretsOf, scrubErrors, scrubMarkerEnds } = await import("../src/secret-scrub.ts");
 const { runAgentLoop } = await import("../src/agent/agent-loop.ts");
 
 const T = { timeout: 30000 };
@@ -374,3 +374,17 @@ test("model: a resumed history written before the scrub (a raw URL in a tool res
     assert.ok(sent.length, "the model was called");
     assert.deepEqual(leaksIn(sent), [], sent[0].slice(0, 600));
 });
+
+// --- where scrubSecrets' markers end (a cut head asks whether a replacement ends after its held tail) ---
+
+test("scrubMarkerEnds: the end of every token, config and bare registry marker, the model filter's bracketed form included", () => {
+    const t = "a [a GitHub token] b [server] c ([model filter]) d [model filter] e [REDACTED] f [REDACTED:X] g [API key]";
+    const ends = scrubMarkerEnds(t).sort((x, y) => x - y);
+    const endOf = (m, from = 0) => t.indexOf(m, from) + m.length;
+    assert.deepEqual(ends, [
+        endOf("[a GitHub token]"), endOf("[server]"), endOf("([model filter])"), endOf("[model filter]", endOf("([model filter])")),
+        endOf("[REDACTED]"), endOf("[API key]"),
+    ].sort((x, y) => x - y));
+    assert.deepEqual(scrubMarkerEnds("nothing here"), []);
+});
+
