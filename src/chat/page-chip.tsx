@@ -50,7 +50,7 @@ function WaitNote({ what }: { what: string }) {
  * @param detachTab the runtime can detach a run from its tab (`capabilities.detachTab`): a run WITH a tab opens the form too, whose "No tab" row detaches it
  * @gallery {"page":{"url":"https://fares.example/search","title":"Fare search","tabId":7},"busy":false}
  * @gallery {"busy":true,"onPick":"fn"}
- * @gallery {"page":{"url":"https://fares.example/search","title":"Fare search","tabId":7},"busy":false,"onPick":"fn","detachTab":true}
+ * @gallery {"page":{"url":"https://fares.example/search","title":"Fare search","tabId":7},"busy":false,"detachTab":true}
  */
 export function PagePick({ page, busy, onPick, detachTab }: { page?: SessionSummary["page"]; busy: boolean; onPick?: () => void; detachTab?: boolean }) {
     if (page?.tabId != null && detachTab && onPick) {
