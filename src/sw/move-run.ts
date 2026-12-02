@@ -425,7 +425,7 @@ async function detachLive(runId: string, from: number, turn: LiveTurn): Promise<
     recordRunLog(runId, { subsystem: "tab", kind: "no-tab", reason: "detached", detail: { wasTab: from, live: true } });
     onDetached?.(runId);
     void refreshTaskRow(runId);
-    const navigate = !!turn.rebuild();
+    const navigate = !!turn.rebuild()?.toolNames.includes("navigate");
     return { note: detachedNote(left.url, navigate) };
 }
 

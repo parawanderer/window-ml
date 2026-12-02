@@ -861,6 +861,8 @@ test("a running turn with no tab, brought to a tab: it moves at its next step, n
 const detach = (r, tabId = 7) => r.bg.send({ type: "DETACH_RUN", payload: { runId: r.hash } }, hudOn(tabId));
 /** The system notes the model read that say the person detached the run. */
 const detachedNotes = (body) => (body?.messages ?? []).filter((m) => m.role === "system" && /the person detached this run from its tab/.test(String(m.content)));
+/** The clause a detach note adds for a run that has `navigate` (no-tab.ts NO_TAB_NAV_CLAUSE). */
+const NAV_CLAUSE = "`navigate` to an absolute http(s) URL opens a tab there once the person approves";
 /** What the tab was told on its card when the run left it. */
 const leaveNotes = (r, tabId = 7) => r.bg.tabMessages.filter(([t, m]) => t === tabId && m?.type === "ML_DEBUG_TO_PAGE" && m.event?.kind === "agent-note" && /left this tab/.test(m.event.text ?? ""));
 
@@ -940,10 +942,44 @@ test("detach during a turn from the HUD is queued: the step out finishes on the 
     const last = r.bodies().at(-1);
     assert.ok(toolResults(last).some((t) => /needs a page, and this run has no tab/.test(t)));
     assert.equal(detachedNotes(last).length, 1, "the model was told at the step boundary");
+    assert.ok(detachedNotes(last)[0].content.includes(NAV_CLAUSE), "a run with navigate is told navigate opens a tab");
     assert.ok(r.bg.tabMessages.some(([t, m]) => t === 7 && m?.type === "RUN_TOOL_IN_PAGE" && m.payload?.finish), "the old page's registration ended");
     assert.equal(leaveNotes(r).length, 1);
     assert.ok(await until(() => r.rows().get(r.hash)?.background?.noTab === true));
     assert.equal(typeof r.rows().get(r.hash).background.releaseAt, "number", "armed at the turn's end");
+});
+
+test("a run without navigate, detached during a turn, is not told navigate opens a tab", T, async () => {
+    // Every run the worker builds for the person has navigate, so this one comes from a stored snapshot whose toolset
+    // has none (a run handed to the worker with its own tools), restored by a fresh worker and given a turn.
+    let releaseFirst;
+    const heldFirst = new Promise((res) => { releaseFirst = res; });
+    const first = await run({ first: [exec], onExec: async () => { await heldFirst; return { result: "ran" }; } });
+    assert.ok(await until(() => first.pageCalls().length === 1), "the first run's exec is out");
+    const key = `ml_bgrun_${first.hash}`;
+    assert.ok(first.bg.localStore[key], "the turn checkpointed the run");
+    const snap = structuredClone(first.bg.localStore[key]);
+    releaseFirst();
+    assert.ok(snap.p.rebuild?.toolNames?.includes("navigate"), "control: the snapshot's rebuild names navigate");
+    snap.p.rebuild.toolNames = snap.p.rebuild.toolNames.filter((n) => n !== "navigate");
+    snap.p.tools = (snap.p.tools ?? []).filter((t) => t.name !== "navigate");
+    let release;
+    const held = new Promise((res) => { release = res; });
+    let n = 0;
+    const r = await run({ first: [], local: { [key]: snap }, onExec: async () => { if (n++ === 0) await held; return { result: "ran" }; } });
+    const hash = first.hash;
+    const liveOf = () => r.bg.context.__mlRunStateForTest().controllers.includes(hash);
+    assert.ok(await until(() => r.bg.context.__mlRunStateForTest().bgRuns.includes(hash) && !r.live()), "restored, and the new worker's own run has settled");
+    r.script.push(exec, exec);
+    const sent = await r.bg.send({ type: "USER_RUN_ACTION", payload: { hash, action: "send", text: "go on", surface: "hud" } }, hudOn(7));
+    assert.ok(!sent?.error && !sent?.refused, `the turn starts: ${JSON.stringify(sent)}`);
+    assert.ok(await until(() => r.pageCalls().length === 1), "the first exec is out");
+    assert.match((await r.bg.send({ type: "DETACH_RUN", payload: { runId: hash } }, hudOn(7))).data?.queued ?? "", /leaves this tab when its current step ends/);
+    release();
+    assert.ok(await until(() => !liveOf()), "the turn ends");
+    const notes = detachedNotes(r.bodies().at(-1));
+    assert.equal(notes.length, 1, "told at the step boundary");
+    assert.ok(!notes[0].content.includes(NAV_CLAUSE), notes[0].content);
 });
 
 test("a detach queued in a turn, then the worker evicted before the step ends: the restored run is still on its tab, nothing queued", T, async () => {
