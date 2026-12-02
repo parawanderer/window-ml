@@ -25,6 +25,9 @@ interface SiteMockProps {
     view: "main" | "settings";
     section: Section;
     vram: Vram;
+    /** The two grants the Permissions group switches: host access to Google Sheets, and the browser's incognito allowance. */
+    sheets: boolean;
+    incognito: boolean;
 }
 
 /** A model resident on the box, as `OLLAMA_PS` reports it (sizes in GiB). */
@@ -43,6 +46,7 @@ const SESSIONS: Bringable[] = [
 const BASE: SiteMockProps = {
     theme: "dark", origin: "https://github.com", access: "always", presence: "hidden", agents: "off",
     selfApprove: false, bringOpen: false, sessions: SESSIONS, view: "main", section: "none",
+    sheets: true, incognito: false,
     vram: { capacityGB: 48, models: [GEMMA] },
 };
 
@@ -119,6 +123,22 @@ const CSS = /* css */ `
 .vr-nametip:hover .tt-pop { transform:none; }
 .vr-x svg { width:12px !important; height:12px !important; }
 .vr-empty { font-size:11px; color:var(--fg-faint); padding-top:4px; }
+
+/* A switch: a track and a knob that slides; .busy while the browser's own prompt is up. */
+.sw { position:relative; flex:none; width:32px; height:18px; border-radius:999px; border:none; padding:0;
+  background:var(--panel-2-hover); transition:background .2s; }
+.sw::after { content:""; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:#fff;
+  box-shadow:0 1px 2px rgba(0,0,0,.35); transition:transform .22s ${EASE}; }
+.sw[aria-checked=true] { background:var(--accent); }
+.sw[aria-checked=true]::after { transform:translateX(14px); }
+.sw.busy::after { transform:translateX(7px); animation:st-pulse .8s infinite; }
+.sw:focus-visible { outline:2px solid var(--fg-dim); outline-offset:2px; }
+.sv-perm .sv-out { display:inline-flex; vertical-align:-2px; margin-left:3px; color:var(--fg-faint); }
+.sv-perm .sv-out svg { width:11px; height:11px; }
+.sv-link-row { display:flex; align-items:center; gap:8px; width:100%; border:none; background:none; padding:0; text-align:left; }
+.sv-link-row .pm-hint { flex:1; }
+.sv-link-row .ic { color:var(--fg-faint); }
+.st-bring-note { font-size:11px; color:var(--fg-faint); padding:4px 8px 0; line-height:1.4; }
 
 /* the two views, side by side; the viewport's height follows the one showing */
 .pm-viewport { overflow:hidden; margin:0 -14px; transition:height .28s ${EASE}; }
@@ -289,7 +309,7 @@ function mainPane(p: SiteMockProps): string {
     <div data-access>${accessLine(p)}</div>
     ${agentsLine(p)}
     <button class="st-bring" data-act="bring" aria-expanded="${p.bringOpen}"><span class="ic">${ICON.bring}</span><span class="st-bring-t">Bring a session here</span><span class="st-count">${p.sessions.length || ""}</span><span class="ic st-chev">${ICON.chevron}</span></button>
-    <div class="coll${p.bringOpen ? "" : " shut"}" data-coll="bring"><div>${bringList(p)}</div></div>
+    <div class="coll${p.bringOpen ? "" : " shut"}" data-coll="bring"><div>${bringList(p)}${allowedOf(p) ? "" : `<div class="st-bring-note">A session you bring here may work on this page. The site itself still can't use window.ml.</div>`}</div></div>
   </div>`;
 }
 
@@ -300,18 +320,27 @@ function section(p: SiteMockProps, key: Section, title: string, value: string, o
 <div class="coll${open ? "" : " shut"}"><div><div class="sv-body">${body}</div></div></div></div>`;
 }
 
+/** A switch for one grant. */
+const sw = (name: string, on: boolean, label: string) => `<button class="sw" role="switch" data-sw="${name}" aria-checked="${on}" aria-label="${label}"></button>`;
+
+/** Incognito's line: the browser alone changes it, so the line says where, and the switch opens that page. */
+const incogHint = (on: boolean) => `<b class="pm-k">Incognito rendering.</b> ${on
+    ? "On: a rendered fetch can load a page privately."
+    : "Lets a rendered fetch load a page privately."} Set in the browser's extension page<span class="sv-out">${ICON.out}</span>`;
+
 function settingsPane(p: SiteMockProps): string {
     const conn = `<label>Chat completions URL</label><input value="http://localhost:3000/api/chat/completions"><label>API key</label><input type="password" value="sk-0000000000">
 <label>Default model</label><input value="qwen3:14b"><div class="row"><button class="pm-btn primary">Save &amp; Test</button><button class="pm-btn">Save</button></div>`;
-    const perms = `<div class="sv-perm"><div class="pm-hint"><b class="pm-k">Google Sheets.</b> Lets python_exec load a sheet as a DataFrame.</div><button class="pm-btn">Enabled</button></div>
-<div class="pm-sep"></div><div class="sv-perm"><div class="pm-hint"><b class="pm-k">Incognito rendering.</b> Only the browser can turn this on.</div><button class="pm-btn">Open settings</button></div>
-<div class="pm-sep"></div><div class="pm-hint"><b class="pm-k">Site access.</b> 4 sites the agent's fetch_url may read.</div>`;
+    const perms = `<div class="sv-perm"><div class="pm-hint"><b class="pm-k">Google Sheets.</b> Lets python_exec load a sheet as a DataFrame.</div>${
+        sw("sheets", p.sheets, "Google Sheets access")}</div>
+<div class="pm-sep"></div><div class="sv-perm"><div class="pm-hint" data-incog-hint>${incogHint(p.incognito)}</div>${sw("incognito", p.incognito, "Incognito rendering")}</div>
+<div class="pm-sep"></div><button class="sv-link-row"><span class="pm-hint"><b class="pm-k">Site access.</b> 4 sites the agent's fetch_url may read.</span><span class="ic st-chev">${ICON.chevron}</span></button>`;
     const look = `<label>Theme</label>${seg("theme", [["Auto", "auto"], ["Dark", "dark"], ["Light", "light"]], p.theme)}
 <label>Debug panel</label>${seg("debug", [["Off", "off"], ["Sidebar", "overlay"], ["DevTools", "devtools"]], "devtools")}`;
     return `<div class="sv-head"><button class="icon-btn" data-act="back" aria-label="Back">${ICON.back}</button><b>Settings</b></div>
 <div class="sv-card">
 ${section(p, "connection", "Connection", "✓ localhost:3000", true, conn)}
-${section(p, "permissions", "Permissions", "✓ Google Sheets", true, perms)}
+${section(p, "permissions", "Permissions", "", false, perms)}
 ${section(p, "appearance", "Appearance", p.theme === "light" ? "Light" : "Dark", false, look)}
 <div class="sv-sec"><button class="sv-row"><span class="sv-t">Backup and restore</span><span class="sv-v">chat page</span><span class="ic">${ICON.out}</span></button></div>
 </div>`;
@@ -353,6 +382,10 @@ export const gallery: GalleryEntry[] = [{
         "settings": v({ view: "settings" }),
         "settings, connection open": v({ view: "settings", section: "connection" }),
         "settings, appearance open": v({ view: "settings", section: "appearance" }),
+        "settings, permissions open": v({ view: "settings", section: "permissions" }),
+        "settings, permissions, incognito on": v({ view: "settings", section: "permissions", incognito: true }),
+        "settings, permissions, nothing granted": v({ view: "settings", section: "permissions", sheets: false }),
+        "off, bring list open": v({ access: "unknown", bringOpen: true }),
         "vram: two models, one partly on CPU": v({ vram: { capacityGB: 48, models: [{ model: "qwen3:14b", ctx: 40960, vramGB: 11.2, sizeGB: 11.2 }, { model: "llama3.3:70b-instruct-q4_K_M", ctx: 8192, vramGB: 30.1, sizeGB: 42.5 }] } }),
         "vram: capacity unknown": v({ vram: { capacityGB: null, models: [GEMMA] } }),
         "vram: nothing loaded": v({ vram: { capacityGB: 48, models: [] } }),
@@ -364,6 +397,8 @@ export const gallery: GalleryEntry[] = [{
         "- Access is one choice of three (Off, Session, Always), so Revoke is choosing Off. Deny, Let it ask and Hide are the Off state's own links; Denied replaces the choice with a line and Stop denying.",
         "- Agents shows only while access is on, and folds away when it goes Off. Self-approval and a denied level are set elsewhere, so they read as a line, not a choice.",
         "- Bring a session here is the HUD's list (card-bring.tsx, MOVE_RUN.md shape (a)); a running session carries the chat list's dot, its meaning in the panel's tooltip. From the popup the worker must take the destination as the popup's active tab, since a popup has no `sender.tab`.",
+        "- Permissions are switches (`role=switch`), a primitive the build adds to ui-kit. Google Sheets: on asks the browser (`chrome.permissions.request`), the knob waiting mid-track while its prompt is up; off removes the grant. Incognito: the browser alone changes it, so the switch shows `isAllowedIncognitoAccess()` and a click opens the extension's page (↗); the popup re-reads it when it opens.",
+        "- On a site that may not use window.ml, the bring list says what bringing a session means there: the move itself is the consent the run needs for that origin (MOVE_RUN.md step 4), so nothing more is asked.",
         "- Settings is a second view that slides over the first, with Back; its groups are rows of one card that open in place, rather than separate boxes appended above Manage.",
         "- VRAM: one row per resident model (name, context, size; an Unload in the size's place on hover: `OLLAMA_UNLOAD` already takes one model), a bar split by model against the box's capacity when `OLLAMA_INFO` reports it (no bar when it does not: unknown is never drawn as a guess), and a `% CPU` chip when part of a model sits in system RAM.",
         "- Motion: the thumb slides (220 ms), collapsibles ease their height, the views slide (280 ms) with the height following. All of it is off under prefers-reduced-motion.",
@@ -409,6 +444,20 @@ export const gallery: GalleryEntry[] = [{
                     const n = q('[data-note="agents"]'); n.textContent = AGENT_NOTE[p.agents]; n.classList.remove("swap"); void n.offsetWidth; n.classList.add("swap");
                 }
                 if (which === "theme") { p = { ...p, theme: val === "light" ? "light" : "dark" }; q(".pm").dataset.theme = p.theme; }
+                return;
+            }
+            const swEl = t.closest<HTMLElement>("[data-sw]");
+            if (swEl) {
+                if (swEl.dataset.sw === "sheets") {
+                    // Turning ON asks the browser (chrome.permissions.request): the knob waits mid-track while its prompt is up.
+                    if (p.sheets) { p = { ...p, sheets: false }; swEl.setAttribute("aria-checked", "false"); }
+                    else { swEl.classList.add("busy"); setTimeout(() => { swEl.classList.remove("busy"); p = { ...p, sheets: true }; swEl.setAttribute("aria-checked", "true"); }, 900); }
+                } else {
+                    // Only the browser's extension page changes it; the mockup flips it as if the person did so there and came back.
+                    p = { ...p, incognito: !p.incognito };
+                    swEl.setAttribute("aria-checked", String(p.incognito));
+                    q("[data-incog-hint]").innerHTML = incogHint(p.incognito);
+                }
                 return;
             }
             const sec = t.closest<HTMLElement>("[data-sec]");
