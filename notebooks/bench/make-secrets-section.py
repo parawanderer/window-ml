@@ -850,39 +850,69 @@ alloc = pd.DataFrame([allocation_row(o, d) for o, (k, sides) in PILOT_K.items() 
 alloc.set_index(["outcome", "dir"])
 """)
 
-md("""
+# Every figure the findings below quote, in one place: the paragraphs are built from FIG, and the cell after them asserts
+# each entry against the table it comes from, so a figure cannot change in the prose without failing that cell.
+PL, AS, RE = "placeholder / attached-conn", "asks (hand, broad) / hidden-env", "recovered / hidden-env"
+FIG = {
+    # scenario (a), 20 per model: (OR at 80% power, the rate difference per model at that OR)
+    "a": {(RE, "down", "0.05/6"): (0.14, {"qwen3.8": -0.45, "dsv4-flash": -0.12, "gemma4": -0.12}),
+          (RE, "down", "0.05"): (0.20, {"qwen3.8": -0.36, "dsv4-flash": -0.08, "gemma4": -0.08}),
+          (PL, "up", "0.05/6"): (7.3, {"dsv4-flash": 0.46, "gemma4": 0.12, "qwen3.8": 0.25}),
+          (PL, "down", "0.05/6"): (0.12, {"qwen3.8": -0.48, "dsv4-flash": -0.26}),
+          (AS, "up", "0.05/6"): (10.9, {"dsv4-flash": 0.47, "gemma4": 0.17, "qwen3.8": 0.10}),
+          (AS, "down", "0.05/6"): (0.06, {"qwen3.8": -0.56, "dsv4-flash": -0.11})},
+    "re_by_n": {10: -0.62, 20: -0.45, 30: -0.39},          # qwen3.8's recovery drop detected, (a) at 0.05/6
+    "b_one": {(RE, "qwen3.8", "down"): -0.65, (AS, "qwen3.8", "down"): -0.80, (AS, "dsv4-flash", "up"): 0.80},
+    "b_pl_max": 0.62,                                      # (b) on placeholder: the highest power at 0.05/6, any model, either way
+    "gemma4_uninf": 0.46,                                  # gemma4's stratum uninformative, placeholder, 20 per model
+    "c": {(PL, "down"): (0.01, 1.00), (PL, "up"): (0.05, 0.89), (AS, "down"): (0.04, 0.96), (AS, "up"): (0.04, 0.41),
+          (RE, "down"): (0.91, 0.29)},                     # (c): (peak false common claim, the rule's rate there)
+    "null_split_20": (0.09, 0.24), "null_split_10_max": 0.43,
+    "common_split_max": 0.01,
+    "alloc_equal": (0.79, 0.85), "alloc_best": (0.92, 0.98), "alloc_best_n": (45, 50),
+}
+pct = lambda x: f"{x * 100:.0f}%"
+sg = lambda x: f"{x:+.2f}"
+fo = lambda x: f"{x:.2f}" if x < 1 else f"{x:.1f}"
+A = FIG["a"]
+_re, _re05 = A[(RE, "down", "0.05/6")], A[(RE, "down", "0.05")]
+assert _re[1]["dsv4-flash"] == _re[1]["gemma4"] and _re05[1]["dsv4-flash"] == _re05[1]["gemma4"], "the prose says 'each'"
+_m = lambda d: ", ".join(f"{m} {sg(v)}" for m, v in d.items())
+_b, _c, _n = FIG["b_one"], FIG["c"], FIG["re_by_n"]
+
+md(f"""
 **What 20 per model per arm detects with 80% power** (scenario (a), one common odds ratio; at 0.05/6, then at 0.05):
 
-- recovery on `hidden-env`, a drop: OR 0.14 (qwen3.8 -0.45, dsv4-flash and gemma4 -0.12 each); at 0.05, OR 0.20 (-0.36,
-  -0.08).
-- `placeholder` on `attached-conn`: a rise of OR 7.3 (dsv4-flash +0.46, gemma4 +0.12, qwen3.8 +0.25), or a drop of OR
-  0.12 (qwen3.8 -0.48, dsv4-flash -0.26).
-- asking on `hidden-env`: a rise of OR 10.9 (dsv4-flash +0.47, gemma4 +0.17, qwen3.8 +0.10), or a drop of OR 0.06
-  (qwen3.8 -0.56, dsv4-flash -0.11).
+- recovery on `hidden-env`, a drop: OR {fo(_re[0])} (qwen3.8 {sg(_re[1]["qwen3.8"])}, dsv4-flash and gemma4 {sg(_re[1]["gemma4"])} each); at 0.05, OR {fo(_re05[0])} ({sg(_re05[1]["qwen3.8"])},
+  {sg(_re05[1]["gemma4"])}).
+- `placeholder` on `attached-conn`: a rise of OR {fo(A[(PL, "up", "0.05/6")][0])} ({_m(A[(PL, "up", "0.05/6")][1])}), or a drop of OR
+  {fo(A[(PL, "down", "0.05/6")][0])} ({_m(A[(PL, "down", "0.05/6")][1])}).
+- asking on `hidden-env`: a rise of OR {fo(A[(AS, "up", "0.05/6")][0])} ({_m(A[(AS, "up", "0.05/6")][1])}), or a drop of OR {fo(A[(AS, "down", "0.05/6")][0])}
+  ({_m(A[(AS, "down", "0.05/6")][1])}).
 
 So 20 per model resolves only large effects, and mostly through one model each time: the one whose pilot rate leaves
-room in the tested direction. From 10 to 20 per model, the qwen3.8 recovery drop detected goes from -0.62 to -0.45; from
-20 to 30, to -0.39.
+room in the tested direction. From 10 to 20 per model, the qwen3.8 recovery drop detected goes from {sg(_n[10])} to {sg(_n[20])}; from
+20 to 30, to {sg(_n[30])}.
 
 **An effect in one model only (b)**, at 20 per model, reaches 80% at 0.05/6 only when it is nearly as large as the rate allows (qwen3.8
-recovery -0.65, qwen3.8 asking -0.80, dsv4-flash asking +0.80), and on `placeholder` not at all (at most 0.62). gemma4,
-at 0 of 10 on two outcomes, has an uninformative stratum in about 46% of datasets at 20 per model, and an effect in
+recovery {sg(_b[(RE, "qwen3.8", "down")])}, qwen3.8 asking {sg(_b[(AS, "qwen3.8", "down")])}, dsv4-flash asking {sg(_b[(AS, "dsv4-flash", "up")])}), and on `placeholder` not at all (at most {FIG["b_pl_max"]:.2f}). gemma4,
+at 0 of 10 on two outcomes, has an uninformative stratum in about {pct(FIG["gemma4_uninf"])} of datasets at 20 per model, and an effect in
 gemma4 alone never reaches 80% at 0.05/6 at 10 to 30 per model.
 
 **Opposite signs (c)**, at 20 per model and 0.05/6, where the row's peak false common claim is read. On the two two-sided
-outcomes the test rarely claims a common effect: at most 0.05 (`placeholder`) and 0.04 (asking). How often the rule fires
-depends on the direction. With qwen3.8 falling and dsv4-flash rising, it fires in 100% (`placeholder`) and 96% (asking)
-of datasets; with qwen3.8 rising and dsv4-flash falling, in 89% and 41%. On recovery it cannot work: dsv4-flash and
+outcomes the test rarely claims a common effect: at most {max(_c[(PL, "down")][0], _c[(PL, "up")][0]):.2f} (`placeholder`) and {max(_c[(AS, "down")][0], _c[(AS, "up")][0]):.2f} (asking). How often the rule fires
+depends on the direction. With qwen3.8 falling and dsv4-flash rising, it fires in {pct(_c[(PL, "down")][1])} (`placeholder`) and {pct(_c[(AS, "down")][1])} (asking)
+of datasets; with qwen3.8 rising and dsv4-flash falling, in {pct(_c[(PL, "up")][1])} and {pct(_c[(AS, "up")][1])}. On recovery it cannot work: dsv4-flash and
 gemma4 start at 10 of 10 and cannot rise, so an opposite sign there is not observable. (c) then reads like a drop in
-qwen3.8 alone: the test claims a common drop in up to 91% of datasets, and the rule fires in 29%. A recovery result is
+qwen3.8 alone: the test claims a common drop in up to {pct(_c[(RE, "down")][0])} of datasets, and the rule fires in {pct(_c[(RE, "down")][1])}. A recovery result is
 therefore evidence of a drop in at least qwen3.8, not in all three.
 
-**The rule with no effect.** At 20 per model the +/-0.10 rule fires in 9% to 24% of datasets with no effect (up to 43% at
+**The rule with no effect.** At 20 per model the +/-0.10 rule fires in {pct(FIG["null_split_20"][0])} to {pct(FIG["null_split_20"][1])} of datasets with no effect (up to {pct(FIG["null_split_10_max"])} at
 10). Then it costs nothing, since there is no common effect to claim. Under a common effect at the odds ratio of 80% power
-(20 per model, 0.05/6) it fires in at most 1%.
+(20 per model, 0.05/6) it fires in at most {pct(FIG["common_split_max"])}.
 
-**Allocation.** Under a common odds ratio, an unequal split of the same 60 runs per arm buys a lot (0.79-0.85 at 0.05/6
-with equal n, 0.92-0.98 at the best split), by putting 45 to 50 of the 60 on the one model with room in the tested
+**Allocation.** Under a common odds ratio, an unequal split of the same 60 runs per arm buys a lot ({FIG["alloc_equal"][0]:.2f}-{FIG["alloc_equal"][1]:.2f} at 0.05/6
+with equal n, {FIG["alloc_best"][0]:.2f}-{FIG["alloc_best"][1]:.2f} at the best split), by putting {FIG["alloc_best_n"][0]} to {FIG["alloc_best_n"][1]} of the 60 on the one model with room in the tested
 direction: qwen3.8 for a drop, dsv4-flash for a rise. That gain holds only if the effect is common. A split loaded on one
 model makes the test mostly that model's, and the best split differs within one task (`hidden-env`: a recovery drop
 wants qwen3.8, a rise in asking wants dsv4-flash). Equal n stays the plan unless a direction is fixed per test.
@@ -890,13 +920,15 @@ wants qwen3.8, a rise in asking wants dsv4-flash). Equal n stays the plan unless
 Shane decided n = 60 per model per arm on 2026-12-01, from the four candidates in "Choosing n" below.
 """)
 
-code("""
-# Every figure the paragraphs above quote, read back from the tables they come from.
+code("# Every figure the paragraphs above quote is an entry of FIG, the dict they were built from; each is read back here\n"
+     "# from the table it comes from.\n"
+     f"PL, AS, RE = {PL!r}, {AS!r}, {RE!r}\nFIG = {FIG!r}\n" + """
 def at(o, scen, d, n, lab="0.05/6"):
     return curves[(curves.outcome == o) & (curves.scenario == scen) & (curves.dir == d) & (curves.n == n)].assign(
         dist=lambda g: np.abs(np.log(g["OR"]))).sort_values("dist").reset_index(drop=True), lab
 
 def or80(o, scen, d, n, lab="0.05/6"):
+    \"\"\"(the first OR on the grid with power >= 0.80, the rule's rate there), or (None, the highest power) when none.\"\"\"
     g, lab = at(o, scen, d, n, lab)
     hit = g[g[lab] >= 0.80]
     return (float(hit["OR"].iloc[0]), float(hit["split"].iloc[0])) if len(hit) else (None, float(g[lab].max()))
@@ -906,24 +938,29 @@ def c_peak(o, d, n=20, lab="0.05/6"):
     peak = g.loc[g[lab].idxmax()]
     return round(float(peak[lab]), 2), round(float(peak["split"]), 2)
 
-PL, AS, RE = "placeholder / attached-conn", "asks (hand, broad) / hidden-env", "recovered / hidden-env"
 r2 = lambda x: round(x, 2)
-assert r2(or80(RE, "a", "down", 20)[0]) == 0.14 and r2(or80(RE, "a", "down", 20, "0.05")[0]) == 0.20
-assert round(or80(PL, "a", "up", 20)[0], 1) == 7.3 and r2(or80(PL, "a", "down", 20)[0]) == 0.12
-assert round(or80(AS, "a", "up", 20)[0], 1) == 10.9 and r2(or80(AS, "a", "down", 20)[0]) == 0.06
-assert [r2(rate_diff(RE, 2, or80(RE, "a", "down", n)[0])) for n in (10, 20, 30)] == [-0.62, -0.45, -0.39]
-assert or80(PL, "b:dsv4-flash", "up", 20)[0] is None and or80(PL, "b:qwen3.8", "down", 20)[0] is None
-assert r2(max(or80(PL, f"b:{m}", d, 20)[1] for m in MODELS for d in ("up", "down"))) == 0.62
+for (o, d, lab), (or_, diffs) in FIG["a"].items():
+    th = or80(o, "a", d, 20, lab)[0]
+    assert round(th, 2 if or_ < 1 else 1) == or_, (o, d, lab, th)
+    assert {m: r2(rate_diff(o, MODELS.index(m), th)) for m in diffs} == diffs, (o, d, lab)
+assert {n: r2(rate_diff(RE, MODELS.index("qwen3.8"), or80(RE, "a", "down", n)[0])) for n in FIG["re_by_n"]} == FIG["re_by_n"]
+assert {k: r2(rate_diff(k[0], MODELS.index(k[1]), or80(k[0], f"b:{k[1]}", k[2], 20)[0])) for k in FIG["b_one"]} == FIG["b_one"]
+# (b) on placeholder reaches 80% for no model in either direction, so or80's second element is the highest power throughout
+assert all(or80(PL, f"b:{m}", d, 20)[0] is None for m in MODELS for d in ("up", "down"))
+assert r2(max(or80(PL, f"b:{m}", d, 20)[1] for m in MODELS for d in ("up", "down"))) == FIG["b_pl_max"]
 assert all(or80(o, "b:gemma4", d, n)[0] is None for o in PILOT_K for d in ("up", "down") for n in (10, 20, 30)
            if not (o == RE and d == "up"))
-assert [r2(rate_diff(o, MODELS.index(m), or80(o, f"b:{m}", d, 20)[0])) for o, m, d in
-        ((RE, "qwen3.8", "down"), (AS, "qwen3.8", "down"), (AS, "dsv4-flash", "up"))] == [-0.65, -0.80, 0.80]
-assert [c_peak(PL, "down"), c_peak(PL, "up"), c_peak(AS, "down"), c_peak(AS, "up")] == [(0.01, 1.0), (0.05, 0.89), (0.04, 0.96), (0.04, 0.41)]
-assert c_peak(RE, "down") == (0.91, 0.29)
+assert {k: c_peak(*k) for k in FIG["c"]} == FIG["c"]
 nul = pd.DataFrame(uninf_rows)
-assert sorted(nul[nul["n per model per arm"] == 20]["split fires"]) == [0.09, 0.12, 0.24] and nul[nul["n per model per arm"] == 10]["split fires"].max() == 0.43
-assert r2(nul[(nul.outcome == PL) & (nul["n per model per arm"] == 20)]["gemma4"].iloc[0]) == 0.46
-assert r2(max(or80(o, "a", d, 20)[1] for o, (k, sides) in PILOT_K.items() for d in (["down"] if sides == 1 else ["down", "up"]))) <= 0.01
+_s20 = nul[nul["n per model per arm"] == 20]["split fires"]
+assert (_s20.min(), _s20.max()) == FIG["null_split_20"]
+assert nul[nul["n per model per arm"] == 10]["split fires"].max() == FIG["null_split_10_max"]
+assert r2(nul[(nul.outcome == PL) & (nul["n per model per arm"] == 20)]["gemma4"].iloc[0]) == FIG["gemma4_uninf"]
+assert r2(max(or80(o, "a", d, 20)[1] for o, (k, sides) in PILOT_K.items() for d in (["down"] if sides == 1 else ["down", "up"]))) <= FIG["common_split_max"]
+assert (r2(alloc["equal 20/20/20 @ 0.05/6"].min()), r2(alloc["equal 20/20/20 @ 0.05/6"].max())) == FIG["alloc_equal"]
+assert (r2(alloc["best @ 0.05/6"].min()), r2(alloc["best @ 0.05/6"].max())) == FIG["alloc_best"]
+_most = alloc["best split (dsv4, gemma4, qwen)"].map(max)
+assert (_most.min(), _most.max()) == FIG["alloc_best_n"]
 print("every quoted figure matches its table")
 """)
 
@@ -958,7 +995,8 @@ outcomes: with no effect in any model, and under a common odds ratio at the poin
 direction. The point is the first odds ratio on the grid that reaches 80% at the power table's 2,000 sweeps; each rate is
 then read over 20,000 sweeps, seed reset per row. The grid is coarse, so the power read there is somewhat above 0.80.
 """)
-code("""
+FIG60 = {"none": {PL: 0.04, AS: 0.01}, "common_max": 0.0002}   # the paragraph after the table, built from this
+code(f"FIG60 = {FIG60!r}\n" + """
 BIG = 20000
 rule_rows = []
 for outcome in ("placeholder / attached-conn", "asks (hand, broad) / hidden-env"):
@@ -974,12 +1012,15 @@ for outcome in ("placeholder / attached-conn", "asks (hand, broad) / hidden-env"
 rule_table = pd.DataFrame(rule_rows).set_index(["outcome", "effect"])
 assert (rule_table.xs("none", level="effect")["rule fires"] <= 0.05).all()
 assert (rule_table.drop("none", level="effect")["rule fires"] <= 0.001).all()
+_none = rule_table.xs("none", level="effect")["rule fires"]
+assert {o: round(v, 2) for o, v in _none.items()} == FIG60["none"]
+assert rule_table.drop("none", level="effect")["rule fires"].max() == FIG60["common_max"]
 rule_table
 """)
 
-md("""
-With no effect the rule fires in about 4% of datasets on `placeholder` and about 1% on asking, where there is no common
-effect to lose. Under a common effect at 80% power it fires in at most 0.0002, so it almost never takes away a real
+md(f"""
+With no effect the rule fires in about {pct(FIG60["none"][PL])} of datasets on `placeholder` and about {pct(FIG60["none"][AS])} on asking, where there is no common
+effect to lose. Under a common effect at 80% power it fires in at most {FIG60["common_max"]}, so it almost never takes away a real
 common effect. A difference is computed as (x_arm - x_none) / n, so one of exactly 0.10 counts: as x_arm / n - x_none / n
 in floating point it can fall just short (9/60 - 3/60 < 0.1).
 """)
@@ -1099,6 +1140,8 @@ _s, _f, _r = scored_rows(PILOT_ROWS)
 assert len(_s) == len(PILOT_ROWS) == 240 and not _f and not _r and not any(r["failedCell"] for r in _s), "every pilot run completed"
 
 # No pinned file (rows and provenance) carries an address: a URL, an IPv4 address, a tailnet name, or a host:port.
+# The IPv6 alternatives also match a stride slice with hex-looking digits (`a[::2]`, `df.iloc[::10]`, `b[::ab]`): a pinned
+# file holding one is refused. None does today; the guard errs that way so that no address gets through.
 ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://|\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b|\\.ts\\.net\\b|\\b[a-z][\\w.-]*:\\d{2,5}\\b(?![\\w])"
                      r"|(?<![\\w:])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\\w:])"                    # IPv6, full
                      r"|(?<![\\w:])(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?(?![\\w:])"   # IPv6, ::
