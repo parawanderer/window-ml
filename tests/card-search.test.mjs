@@ -1,4 +1,4 @@
-// Filtering a session list by what a person types (src/sidebar/session-search.ts): which sessions match, this site's
+// The card bring list's search, as a pure function: filtering a session list by what a person types (src/sidebar/session-search.ts): which sessions match, this site's
 // first, and which parts of a title are marked as the match.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
