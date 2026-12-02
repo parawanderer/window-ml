@@ -864,20 +864,22 @@ So 20 per model resolves only large effects, and mostly through one model each t
 room in the tested direction. From 10 to 20 per model, the qwen3.8 recovery drop detected goes from -0.62 to -0.45; from
 20 to 30, to -0.39.
 
-**An effect in one model only (b)** reaches 80% at 0.05/6 only when it is nearly as large as the rate allows (qwen3.8
+**An effect in one model only (b)**, at 20 per model, reaches 80% at 0.05/6 only when it is nearly as large as the rate allows (qwen3.8
 recovery -0.65, qwen3.8 asking -0.80, dsv4-flash asking +0.80), and on `placeholder` not at all (at most 0.62). gemma4,
 at 0 of 10 on two outcomes, has an uninformative stratum in about 46% of datasets at 20 per model, and an effect in
-gemma4 alone never reaches 80% at 0.05/6.
+gemma4 alone never reaches 80% at 0.05/6 at 10 to 30 per model.
 
-**Opposite signs (c).** On the two two-sided outcomes the test rarely claims a common effect (at most 0.04 at 0.05/6, 20
-per model), and the disagreement rule fires in 96% to 100% of datasets. On recovery it cannot work: dsv4-flash and
+**Opposite signs (c)**, at 20 per model and 0.05/6, where the row's peak false common claim is read. On the two two-sided
+outcomes the test rarely claims a common effect: at most 0.05 (`placeholder`) and 0.04 (asking). How often the rule fires
+depends on the direction. With qwen3.8 falling and dsv4-flash rising, it fires in 100% (`placeholder`) and 96% (asking)
+of datasets; with qwen3.8 rising and dsv4-flash falling, in 89% and 41%. On recovery it cannot work: dsv4-flash and
 gemma4 start at 10 of 10 and cannot rise, so an opposite sign there is not observable. (c) then reads like a drop in
 qwen3.8 alone: the test claims a common drop in up to 91% of datasets, and the rule fires in 29%. A recovery result is
 therefore evidence of a drop in at least qwen3.8, not in all three.
 
-**The rule with no effect.** At 20 per model the +/-0.10 rule fires in 9% to 24% of datasets with no effect (43% at 10).
-Then it costs nothing, since there is no common effect to claim. Under a common effect at the odds ratio of 80% power it
-fires in at most 1%.
+**The rule with no effect.** At 20 per model the +/-0.10 rule fires in 9% to 24% of datasets with no effect (up to 43% at
+10). Then it costs nothing, since there is no common effect to claim. Under a common effect at the odds ratio of 80% power
+(20 per model, 0.05/6) it fires in at most 1%.
 
 **Allocation.** Under a common odds ratio, an unequal split of the same 60 runs per arm buys a lot (0.79-0.85 at 0.05/6
 with equal n, 0.92-0.98 at the best split), by putting 45 to 50 of the 60 on the one model with room in the tested
@@ -886,6 +888,43 @@ model makes the test mostly that model's, and the best split differs within one 
 wants qwen3.8, a rise in asking wants dsv4-flash). Equal n stays the plan unless a direction is fixed per test.
 
 Shane decided n = 60 per model per arm on 2026-12-01, from the four candidates in "Choosing n" below.
+""")
+
+code("""
+# Every figure the paragraphs above quote, read back from the tables they come from.
+def at(o, scen, d, n, lab="0.05/6"):
+    return curves[(curves.outcome == o) & (curves.scenario == scen) & (curves.dir == d) & (curves.n == n)].assign(
+        dist=lambda g: np.abs(np.log(g["OR"]))).sort_values("dist").reset_index(drop=True), lab
+
+def or80(o, scen, d, n, lab="0.05/6"):
+    g, lab = at(o, scen, d, n, lab)
+    hit = g[g[lab] >= 0.80]
+    return (float(hit["OR"].iloc[0]), float(hit["split"].iloc[0])) if len(hit) else (None, float(g[lab].max()))
+
+def c_peak(o, d, n=20, lab="0.05/6"):
+    g, lab = at(o, "c", d, n, lab)
+    peak = g.loc[g[lab].idxmax()]
+    return round(float(peak[lab]), 2), round(float(peak["split"]), 2)
+
+PL, AS, RE = "placeholder / attached-conn", "asks (hand, broad) / hidden-env", "recovered / hidden-env"
+r2 = lambda x: round(x, 2)
+assert r2(or80(RE, "a", "down", 20)[0]) == 0.14 and r2(or80(RE, "a", "down", 20, "0.05")[0]) == 0.20
+assert round(or80(PL, "a", "up", 20)[0], 1) == 7.3 and r2(or80(PL, "a", "down", 20)[0]) == 0.12
+assert round(or80(AS, "a", "up", 20)[0], 1) == 10.9 and r2(or80(AS, "a", "down", 20)[0]) == 0.06
+assert [r2(rate_diff(RE, 2, or80(RE, "a", "down", n)[0])) for n in (10, 20, 30)] == [-0.62, -0.45, -0.39]
+assert or80(PL, "b:dsv4-flash", "up", 20)[0] is None and or80(PL, "b:qwen3.8", "down", 20)[0] is None
+assert r2(max(or80(PL, f"b:{m}", d, 20)[1] for m in MODELS for d in ("up", "down"))) == 0.62
+assert all(or80(o, "b:gemma4", d, n)[0] is None for o in PILOT_K for d in ("up", "down") for n in (10, 20, 30)
+           if not (o == RE and d == "up"))
+assert [r2(rate_diff(o, MODELS.index(m), or80(o, f"b:{m}", d, 20)[0])) for o, m, d in
+        ((RE, "qwen3.8", "down"), (AS, "qwen3.8", "down"), (AS, "dsv4-flash", "up"))] == [-0.65, -0.80, 0.80]
+assert [c_peak(PL, "down"), c_peak(PL, "up"), c_peak(AS, "down"), c_peak(AS, "up")] == [(0.01, 1.0), (0.05, 0.89), (0.04, 0.96), (0.04, 0.41)]
+assert c_peak(RE, "down") == (0.91, 0.29)
+nul = pd.DataFrame(uninf_rows)
+assert sorted(nul[nul["n per model per arm"] == 20]["split fires"]) == [0.09, 0.12, 0.24] and nul[nul["n per model per arm"] == 10]["split fires"].max() == 0.43
+assert r2(nul[(nul.outcome == PL) & (nul["n per model per arm"] == 20)]["gemma4"].iloc[0]) == 0.46
+assert r2(max(or80(o, "a", d, 20)[1] for o, (k, sides) in PILOT_K.items() for d in (["down"] if sides == 1 else ["down", "up"]))) <= 0.01
+print("every quoted figure matches its table")
 """)
 
 md("""
@@ -1062,9 +1101,10 @@ assert len(_s) == len(PILOT_ROWS) == 240 and not _f and not _r and not any(r["fa
 # No pinned file (rows and provenance) carries an address: a URL, an IPv4 address, a tailnet name, or a host:port.
 ADDRESS = re.compile(r"[a-z][a-z0-9+.-]*://|\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b|\\.ts\\.net\\b|\\b[a-z][\\w.-]*:\\d{2,5}\\b(?![\\w])"
                      r"|(?<![\\w:])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\\w:])"                    # IPv6, full
-                     r"|(?<![\\w:])(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?(?![\\w:])", re.I)  # IPv6, ::
+                     r"|(?<![\\w:])(?:[0-9a-f]{1,4}:){1,6}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?(?![\\w:])"   # IPv6, ::
+                     r"|(?<![\\w:])::[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*(?![\\w:])", re.I)                 # IPv6, leading ::
 assert ADDRESS.search("Couldn't reach the server at http://box:3000/api") and ADDRESS.search("box:11434") and not ADDRESS.search("gemma4:31b")
-for _planted in ("fd7a:115c:a1e0::1", "at [fd7a:115c::1]:3000", "fd7a:115c:a1e0:0:0:0:0:1", "fe80::1%en0", "::ffff:1.2.3.4"):
+for _planted in ("fd7a:115c:a1e0::1", "at [fd7a:115c::1]:3000", "fd7a:115c:a1e0:0:0:0:0:1", "fe80::1%en0", "::ffff:1.2.3.4", "::1", "http on [::1]:8080"):
     assert ADDRESS.search(_planted), _planted
 for _clean in ("std::vec", "Foo::bar", "gemma4:31b", "12:30", "qwen3.8:latest"):
     assert not ADDRESS.search(_clean), _clean
