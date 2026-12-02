@@ -101,7 +101,7 @@ const wholeMask = (content, forms) => { const copy = new Uint8Array(content); fa
 // cases that can catch a widening narrowed below GITHUB_TOKEN_MAX.
 const GHP = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";        // 36 after the prefix
 const PAT = "github_pat_" + "11ABCDEFG0123456789_abcde";              // 25 after the prefix
-/** `label` names the row; `null` forms means the haystack is matched by shape alone. */
+/** `label` names the row; the fourth element is its forms list: `null` registers the form itself (the default), and `[]` registers none, leaving the match to the GitHub-token shape alone. */
 const SPLIT_CASES = [
     ["a registered value", SECRET, "left-pad " + SECRET + " right-pad", null],
     ["a URL", "https://chat.example.com:8443/api/", "a https://chat.example.com:8443/api/\r\nb", null],
