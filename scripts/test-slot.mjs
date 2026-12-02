@@ -209,21 +209,28 @@ export function staleWriter(state) {
  *
  * A start time that differs only in FIELD ORDER is the same process: records written under the other locale (see
  * {@link startTime}) must keep their tickets, which is why the comparison goes through {@link sameStart}. A record
- * with `startedKey` (a current copy's copy of {@link startKey}) compares the PARSED forms, so no locale text is
- * interpreted at all.
+ * with `startedKey` (a copy's parsed start time) compares the PARSED forms, so no locale text is interpreted at all.
  *
- * A record with NO `startedKey` predates the ZONE pin: it holds the writer's local time, so the pinned read is hours
- * off and would call a live process a reuse — the 2026-11-29 shape, from the same inherited session state the locale
- * came from. The comparison then reads `ps` once more under this process's inherited zone and accepts THAT; the pin
- * makes every record written from now on comparable without the second read.
+ * A record written before the ZONE pin holds the writer's local time, so the pinned read is hours off and would call a
+ * live process a reuse — the 2026-11-29 shape, from the same inherited session state the locale came from. Two
+ * generations of those: one with no `startedKey` (before #2207), whose `started` text is compared as it stands; and one
+ * with `startedKey` (from #2207 on), which every copy before this one writes as its LOCAL read and this one keeps
+ * writing that way, for those copies' sake. Both are compared once more against a read under this process's INHERITED
+ * zone. This copy adds `startedUtcKey`, the same instant parsed under the pin: a record that has it is compared under
+ * the pin only, since the local read could match a pid reused at the recorded clock reading in another zone.
  */
-export const procLive = (pid, started, probe = { alive, startTime, startTimeLocal }, startedKey = null) => {
+export const procLive = (pid, started, probe = { alive, startTime, startTimeLocal }, startedKey = null, startedUtcKey = null) => {
     if (!pid || !probe.alive(pid)) return false;
     if (!started && !startedKey) return true;
     const seen = probe.startTime(pid);
     if (seen == null) return true;
     const kSeen = startKey(seen);
-    if (startedKey != null && kSeen != null) return kSeen === startedKey;
+    if (kSeen != null && startedUtcKey != null) return kSeen === startedUtcKey;
+    if (startedKey != null && kSeen != null) {
+        if (kSeen === startedKey) return true;
+        const local = probe.startTimeLocal?.(pid);
+        return local != null && startKey(local) === startedKey;
+    }
     if (sameStart(seen, started)) return true;
     if (startedKey != null) return false;
     const local = probe.startTimeLocal?.(pid);
@@ -456,7 +463,7 @@ function signalJob(j, sig) {
     for (const p of pids) { try { process.kill(p, sig); } catch { /* gone */ } }
 }
 /** Whether anything of a stopped job is left: a detached job's process group outlives its `__job` process. */
-const remains = (j, probe) => (j.mode === "detached" && !probe ? (() => { try { process.kill(-j.pid, 0); return true; } catch { return false; } })() : procLive(j.pid, j.started, probe, j.startedKey));
+const remains = (j, probe) => (j.mode === "detached" && !probe ? (() => { try { process.kill(-j.pid, 0); return true; } catch { return false; } })() : procLive(j.pid, j.started, probe, j.startedKey, j.startedUtcKey));
 const mins = (ms) => `${Math.round(ms / 60_000)} min`;
 
 /**
@@ -490,17 +497,17 @@ export function reap(state, probe, deps = {}, dir = slotDir()) {
         // 2026-11-29 shape). Left lost, its memory counts as free and the queue admits underneath a live suite, so put
         // it back and re-join the bench (an upsert by pid). A `finish`-written lost carries `durationMs`: that is the
         // runner's own report of the end, and is never restored.
-        if (j.state === "lost" && j.durationMs === undefined && procLive(j.pid, j.started, probe, j.startedKey)) {
+        if (j.state === "lost" && j.durationMs === undefined && procLive(j.pid, j.started, probe, j.startedKey, j.startedUtcKey)) {
             Object.assign(j, { state: "running" });
             delete j.endedAt; delete j.exit;
             (deps.joinBench ?? joinBench)(j);
             continue;
         }
         if (j.state === "running") enforceCap(j, { graceMs: deps.killGraceMs, kill: deps.kill, cap: j.capMs ? null : (deps.timeCap ?? timeCapFor)(j.kind, dir) });
-        if (j.state === "running" && !(j.termAt ? remains(j, probe) : procLive(j.pid, j.started, probe, j.startedKey))) {
+        if (j.state === "running" && !(j.termAt ? remains(j, probe) : procLive(j.pid, j.started, probe, j.startedKey, j.startedUtcKey))) {
             Object.assign(j, { state: j.termAt ? "timedout" : "lost", endedAt: now, exit: null });
         }
-        else if (j.state === "queued" && j.mode === "attached" && !procLive(j.by.pid, j.by.started, probe, j.by.startedKey)) Object.assign(j, { state: "abandoned", endedAt: now, exit: null });
+        else if (j.state === "queued" && j.mode === "attached" && !procLive(j.by.pid, j.by.started, probe, j.by.startedKey, j.by.startedUtcKey)) Object.assign(j, { state: "abandoned", endedAt: now, exit: null });
         else continue;
         reaped.push(j);
     }
@@ -539,7 +546,7 @@ export function startNext(state, dir, deps = {}) {
         Object.assign(job, { state: "running", grantedAt: new Date().toISOString(), jobs: a.jobs, capMs: job.maxTimeMs ?? (deps.timeCap ?? timeCapFor)(job.kind, dir),
             sizing: { available: m.available, coming: (m.coming ?? 0) + promised, total: m.total, base: k.base, slope: k.slope, from: k.from ?? null, measured: k.measured ?? 0, runs: running.length + 1, workers: workers + a.jobs,
                 ...(running.length === 0 && a.jobs < floor ? { alone: true, floor, room: Math.max(0, room) } : {}) } });
-        if (job.mode === "attached") Object.assign(job, { pid: job.by.pid, started: job.by.started, startedKey: job.by.startedKey });
+        if (job.mode === "attached") Object.assign(job, { pid: job.by.pid, started: job.by.started, startedKey: job.by.startedKey, ...(job.by.startedUtcKey ? { startedUtcKey: job.by.startedUtcKey } : {}) });
         else Object.assign(job, (deps.spawnJob ?? spawnJob)(job, dir));
         (deps.joinBench ?? joinBench)(job);
         running.push(job);
@@ -559,7 +566,8 @@ function spawnJob(job, dir) {
     const child = spawn(process.execPath, [SELF, "__job", job.ticket], { cwd: job.cwd, env: { ...job.env, TEST_SLOT_DIR: dir, ...(process.env.TEST_SLOT_MAX_RUNS ? { TEST_SLOT_MAX_RUNS: process.env.TEST_SLOT_MAX_RUNS } : {}) }, detached: true, stdio: "ignore" });
     child.unref();
     const started = startTime(child.pid);
-    return { pid: child.pid, started, startedKey: startKey(started) };
+    // `startedKey` stays the LOCAL read, the one every copy before this compares; the pin's key rides beside it.
+    return { pid: child.pid, started, startedKey: startKey(startTimeLocal(child.pid)), startedUtcKey: startKey(started) };
 }
 
 /**
@@ -596,9 +604,12 @@ export function submit({ cmd, cwd = process.cwd(), kind = "unit", workers = 1, m
     const ticket = `${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}-${randomBytes(3).toString("hex")}`;
     // The class is read from the WHOLE command: the shape is capped, and its tail may hold the test paths.
     const shape = shapeOf(cmd, tree.clone), cls = classOf(shapeOf(cmd, tree.clone, Infinity));
-    // `startedKey` is the start time already parsed, so a later reader of this record never compares locale text.
+    // `startedKey` is the start time already parsed, so a later reader of this record never compares locale text, and
+    // it is the LOCAL read: a copy from before this one compares its own local read with it. `startedUtcKey` is the same
+    // instant under the pin, for copies that have it; one without must fall back to its inherited zone's read.
     const byStarted = (deps.startTime ?? startTime)(process.pid);
-    const by = { pid: process.pid, started: byStarted, startedKey: startKey(byStarted) };
+    const byLocal = (deps.startTimeLocal ?? startTimeLocal)(process.pid);
+    const by = { pid: process.pid, started: byStarted, startedKey: startKey(byLocal), startedUtcKey: startKey(byStarted) };
     const { out, reaped } = withQueue(dir, (state) => {
         const same = mode === "detached" && state.jobs.find((j) => j.state === "queued" && j.mode === "detached" && j.key === key);
         if (same) { if (maxTimeMs) same.maxTimeMs = Math.max(same.maxTimeMs ?? 0, maxTimeMs); return { job: same, shared: true }; }
@@ -747,7 +758,7 @@ export function cancel(ticket, { dir = slotDir(), deps = {} } = {}) {
         const j = state.jobs.find((x) => x.ticket === ticket);
         if (!j || !["queued", "running"].includes(j.state)) return;
         was = j.state;
-        if (j.state === "running" && procLive(j.pid, j.started, deps.probe, j.startedKey)) {
+        if (j.state === "running" && procLive(j.pid, j.started, deps.probe, j.startedKey, j.startedUtcKey)) {
             try { process.kill(j.mode === "detached" ? -j.pid : j.pid, "SIGTERM"); } catch { /* gone */ }
         }
         if (j.state === "running") (deps.leaveBench ?? leaveBench)(j);
