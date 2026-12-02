@@ -1,7 +1,8 @@
 # Spec: provenance templates, views the model compiles and the data fills
 
-**Status: proposed, 2026-12-02, nothing built, no owner yet.** From Shane's idea and twelve positions agreed with
-him the same day, plus his addition that compiling is a checked step whose result the model sees. Every claim about
+**Status: proposed, 2026-12-02, nothing built, no owner yet.** From Shane's idea of 2026-12-02. The design positions
+are the coordinator's, discussed with Shane. Shane decided two things: slice 1 is projection only, with computation
+as a later extension, and compiling is a checked step whose result the model sees. Every claim about
 the existing code was read on main at the time of writing; where it was not, the text says "not checked". Names
 (`compile_view`, `@view:`, the component names) are placeholders until slice 1 is built.
 
@@ -9,7 +10,11 @@ the existing code was read on main at the time of writing; where it was not, the
 
 A template is a pure function from one tool output to a drawn tree. It may PLACE a value from that output, but it may
 not inspect, compare, combine or construct one. In type terms it is parametric in the output's leaves: the template
-sees the output's shape (its paths, their kinds, the length of each array) and nothing else.
+sees the output's shape and nothing else.
+
+The shape is exactly four facts: the paths, each leaf's kind, each array's length, and, for a link slot, whether
+the string is an http(s) URL. Those are the only facts about a value that can change what is drawn outside the data
+leaves, through the level-2 check and the fallback.
 
 Stated as the property the tests check:
 
@@ -20,7 +25,9 @@ Stated as the property the tests check:
 So what a person may conclude from the indicator on a highlighted span is narrow and exact:
 
 - The text is the value at the path shown, in the output of the step shown, drawn without change (escaped as text,
-  never read as markup).
+  never read as markup). "Without change" means the PARSED value written as canonical JSON text: a number the
+  source wrote as `19.50` draws as `19.5`, and `1.0` as `1`; the source's own digits are kept only when the source
+  sent a string.
 - The step ran the tool shown, with the arguments the step records, at the time it records.
 
 What they may NOT conclude is in [What the guarantee does not cover](#what-the-guarantee-does-not-cover). The short
@@ -41,7 +48,7 @@ Slice 1 has two classes. Every node the interpreter draws carries one.
 
 | Class | What it is | How it is drawn |
 | --- | --- | --- |
-| VERBATIM | a leaf of the bound output, reached by a projection path | as text, in a span the provenance view highlights, with its path and step on hover |
+| VERBATIM | a leaf of the bound output, reached by a projection path | as text, in a span with the VERBATIM mark (slice 1) and a tip giving its path, step and tool |
 | LITERAL | everything the model wrote: component names, headings, labels, column titles, prose | as text, never highlighted |
 
 Two further markers are the host's, not classes: ABSENT, for an optional path the value does not have (drawn as the
@@ -68,7 +75,9 @@ slot and literal words draws them as separate spans), no default value, no forma
 no conditional on data. Each of those would compute from a value, which is the DERIVED extension, not slice 1.
 
 A scalar is drawn as its JSON text: a number as JSON writes it (no locale, no rounding), `null` as `null`, a
-boolean as `true`/`false`, a string as itself. Formatting is computation and waits for DERIVED.
+boolean as `true`/`false`, a string as itself. It is the PARSED value written as canonical JSON text: a number the
+source wrote as `19.50` draws as `19.5`, and `1.0` as `1`; the source's own digits are kept only when the source
+sent a string. Formatting is computation and waits for DERIVED.
 
 The test of the obligation follows the repository's "enumerate the inputs" rule: one assertion per node kind of the
 template grammar, stating the class it produces, plus the property above checked by substituting leaf values in
@@ -262,8 +271,8 @@ Here is the west region's report.
 ```
 
 What the person sees: a frame headed by the pointer's chip (`@tool:3c9e41a · fetch_url · step 4`), holding the
-heading, a three-column table of 50 rows, and the date. With the provenance view on, `west`, every cell, and
-`2026-12-01` are highlighted; "West sales, region", the column heads and "As of" are not. Hovering `19.5` shows
+heading, a three-column table of 50 rows, and the date. `west`, every cell, and `2026-12-01` carry the VERBATIM
+mark; "West sales, region", the column heads and "As of" do not. Hovering `19.5` shows
 "`.items[0].price` of step 4 · fetch_url". Clicking it goes to step 4, as a citation does today.
 
 A later run of the same fetch on another day yields `@tool:7d2a0e5`. The model writes
@@ -287,11 +296,13 @@ where `.items[1].sku` in the hostile report is `<img src=x onerror=alert(1)>`.
 | What it tries | What happens | Covered by |
 | --- | --- | --- |
 | A lying label on a real value | `412` is highlighted and its tip says `.items[0].units`; the label is not highlighted. The value is real; the label is the model's | the indicator states the path; labels are outside the guarantee |
-| A typed number posing as data | "Refund approved: 1,204.50" is a LITERAL and is never highlighted, so in the provenance view it reads as the model's words | the class comes from how a node arose |
+| A typed number posing as data | "Refund approved: 1,204.50" is a LITERAL and never carries the VERBATIM mark, so beside the marked values it reads as the model's words | the class comes from how a node arose |
 | Markup in data | the `sku` draws as the literal text `<img src=x onerror=alert(1)>` | slots draw text, never markup |
 
-The person still has to read the provenance view to see the difference. A template cannot fake the highlight, since
-it has no styling, but a person who never opens the view sees only the layout.
+The typed number is caught only by a person who can see the difference without opening anything, which is why the
+VERBATIM mark ships in slice 1 and why [Open](#open) recommends that it is always visible, faintly. A template cannot
+fake the mark, since it has no styling. If the mark were shown only with the provenance view toggled on, a person who
+never toggles it would see only the layout.
 
 ## What the guarantee does not cover
 
@@ -301,7 +312,7 @@ it has no styling, but a person who never opens the view sees only the layout.
 | Selection | the model chose which output, which fields, and (in DERIVED) which rows; an honest copy of a cherry-picked row is still cherry-picked | the frame names the step and the call; DERIVED states "n of N" and the filter |
 | The call itself | the tool ran with arguments the model chose; data from a wrong query is verbatim and wrong | the frame's chip opens the step, its arguments included |
 | Computation | slice 1 draws none; a total the model wants is a LITERAL or comes from a tool | the DERIVED extension, where each value names its function and inputs |
-| Exfiltration via URLs | a link or image could carry data to a host | a link opens only on a click, through a host-drawn confirm showing the whole URL (the pattern of [`ARTIFACTS.md`](ARTIFACTS.md)); an image never loads a remote URL, as `\| img` refuses one today; no rule builds a URL from parts. CSP and fetch behaviour are unchanged |
+| Exfiltration via URLs | a link or image could carry data to a host | a link opens only on a click, through a host-drawn confirm showing the whole URL (the pattern of [`ARTIFACTS.md`](ARTIFACTS.md)); an image never loads a remote URL, as `\| img` refuses one today; no rule builds a URL from parts. A LITERAL URL is model-written, so it is no different from a link in the model's prose today, which is why it is allowed; the rule that matters is that no URL mixes a literal with data. CSP and fetch behaviour are unchanged |
 | Hostile source data | a page or a site's own tool can return lies; VERBATIM means copied, not true | the frame names the tool, and a site's own tool is marked as the site's; bidi control characters in a slot are isolated (each VERBATIM span drawn in a `bdi` element) |
 
 ## What is reused and what is new
@@ -335,7 +346,7 @@ description, errors, outline) is not padded for alignment (`tests/token-pipe.tes
 | The view id | deterministic from the run hash and the step's sequence number, as pointer ids are; carried on the step | yes | yes | yes |
 | The compiled tree and shape | derived, recompiled from the source when needed | not kept; recomputed | recomputed | the outline is the step's result |
 | The handle's value | the existing pointer stores; no new copy | as pointers do today | as pointers do today | as embeds do today |
-| A pin (slice 5) | a new store, declared with `defineState` | yes | yes | yes |
+| A pin (slice 5) | a new store, declared with `defineState`, keyed by the tool's identity; not tied to a session | yes | yes | yes |
 
 Not checked: which copy of the value the sidebar reads when it draws an embed after the worker was evicted (the
 step's stored render, which `RENDER_TABLE_ROWS` caps for tables, or the full capture). A view that iterates past what
@@ -347,17 +358,22 @@ giving each VERBATIM value's path and step; the JSON export carries the view id,
 
 ## The pin (slice 5)
 
-A pinned view is a saved instance a person wants to see again, re-filled from a fresh run of the same call.
+A pin makes a compiled view the RENDERER for a tool. Nothing here re-runs a call: a pin changes only how results
+that already exist are drawn.
 
-- What is stored: the template source, the grammar version it compiled under, the required shape, and the call
-  (tool name and arguments) that produced the handle. Not the value.
+- How: the person clicks "always draw this tool's results like this" in the host's frame around an instance.
+- What is stored: the tool's identity (its name, and for a remote tool its server), the template source, the grammar
+  version it compiled under, and the required shape. No value and no call.
+- The effect: a later result of that tool, in any session, whose value passes the shape check is drawn through the
+  view by default wherever its embed or its step output is drawn. The frame says it is the person's pinned view and
+  has a control to see the plain output and one to unpin.
+- A mismatch: a result that fails the shape check draws as plain output, and the frame says which path or kind failed.
 - Only a person's click pins: a control in the host's frame, on an extension page. No `HANDLE_MAP` entry, tool or
-  `ml.*` member pins, so neither the model nor a page can.
-- An upgrade: the source is recompiled under the new grammar. If it no longer compiles, the pin shows the generic
-  render of a fresh result and says why; the source is kept.
-- A changed result shape: the fresh value is checked against the required shape; a mismatch draws the generic render
-  with the failing path and kind.
-- Re-running the call goes through the same policies and approvals as any other call of that tool.
+  `ml.*` member pins, so neither the model nor a page can, and no answer text can.
+- An upgrade: the source is recompiled under the new grammar. If it no longer compiles, results draw as plain output
+  with a line saying why; the source is kept.
+- The upgrade test, per AGENTS.md: a fixture of a pin written under an older grammar version, read by the new code,
+  asserting what the person sees (the view, or plain output with the reason).
 
 ## The DERIVED extension (slice 6)
 
@@ -403,10 +419,10 @@ an `href` or a `src`.
 
 | # | Slice | Depends on |
 | --- | --- | --- |
-| 1 | an inline scalar slot: `Text` and `Slot`, the compile tool with both levels, the `\| view:` embed, the frame | |
+| 1 | an inline scalar slot: `Text` and `Slot`, the compile tool with both levels, the `\| view:` embed, the frame, and the VERBATIM mark with its tip (path, step, tool). A view with no visible mark has no value | |
 | 2 | the closed component vocabulary (table above) | 1 |
 | 3 | iteration over arrays (`Table rows`, `List each`) with the "n of N" cap | 2 |
-| 4 | the provenance view with highlighting and tips | 1; can ship with 1 if small |
+| 4 | the fuller provenance view: the path drawn under Stat and KV values, the "0 values from data" line, later the DERIVED style | 1 |
 | 5 | the pin | 1 to 4 |
 | 6 | the DERIVED extension | 1 to 4 |
 
@@ -440,6 +456,8 @@ an `href` or a `src`.
 | An unknown or evicted view id | the generic render plus the frame's line; never an empty frame |
 | Raw template text in an answer | drawn as text, never interpreted |
 | A view id from another session | "not in this session", as an evicted one |
+| A tool of the same name from a different server or site | does not inherit a pin; the pin's key is the tool's identity, server or site included |
+| A model trying to cause a pin | no tool call, `ml.*` member, message type or answer text pins; only the click in the host's frame does |
 
 ### Adversarial rows for the template grammar
 
@@ -492,3 +510,15 @@ Each with a recommendation.
   failing level. Not checked: whether `schema` reports array lengths and element kinds in a form the outline can
   reuse.
 - **The embed's surface form** (`| view:<id>`, or a separate `@view:` reference that names its handle).
+- **Is the VERBATIM mark always visible, or only with the provenance view toggled on?** Recommend a faint mark that
+  is always visible, which the toggle strengthens. The hostile variant's typed number posing as data is caught only
+  by a person who can see the difference without opening anything.
+- **Which kinds of pointer value a view binds.** A pointer's kind is one of `text`, `json`, `table`, `image`, `code`
+  (`TokenKind`, `contract-render.ts`). Recommend JSON values in slice 1; a table in slice 3, as an array of row
+  objects keyed by column; and plain text never, since it has no paths and the existing embed draws it. A table is
+  held on the pointer as the one `TableLike` (`contract-fetch.ts`): `columns`, `shape` (the source's row and column
+  counts), `dtypes`, and `rows` as arrays of cells, not objects. When the table is past the parse cap, the pointer's
+  `table` is a preview and the whole value is in the value store under the pointer's `value` key (`TokenValue` in
+  `token-pipe.ts`). So the row-object form is a projection the binder makes, `shape` gives the N of "n of N", and
+  iterating past the preview needs the value store. Not checked: whether the sidebar can read the value store when it
+  draws.
