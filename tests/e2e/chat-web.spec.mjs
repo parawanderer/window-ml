@@ -4040,8 +4040,8 @@ test("the page chip waits for a running turn to end, and reads the tab's title o
     await expect(page.locator(".composer .chat-pagepick-wait")).toHaveText("page: none · picking a tab waits for the turn to end");
     await expect(page.locator(".composer .chat-pagepick-go")).toHaveCount(0);
     await page.evaluate((k) => globalThis.__chatFake.updateSummary(k, { status: "capped", page: { url: "https://fares.example/search", title: "Fare search", tabId: 9 } }), CAPPED);
-    await expect(page.locator(".composer .chat-pagepick")).toHaveText("Fare search");
-    await expect(page.locator(".composer button.chat-pagepick")).toHaveCount(0);
+    // The demo runtime says `detachTab`, so a run with a tab opens the picker, whose "No tab" row detaches it.
+    await expect(page.locator(".composer .chat-pagepick")).toHaveText("Fare search ▾");
     expect(errors).toEqual([]);
     await page.close();
 });

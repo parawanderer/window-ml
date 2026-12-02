@@ -96,6 +96,10 @@ export interface SidebarServices {
     /** Bring one of {@link bringable} to this tab: moved when the runtime holds it, resumed here when it is saved. `queued` is
      *  the worker's sentence when the run's turn is running: it moves at its next step boundary, not now. */
     bringHere?(session: string): Promise<{ ok: true; queued?: string } | { error: string }>;
+    /** Detach a run from the tab this surface sits in, so it goes on with no tab (DETACH_RUN, TABLESS_RUN.md): the person talks to
+     *  it on the chat page after. `queued` is the worker's sentence when the run's turn is going: it detaches when the current step
+     *  ends. Only the HUD, which sits in the run's own tab, has it. */
+    detachRun?(session: string): Promise<{ ok: true; queued?: string } | { error: string }>;
     /**
      * Would the runtime still ACT on this session? Named for the fact rather than for one action, because two
      * controls depend on it and they fail differently: stopping is REFUSED ("the session is not running"), while

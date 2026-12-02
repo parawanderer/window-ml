@@ -627,6 +627,15 @@ button.chat-page-go:hover { color: var(--fg); }
 button.chat-pagepick-go { font: inherit; font-size: .85em; background: none; border: none; padding: 0 4px; cursor: pointer; }
 button.chat-pagepick-go:hover { color: var(--fg); }
 .chat-pagepick-wait { max-width: none; }
+/* NARROW: the visible text is the short form, and the full sentence stays the accessible name (`aria-label`). */
+@media (max-width: 480px) {
+    .chat-pagepick-wait .chat-pagepick-long { display: none; }
+    .chat-pagepick-wait::before { content: attr(data-short); }
+}
+/* A touch screen's tap target (44px), the text size unchanged. */
+@media (pointer: coarse) {
+    button.chat-pagepick-go { min-height: 44px; }
+}
 .chat-peek { flex: 0 0 auto; }
 .chat-peek:disabled { opacity: .5; cursor: progress; }
 

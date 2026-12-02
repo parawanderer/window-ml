@@ -138,8 +138,8 @@ function composerTools(store: ChatStore, rt: RuntimeInfo | undefined, summary: S
     if (!rt || !summary) return undefined;
     const eye = summary.kind === "chat" ? <ChatSeesImages store={store} rt={rt} model={summary.model ?? null} /> : null;
     const busy = summary.status === "running" || summary.status === "waiting";
-    const page = summary.kind === "agent" && rt.capabilities.detachedResume
-        ? <PagePick page={summary.page} busy={busy} onPick={mayCommand(rt, "session.resume", { key: sessionKey, summary }, store.host.self) ? onPick : undefined} />
+    const page = summary.kind === "agent" && (rt.capabilities.detachedResume || (rt.capabilities.detachTab && summary.page?.tabId != null))
+        ? <PagePick page={summary.page} busy={busy} detachTab={!!rt.capabilities.detachTab} onPick={mayCommand(rt, "session.resume", { key: sessionKey, summary }, store.host.self) ? onPick : undefined} />
         : null;
     const picker = modelBelow && summary.model ? <ModelTop store={store} rt={rt} model={summary.model} sessionKey={sessionKey} summary={summary} quiet /> : null;
     return eye || page || picker ? <>{eye}{page}{picker}</> : undefined;
@@ -586,7 +586,7 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
                     : <button class="chat-resume" onClick={() => setResuming(true)}>
                         <span class="chat-resume-what">The tab this run worked in has closed.</span><span class="chat-resume-go">Resume on a page</span>
                     </button>
-            ) : attaching && detached && id && rt ? <ResumeSession store={store} rt={rt} session={{ runtime: id.runtime, hash: id.hash }} extras={extras} attach
+            ) : attaching && (detached || !!rt?.capabilities.detachTab) && id && rt ? <ResumeSession store={store} rt={rt} session={{ runtime: id.runtime, hash: id.hash }} extras={extras} attach fromTab={summary?.page?.tabId != null && !!rt.capabilities.detachTab}
                 onResumed={() => setAttaching(false)} onCancel={() => setAttaching(false)} />
             : s && canDrive && !(noTab && canResume) ? <Composer s={s} multiline keys={{ learned: knowsKeys(keyUse.value), used: noteKeyUse }}
                 tools={composerTools(store, rt, summary, sessionKey, modelBelow, () => setAttaching(true))} />
