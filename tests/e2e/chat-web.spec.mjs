@@ -3978,6 +3978,29 @@ test("a run with no tab shows a banner, keeps the composer, and the page chip be
     await page.locator(".composer .chat-pagepick-go").click();
     await expect(page.locator(".chat-dialog h2")).toHaveText("Pick a tab");
     await expect(page.locator(".chat-dialog .tp-pill-tab")).toBeVisible();
+    // Over the composer, not in its place: the bar stays under the backdrop.
+    await expect(page.locator(".composer")).toBeVisible();
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+test("the attach form offers the tab picked last time when it opens again, and so does the start page", async () => {
+    const { page, errors } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
+    const pill = page.locator(".chat-dialog .tp-pill-tab");
+    await page.locator(".composer .chat-pagepick-go").click();
+    await expect(pill).toContainText("The front page");
+    await pill.click();
+    await page.locator(".tp-pop .tp-title", { hasText: "Your cart" }).click();
+    await expect(pill).toContainText("Your cart");
+    await page.locator(".chat-dialog-actions .btn", { hasText: "Cancel" }).click();
+    await expect(page.locator(".chat-dialog")).toHaveCount(0);
+
+    await page.reload();
+    await page.locator(".composer .chat-pagepick-go").click();
+    await expect(pill, "the pick outlives the dialog and a reload").toContainText("Your cart");
+    await page.locator(".chat-dialog-actions .btn", { hasText: "Cancel" }).click();
+    await page.goto(page.url().replace(/#.*$/, "#/"));
+    await expect(page.getByRole("button", { name: /^Where it runs/ }), "one memory per runtime, shared with the start page").toContainText("Your cart");
     expect(errors).toEqual([]);
     await page.close();
 });

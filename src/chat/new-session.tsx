@@ -117,7 +117,7 @@ export function firstTab(r: RememberedTarget | undefined, tabs: readonly TabInfo
 }
 
 /** `remember`: offer the last tab picked on this runtime again (`lastTargets`) and remember each new pick. The start
- *  page's; a resume is a question about one run, which the last start page's answer says nothing about. `noTab`: offer
+ *  page and the resume dialog share it: either pick is where the person last wanted an agent on that machine. `noTab`: offer
  *  "No tab" too, where the runtime starts runs with no page (`capabilities.detached`); the start page's, since a resume
  *  with no tab is not built (TABLESS_RUN.md, step 4). */
 export function useTargetPick(store: ChatStore, rt: RuntimeInfo | undefined, enabled: boolean, extras?: ChatExtras, remember = false, noTab = false): TargetPick {
@@ -283,7 +283,7 @@ export function ResumeSession({ store, rt, session, onResumed, onCancel, extras,
     // The budget it carries on with. A resume that re-homes a run and leaves it stopped is two presses for one
     // intention — you came here to make it go — so the form asks how far, and the answer is what makes it go.
     const [steps, setSteps] = useState<number>(STEP_BUDGETS[1]);
-    const pick = useTargetPick(store, rt, true);
+    const pick = useTargetPick(store, rt, true, extras, true);
     const [askingPage, setAskingPage] = useState(false);
     // THE SAME GATE THE START PAGE HAS. A resume lands on a page like any other run, so a runtime that may not open
     // the blank one cannot resume onto it either — and this dialog is where that bites hardest: a run whose tab has

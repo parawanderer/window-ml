@@ -180,7 +180,7 @@ test("what a remembered pick means among the tabs open now", () => {
     assert.equal(rememberedTab({ tabId: 7, url: "" }, tabs), null);
 });
 
-test("the start page offers the remembered tab when it opens, and a resume does not", async () => {
+test("a picker that remembers offers the remembered tab when it opens, and one that does not starts from the tab in front", async () => {
     lastTargets.value = { local: { tabId: 2, url: "http://127.0.0.1/2" } };
     try {
         const answer = () => ({ ok: true, data: { tabs: [tab(1, "front"), tab(2, "picked last time")] } });
@@ -190,7 +190,7 @@ test("the start page offers the remembered tab when it opens, and a resume does 
 
         const resume = {};
         await draw(fakeStore([answer()]), runtime("local"), resume, mount(), false);
-        assert.deepEqual(resume.target(), { kind: "tab", tabId: 1 }, "a resume starts from the tab in front, as it did");
+        assert.deepEqual(resume.target(), { kind: "tab", tabId: 1 }, "without remember, the tab in front");
 
         // Remembered per runtime: another machine's pick says nothing here.
         const other = {};
