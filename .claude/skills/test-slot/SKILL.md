@@ -60,7 +60,9 @@ slot ahead of tests). The rule of 2026-11-09:
   submit (or `run`) exits 2 with the figures when N exceeds the machine's worker cap (cores less two: 2 on a 4-core box),
   or when nothing runs and N workers' memory exceeds the room above the reserve; ask for fewer. Waiting would never end
   on a small box, and granting fewer breaks all-or-nothing. Submitted while something runs, it queues and waits for both.
-- The same command submitted with a different N is a different job (the dedupe key carries N).
+- The same command submitted with a different N is a different job (the dedupe key carries N). It also carries the
+  recorded environment subset (the variables a detached job is given, sorted, secrets excluded), so a submit that
+  differs in one of them — `E2E_MODEL`, say — is a different job too.
 - Every queued test job is judged before any batch job, whatever the submit order; at most ONE batch job runs at a time.
 - It counts toward the 3-run and 13-worker caps like any run.
 - Chunk it to about five minutes or less (guidance, not enforced). A run past 15 minutes is marked `overran: true` in
