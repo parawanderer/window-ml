@@ -234,7 +234,7 @@ so `state.md` needs nothing.
 Tests: `tests/task-row.test.mjs`, `tests/session-index.test.mjs`, `tests/task-mark.test.mjs`,
 `tests/event-admission.test.mjs`.
 
-## A run whose tab closed: the release (docs/spec/ASYNC_CALLS.md, points 1 to 5 and 7)
+## A run whose tab closed: the release (docs/spec/ASYNC_CALLS.md, points 1 to 7)
 
 `sw-release.ts` owns the deadline. `tabs.onRemoved` (`background.ts`) calls `onTabClosed`: each `bgRuns` run on that tab
 with no turn live gets `ml_release_due:<runId>` = `{ due, closedAt }`, with `due` = now + `closedRunGraceMin` minutes
@@ -255,12 +255,27 @@ Known gap: a settled run is not read back into `bgRuns` after an eviction, so a 
 for it. What it held then is what outlived the worker: its Python namespace, which the idle reap ends, and its task rows.
 
 The reason (`ReleaseReason`: `tab-closed`, `person`; none for `forgetRun`, a failed start and the install purge) goes to
-every `onSessionRelease` hook. `deletePythonRun` puts it in `PY_DELETE_RUN`; the offscreen handler accepts it and does
-not read it yet (point 6, the namespace-drop record, is a later change). `endTasks(runId, reason, { keepUndelivered })`
+every `onSessionRelease` hook. `deletePythonRun` puts it in `PY_DELETE_RUN`, and the offscreen handler passes it to
+`dropNamespace` (below). The session store's eviction passes `archived` or `deleted` the same way. `endTasks(runId, reason, { keepUndelivered })`
 is how the task hook reads it: with a reason, the ended rows no turn has read stay in the table (persisted), their
 `result` pointer cleared and `releasedAt` stamped. The inbox text (`[task <id> done after 3 s: <text>; its value was
 released at <ISO time>]`), an `await` and a `tail` of that row say so. Running tasks are cancelled; archive and delete
 keep nothing.
+
+The namespace-drop record (point 6) has one writer, `dropNamespace(run, reason)` in `offscreen.ts`. Every drop calls it
+instead of deleting `runNsVars` itself: `killWorker` (`timeout`, `start-timeout`, `stopped`, `library-removed`,
+`kernel-death`, `crashed`; never `install-deadline`, since an install candidate runs with no wire and is in no run's
+`runPrincipals`, so its kill drops no run's namespace and leaves no record), the idle reap (`idle`, `idle-between-turns`) and the `PY_DELETE_RUN`
+handler (`tab-closed`, `person`). It reads `runNsVars` first, deletes it, sets `nsLoss` (the line the run's next cell
+prints) and posts `PY_NS_DROPPED { run, at, reason, names?, total? }`: `names` at most 50, names only. `names` and `total`
+absent mean nothing was known (`runNsVars` held nothing for the run); `names: []` with `total: 0` means the cell's
+manifest listed no names. A `PY_DELETE_RUN` with reason `archived` or `deleted`, or
+with none (`forgetRun`, a failed start, the install purge), deletes `runNsVars`, clears `nsLoss` and posts nothing: no
+session is left to hold a record. The kernel's death is written here, inside `killWorker`, and nowhere else.
+`pythonNamespaceDropped` (`sw-sessions.ts`, routed from `background.ts`) answers only the offscreen document (this
+extension's id, its URL, no tab), validates the shape, and hands `SessionStore.noteNsDropped(runId, record)` the record
+(the run id is the session hash); the type is in neither `HANDLE_MAP` nor `PAGE_STARTED_TYPES`. Tests:
+`tests/python-ns-dropped.test.mjs` (the writer), `tests/python-ns-dropped-sw.test.mjs` (the handler over a real store).
 
 The session row's `releaseAt` is `setReleaseAtReader(releaseAtOf)` (`background.ts`); `armRelease` and `cancelRelease`
 refresh the row. The person's release is the `session.release` command (`session-commands.ts`), which no page sends

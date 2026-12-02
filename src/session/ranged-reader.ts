@@ -3,7 +3,7 @@
 
 import { maskName, maskOverlap, type SecretForm } from "../secret-mask";
 import { applySplice, fakeOverlap, fakeSecretBytes, findSlots, resolveSlots, type FakedForm } from "../secret-fake";
-import { GITHUB_TOKEN_PUT } from "../secret-scrub";
+import { holdsShownMarker } from "../secret-scrub";
 import { FILES_CHUNK, type DirPage, type FileStat, type FilesChannel, type FsError, type FsErrorCode, type Txn, type WriteFlags } from "../python/files-reader";
 import { AgentFilesError, type AgentFiles, type AgentOp, type LostWrite } from "./agent-files";
 
@@ -60,9 +60,6 @@ const CURSOR = "c:";
 /** A cursor's ordinal and shown name. */
 const CURSOR_SHAPE = /^c:(\d{1,6}):([\s\S]*)$/;
 
-/** The markers a name a run makes under `agent/` may not hold unless it names a file already there, besides every
- *  form's own `put`: the shown form of a masked name, which a create would otherwise make a second file under. */
-const RESERVED = ["[REDACTED", GITHUB_TOKEN_PUT];
 
 /** A node of a volume, as a channel resolves a path: a directory, or a file whose bytes are a Blob read by range. */
 interface VNode {
@@ -444,8 +441,8 @@ export class RangedReader {
         /**
          * A path a write may name: under `agent/`, with a store to keep it; else EROFS (the root, `attached/`). Resolved
          * as a read resolves it, so a shown name addresses its file. A path naming no file whose last segment holds a
-         * marker a shown name can carry (`[REDACTED`, the GitHub token's, any form's `put`) is EACCES, reserved: it
-         * would make a second file under a shown name. Hidden is EACCES.
+         * marker a shown name can carry (`SHOWN_MARKERS`, static whether or not that secret is set, and any form's `put` at
+         * the call) is EACCES, reserved: it would make a second file under a shown name. Hidden is EACCES.
          * @returns the stored path, the path as written, and the node there or null
          */
         const writable = async (s: string, path: unknown, syscall: string): Promise<{ path: string; given: string; node: VNode | null }> => {
@@ -454,8 +451,9 @@ export class RangedReader {
             const { path: p, node } = await lookup(s, given, syscall);
             if (!node) {
                 const last = baseName(given);
-                const puts = [...RESERVED, ...(await formsNow(s)).map((f) => f.put).filter((x): x is string => !!x)];
-                if (puts.some((m) => last.includes(m))) throw fsError("EACCES", syscall, given, `EACCES: '${given}' is reserved: it holds a marker a masked name is shown with`);
+                // The static list, whether or not a secret is set (no oracle), and any put the forms carry at this
+                // call besides, so a put added to the scrub before the list still reserves (rule 8; ruling 131).
+                if (holdsShownMarker(last) || (await formsNow(s)).some((f) => !!f.put && last.includes(f.put))) throw fsError("EACCES", syscall, given, `EACCES: '${given}' is reserved: it holds a marker a masked name is shown with`);
             }
             if (await isHidden(s, p)) throw hiddenRefusal(syscall, given);
             return { path: p, given, node };

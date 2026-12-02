@@ -134,6 +134,20 @@ test("PY_CANCEL kills the sandbox when the interrupt does not land in time, and 
     assert.equal(a.stopped, "restarted");
 });
 
+test("a cell whose script swallowed the stop still ends at the backstop, and the message does not blame a C function", { todo: "open (2026-12-01): CPython's emscripten helper zeroes the interrupt slot when it READS it, and PyErr_SetInterruptEx raises nothing while the Python SIGINT handler is SIG_IGN/default or returns without raising (signalmodule.c:1898; the python-bench-stop probe made both shapes deterministic), so a script's own `signal.signal(SIGINT, SIG_IGN)` makes every Stop cost the namespace — and CELL_STOP_KILLED tells the person and the model it was 'most likely inside a C function'. The offscreen document owns the flag and can tell the two apart at kill time (still 2: the interpreter never looked, a C call; read to 0: consumed and not raised, the script's handler); the message must say which. Owner: flaky-ci" }, async () => {
+    const { cell, w, answer } = await leased();
+    const cancel = send({ type: "PY_CANCEL", cell });
+    await tick();
+    assert.equal(Atomics.load(w.flag, 0), 2, "SIGINT written into the cell's worker");
+    Atomics.store(w.flag, 0, 0);   // the interpreter read it at its next periodic check: the helper zeroes before it decides
+    assert.deepEqual(await cancel, { how: "killed" }, "the cell still ends, at the backstop");
+    assert.equal(w.terminated, true);
+    const a = await answer;
+    assert.equal(a.stopped, "restarted");
+    assert.match(a.error, /names are lost/, "the cost stays stated");
+    assert.doesNotMatch(a.error, /inside a C function/, `the message names no cause it does not know: ${a.error}`);
+});
+
 test("PY_CANCEL before the cell started interrupts it as it starts", async () => {
     const { cell, post, w } = await leased({ started: false });
     const cancel = send({ type: "PY_CANCEL", cell });

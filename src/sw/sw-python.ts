@@ -431,9 +431,9 @@ export function endPythonTurn(runId: string): void {
  * Callables the run's last cell handed to JavaScript that fired after its result come back in the answer, since no
  * next cell will carry them (cell-gate.ts), and go to the run log like a cell's.
  * @param runId the run whose namespace to drop
- * @param reason why, when the run is released but its session stays (`tab-closed`, `person`); sent with the message
+ * @param reason why, when the run is released but its session stays (`tab-closed`, `person`, or `archived`/`deleted` for a session leaving the list, which write no record); sent with the message
  */
-export function deletePythonRun(runId: string, reason?: ReleaseReason): void {
+export function deletePythonRun(runId: string, reason?: ReleaseReason | "archived" | "deleted"): void {
     if (!runId) return;
     keptRuns.delete(runId);
     void forgetPythonBridged(runId);

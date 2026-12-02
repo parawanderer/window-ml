@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import {
     sessionFakeKey, deriveFakes, formMatches, fakeOverlap, fakeSecretBytes, findSlots, resolveSlots, applySplice, FAKE_MIN, namedForms, fakeSecretText,
 } from "../src/secret-fake.ts";
-import { secretFieldsOf, secretsOf } from "../src/secret-scrub.ts";
+import { secretFieldsOf, secretsOf, SHOWN_MARKERS, holdsShownMarker, GITHUB_TOKEN_PUT } from "../src/secret-scrub.ts";
 
 const enc = (s) => new TextEncoder().encode(s);
 const dec = (b) => new TextDecoder().decode(b);
@@ -310,4 +310,28 @@ test("fakeSecretText: a table cell reads its occurrence as the fake, keeps its b
     assert.equal(out, `naïve ${forms[0].fake} ✓`);
     assert.equal(enc(out).length, enc(cell).length);
     assert.equal(fakeSecretText("nothing here", forms), "nothing here");
+});
+
+// --- the shown markers are one static list (ruling 131) ---
+
+// Every put the scrub can write into a name, enumerated from the functions that write them with every field set (never
+// sampled): each must hold a SHOWN_MARKERS entry, or a refusal keyed on the list would let that name through.
+test("SHOWN_MARKERS covers every put the scrub can write into a shown name, with every secret set", () => {
+    const config = { chatUrl: "https://srv.example.com:8080/api", priceSnapshotUrl: "https://prices.example.net/p.json", apiKey: "sk-abcdefghijklmnopqrstuv", modelFilter: "^(qwen|llama).*$" };
+    const fields = secretFieldsOf(config);
+    // A new field is a new put: this list is where it is noticed.
+    assert.deepEqual(fields.map((f) => f.slug), ["window-ml-server", "window-ml-prices", "window-ml-api-key", "window-ml-model-filter"]);
+    const puts = new Set(fields.flatMap((f) => f.subs.map((s) => s.put)));
+    for (const f of fields) assert.ok(f.subs.length > 0, `${f.slug} wrote no put with its secret set`);
+    for (const n of namedForms([fields], [{ name: "DB_PASS", value: "correct-horse-battery" }])) puts.add(n.put);
+    puts.add(GITHUB_TOKEN_PUT);
+    puts.add("[REDACTED]");
+    assert.ok(puts.has("([model filter])") && puts.has("[model filter]") && puts.has("[REDACTED:DB_PASS]"), [...puts].join(" "));
+    for (const p of puts) assert.ok(holdsShownMarker(p), `the put ${p} is not in SHOWN_MARKERS`);
+});
+
+test("SHOWN_MARKERS is the same whatever is configured, and near-misses hold none", () => {
+    assert.deepEqual([...SHOWN_MARKERS], ["[REDACTED", "[a GitHub token]", "[server]", "[price service]", "[API key]", "[model filter]"]);
+    for (const s of ["[0-9]*.csv", "[redacted:x]", "REDACTED", "server", "[serve]", "[ server]", "API key", "[a github token]"]) assert.equal(holdsShownMarker(s), false, s);
+    for (const s of ["a/[REDACTED:X]/b", "x[server]", "([model filter])"]) assert.equal(holdsShownMarker(s), true, s);
 });
