@@ -1532,3 +1532,35 @@ test("view prefs: the baseline is written the first time, a read mark is this de
     assert.deepEqual(readState.value.seen, { [K]: 100 });
     assert.equal(up.all.get(READ_KEY).since, readState.value.since);
 });
+
+// --- the summary page's tabs and the tasks page: their addresses ---
+
+test("routes (summary): every summary tab has an address after the session's; an unknown tab is the summary tab", async () => {
+    const { parseRoute, formatRoute, SUMMARY_TABS } = await import("../src/chat/route.ts");
+    for (const summary of SUMMARY_TABS) {
+        const r = { session: "laptop:3f9a0c21", summary };
+        assert.deepEqual(parseRoute(formatRoute(r)), r, summary);
+    }
+    assert.equal(formatRoute({ session: "laptop:3f9a0c21", summary: "summary" }), "#/s/laptop%3A3f9a0c21/summary", "the home tab has no tab part");
+    assert.equal(formatRoute({ session: "laptop:3f9a0c21", summary: "tasks" }), "#/s/laptop%3A3f9a0c21/summary/tasks");
+    assert.deepEqual(parseRoute("#/s/laptop%3A3f9a0c21/summary/nope"), { session: "laptop:3f9a0c21", summary: "summary" });
+    assert.deepEqual(parseRoute("#/s/laptop:3f9a0c21/summary/tasks"), { session: "laptop:3f9a0c21", summary: "tasks" }, "a bare ':' reads the same");
+});
+
+test("routes (summary): the key is ONE segment; an old address whose key holds an encoded '/' still opens; a step part would fit beside", async () => {
+    const { parseRoute, formatRoute } = await import("../src/chat/route.ts");
+    assert.deepEqual(parseRoute("#/s/lab%2Fbox%3A1d2e3f40"), { session: "lab/box:1d2e3f40" }, "written encoded, as formatRoute writes it");
+    assert.equal(formatRoute({ session: "lab/box:1d2e3f40" }), "#/s/lab%2Fbox%3A1d2e3f40");
+    assert.deepEqual(parseRoute("#/s/laptop%3A3f9a0c21/step/4"), { session: "laptop:3f9a0c21" }, "an unknown part after the key opens the session");
+});
+
+test("routes (tasks): #/tasks and one status preset round-trip; an unknown status is the page unfiltered", async () => {
+    const { parseRoute, formatRoute } = await import("../src/chat/route.ts");
+    const { TASK_STATUSES } = await import("../src/chat/task-rows.ts");
+    assert.deepEqual(parseRoute("#/tasks"), { main: "tasks" });
+    for (const status of TASK_STATUSES) assert.deepEqual(parseRoute(formatRoute({ main: "tasks", status })), { main: "tasks", status }, status);
+    assert.deepEqual(parseRoute("#/tasks/nope"), { main: "tasks" });
+    assert.deepEqual(parseRoute("#/tasks/running/done"), { main: "tasks", status: "running" }, "one status at most");
+    assert.equal(formatRoute({ main: "tasks", status: "nope" }), "#/tasks");
+    assert.equal(formatRoute({ main: "tasks", session: "laptop:x", summary: "tasks" }), "#/tasks", "the page drawn over a session is what is on screen");
+});

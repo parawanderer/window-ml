@@ -427,6 +427,34 @@ No branch anywhere asks whether this is the local browser.
 
 Related: `AGENT_COMPACTION.md`, `COMPACTION.md`, `POINTER_VALUES.md`.
 
+## Background tasks: the `#/tasks` page (2026-12-02, UI built on a fixture feed)
+
+Every background task the feed holds, grouped by session: the calls that ran past their turn, those started in the background, and those that keep running when the browser closes (`ASYNC_CALLS.md`). A detached `ml.sh` call left running is otherwise visible only in its own transcript, and only while that session is open; this page is where the person sees what is still going on, and stops it. The rows are the session summary's tasks tab's (`SESSION_SUMMARY.md`, "Tasks tab"), drawn by one component (`src/chat/task-list.tsx`, rules in `task-rows.ts`).
+
+**Address.** `#/tasks`; as a `window-ml:` link, `tasks`. `#/tasks/<status>` opens it with that one status filter on (`running`, `done`, `failed`, `cancelled`, `orphaned`); the address carries one status at most, an unknown status is `#/tasks`, and toggling a filter on the page never rewrites the address: the status is a preset, read as the page opens. `MainRoute` has `"tasks"`.
+
+**Where it opens.** A button beside search in the rail and in the list's head, with the count of running tasks when it is not 0, and a "Background tasks" item in the gear menu, always. The button is drawn only while some listed session of the feed's runtime reports background work (`SessionSummary.background` present). On a phone it is a sheet over the list, as search is.
+
+**This runtime's tasks only.** `services().tasks()` answers for one runtime (`services().tasksRuntime`). The button's count sums `background.running` over that runtime's listed sessions only, and when a listed session on another runtime reports background work the page says "Tasks on other runtimes are not listed here." Hub tasks are deferred.
+
+**What it draws.**
+
+- A header per session, in the feed's order (by session, then newest start first): the session's title from the list, as a button that opens it. A session the list no longer holds (`owner.gone`) is headed by `owner.title` as text, or "A session that is gone" when it is null, with nothing to click, and its rows still draw: a task can outlive its session.
+- Filters: one toggle per status (none on means all) and a text filter over the tool's name and the summary, matched as literal text. They narrow what is drawn, never what the feed holds.
+- Stop on every running row, as on the tab: only a `may-reset-python` Stop asks first.
+- "Stop all running" in the page's head, enabled while a running row is drawn. It asks once: "Stop 4 running tasks?", and "1 of them may reset Python: their runs' Python names are lost." when any may. It stops the ids that were on screen when the confirm opened, by `cancelTask` for each, filter or not, so a task that started after the count was shown is never stopped by it; one that ended between the confirm and the click is skipped, not stopped and not reported. The page then says how many stops were not confirmed ("1 not confirmed stopped"), the same words as the row. The page never calls a cancel-everything member; the seam has none (the async lane dropped `cancelTasks`, 2026-12-02).
+- Empty: "No background tasks."; filters matching nothing: "No tasks match."; a surface with no `tasks` member: "This runtime does not report background tasks."
+
+**Data.** `services().tasks()` answers `{ rows: TaskRow[]; at: number }`, `services().cancelTask(session, run, id)` answers `{ confirmed: boolean }`, and `services().tasksRuntime` names the runtime; all three are optional, absent on a surface that cannot reach a task table, and NOTHING polls there. While the page or the tab is visible it asks every 2 s, and stops while the document is hidden; the interval is the async lane's to change, and a push feed replaces it when there is one (its `subscriptions` list, step 7, will sit beside `rows` and is not drawn here). Until the worker's feed lands (step 5), the web build's demo and the gallery answer from one typed fixture feed (`src/chat/task-fixture.ts`, `window.__chatTasks` on the demo), whose Stop is a stub that records each call; the extension's own chat page and the phone have no `tasks` member yet.
+
+**What it must not do.** Draw `summary`, `owner.title`, `end.code` or what is typed in the filter as anything but text: a row whose summary holds HTML, a Markdown link, a `window-ml:` link or a bidirectional override draws it as typed (`tests/e2e/chat-tasks.spec.mjs`, the red-team row). Put a summary in a notification. Cancel from a link or a navigation: only Stop and Stop all cancel, and only on a click.
+
+**One design language.** No new colours or icons: status reuses the dot's colours and the survives mark reuses the device icon, so the phone app (`mobile/`) needs no palette change.
+
+**Gallery.** `tasks-page` (`src/chat/task-list.gallery.tsx`): empty, one session, every status and stop cost with both marks and a summary at the 120-character cap, a gone session with a task that survives it, and a long list (200 rows over 12 sessions).
+
+**Not in this page.** The Python kernel's row and stopping the kernel (the async lane's step 5); the link text `prompts.ts` gives the model for a task; hub tasks; the task mark opening the summary's tasks tab (`SESSION_SUMMARY.md`, "Tasks tab").
+
 ## Slices (proposal)
 
 1. **The core against a fake host**: `src/chat/` with the client store keyed by `runtime:hash`, both layouts,

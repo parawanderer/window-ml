@@ -8,7 +8,8 @@ import { installTooltipLayer } from "../sidebar/tooltip-layer";
 import { applyCodePrefs, initThemeStyle } from "../sidebar/prefs";
 import { installMermaid } from "../mermaid/mermaid-client";
 import { ChatStore } from "./chat-store";
-import { demoHost } from "./demo-world";
+import { DEMO, demoHost } from "./demo-world";
+import { demoTaskRows, fixtureTaskService } from "./task-fixture";
 import { longAgent, longChat } from "./long-session";
 import { hostServices } from "./host-services";
 import { webPlatform } from "./platform";
@@ -37,7 +38,12 @@ const longN = Number(new URLSearchParams(globalThis.location?.search ?? "").get(
 (globalThis as { __longSession?: unknown }).__longSession = { longChat, longAgent };
 if (longN > 0) for (const s of [longChat(longN), longAgent(longN)]) host.addSession(s.summary, s.events);
 const store = new ChatStore(host);
-installServices(hostServices(store, webPlatform));
+// THE BACKGROUND-TASK FEED, from a typed fixture until the worker's lands (task-fixture.ts): every status and stop cost,
+// on the demo's own runtime, and a session that is gone. `__chatTasks` is its handle for the specs: its rows, its
+// recorded Stops, and the ids whose stop it will not confirm.
+const tasks = fixtureTaskService(DEMO.waiting.slice(0, DEMO.waiting.lastIndexOf(":")), demoTaskRows(Date.now(), { waiting: DEMO.waiting, chat: DEMO.chat, gone: "laptop:0ddba115" }));
+(globalThis as { __chatTasks?: unknown }).__chatTasks = tasks;
+installServices(hostServices(store, webPlatform, { tasks: { runtime: tasks.runtime, list: tasks.list, cancel: tasks.cancel } }));
 initThemeStyle();
 installMermaid(document);   // ```mermaid fences in model text become diagrams (mermaid-client.ts)
 applyCodePrefs();

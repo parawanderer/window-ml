@@ -1586,6 +1586,30 @@ html[data-calm]:not([data-theme="light"]), html[data-calm]:not([data-theme="ligh
 /* A button that reads as a link inside a sentence (opening Settings from a note). */
 .chat-link { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .chat-link:hover { color: var(--fg); }
+/* THE TASKS PAGE (`#/tasks`, task-list.tsx): the filters and Stop all on one row over the groups, a header per session. */
+.task-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
+/* The tasks page's status toggles. */
+.task-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+/* One status toggle on the tasks page. */
+.task-filter { padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--fg-dim); font: inherit; font-size: .9em; cursor: pointer; }
+.task-filter.on { background: var(--panel-2); color: var(--fg); border-color: var(--fg-faint); }
+/* The tasks page's text filter. */
+.task-find { flex: 1 1 180px; min-width: 0; padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--fg); font: inherit; }
+/* The tasks page's "Stop all running". */
+.task-stop-all { margin-left: auto; }
+/* How many stops Stop all could not confirm. */
+.task-report { color: var(--warn); margin: 0 0 10px; }
+/* One session's background tasks on the tasks page, under its header. */
+.task-group { margin: 0 0 18px; }
+/* A session's header on the tasks page: its title, a button while the session is listed. */
+.task-group-head { font-size: 1em; font-weight: 600; margin: 0 0 4px; }
+/* A gone session's header on the tasks page: its last known title, as text. */
+.task-gone { color: var(--fg-dim); }
+.chat.narrow .task-row { flex-wrap: wrap; row-gap: 2px; }
+.chat.narrow .task-sum { flex-basis: 100%; order: 3; }
+/* The nav's way to the tasks page, with the running count beside the glyph. */
+.chat-tasks-btn { position: relative; }
+.chat-tasks-n { margin-left: 3px; font-size: .8em; font-variant-numeric: tabular-nums; }
 .chat-search-empty { padding: 8px 12px; color: var(--fg-faint); }
 .chat-search-list { list-style: none; margin: 0; padding: 0; }
 .chat-search-row {

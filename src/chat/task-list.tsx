@@ -173,9 +173,9 @@ const skewOf = (state: TaskFeedState) => (state.kind === "ready" ? state.receive
 /**
  * The tasks page (`#/tasks`): every task the feed holds, a header per session, status and text filters, and "Stop all
  * running" over the running rows shown.
- * @gallery-flow opened from the nav's tasks button or `#/tasks`; its rows are `TaskRowView`'s
+ * @gallery none needs a task feed installed; the custom entry `tasks-page` (task-list.gallery.tsx) draws it over the fixture
  */
-export function TasksPage({ store }: { store: ChatStore }) {
+export function TasksPage({ store }: { store: Pick<ChatStore, "index"> }) {
     useEscapeCloses();
     const { state, refresh } = useTaskFeed();
     const rows = state.kind === "ready" ? state.feed.rows : [];
@@ -276,7 +276,7 @@ function openSession(key: string) {
 
 /**
  * The session summary's tasks tab: this session's rows, with Stop, and no Stop all.
- * @gallery-flow the summary page's fifth tab; its rows are `TaskRowView`'s
+ * @gallery none needs a task feed installed; its rows are `TaskRowView`'s, and the `tasks-page` entry draws the same list
  */
 export function TasksTab({ s }: { s: SessionSummary }) {
     const key = `${s.id.runtime}:${s.id.hash}`;

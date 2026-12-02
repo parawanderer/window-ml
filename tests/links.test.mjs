@@ -52,6 +52,24 @@ test("formatAddress is parseAddress's inverse on every address that parses", asy
     for (const a of addresses) assert.equal(formatAddress(parseAddress(a)), a, a);
 });
 
+// --- a chat page view by address: the tasks page and a session's summary tab ---
+
+test("links (views): tasks, a status, a session and its summary tab parse; an unknown tab, status or extra part is null", async () => {
+    const { parseViewAddress } = await import("../src/link-address.js");
+    assert.deepEqual(parseViewAddress("tasks"), { main: "tasks" });
+    assert.deepEqual(parseViewAddress("tasks/running"), { main: "tasks", status: "running" });
+    assert.equal(parseViewAddress("tasks/nope"), null, "an unknown status is no link, where the hash opens the page");
+    assert.equal(parseViewAddress("tasks/running/done"), null, "one status at most");
+    assert.deepEqual(parseViewAddress("s/laptop:3f9a0c21"), { session: "laptop:3f9a0c21" });
+    assert.deepEqual(parseViewAddress("s/laptop:3f9a0c21/summary"), { session: "laptop:3f9a0c21", summary: "summary" });
+    assert.deepEqual(parseViewAddress("s/laptop%3A3f9a0c21/summary/tasks"), { session: "laptop:3f9a0c21", summary: "tasks" }, "the ':' encoded or bare");
+    assert.equal(parseViewAddress("s/laptop:3f9a0c21/summary/nope"), null, "an unknown tab is no link");
+    assert.equal(parseViewAddress("s/laptop:3f9a0c21/step/4"), null, "no step address yet");
+    assert.equal(parseViewAddress("s/nokey"), null, "a key with no runtime");
+    for (const bad of ["tasks?x=1", "tasks#y", "s/laptop:3f9a0c21/summary/tasks?cancel=1", "s/a%ZZ:b", "javascript:alert(1)", ""]) assert.equal(parseViewAddress(bad), null, bad);
+    assert.equal(parseViewAddress("settings/extension/advanced"), null, "a Settings address is parseAddress's");
+});
+
 // --- the chat page's hash for a link it opens ---
 
 // The extension's chat page opens a link by setting its own hash (`addressHash`); the router reads it with parseRoute.

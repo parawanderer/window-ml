@@ -120,7 +120,10 @@ function useHashRoute(): void {
         if (location.hash === want || (!want && !location.hash)) return;
         const here = parseRoute(location.hash);
         // A step you go back from is pushed; rewriting the SAME place (an old `#s=` link, another settings tab) is not.
-        const same = formatRoute(here) === want || ((here.main === "settings" || !!here.setting) && main === "settings");
+        // Closing the summary page or switching its tab REPLACES: only opening it is a step Back undoes, so Back after
+        // a close does not open it again.
+        const sameSummary = !!here.summary && here.session === key && !here.main && !main;
+        const same = formatRoute(here) === want || ((here.main === "settings" || !!here.setting) && main === "settings") || sameSummary;
         if (!want) { history.replaceState(null, "", location.pathname + location.search); pushedEntry = false; }
         else if (same) history.replaceState(null, "", want);
         else { history.pushState(null, "", want); pushedEntry = true; }

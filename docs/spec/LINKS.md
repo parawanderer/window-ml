@@ -21,8 +21,9 @@ changes to them proposed here are the chat-page lane's to make (`src/chat/route.
 
 ## What exists today
 
-- **The chat page has hash routes**, parsed and written in `src/chat/route.ts`: `#/s/<runtime:hash>`, `#/search`,
-  `#/attention`, `#/settings`, `#/settings/<tab>` for the tabs `page | runtimes | devices | extension |
+- **The chat page has hash routes**, parsed and written in `src/chat/route.ts`: `#/s/<runtime:hash>`,
+  `#/s/<runtime:hash>/summary[/<tab>]` (the session's summary page on a tab), `#/search`, `#/attention`,
+  `#/tasks[/<status>]` (the background-task page, one status preset), `#/settings`, `#/settings/<tab>` for the tabs `page | runtimes | devices | extension |
   housekeeping`, and one anchor, `#/settings/extension/backup` (`src/chat/settings-page.tsx`). Anything the parser does
   not know opens the list, never an error. The popup's `openChat(hash)` (`src/popup.ts`) opens or focuses the page at
   a hash.
@@ -75,7 +76,9 @@ is told apart from an `@tool:` pointer by shape, as the pointer forms are from e
 | Address | Opens | Today |
 | --- | --- | --- |
 | `s/<runtime:hash>` | the session's view | the chat page's `#/s/…` |
+| `s/<runtime:hash>/summary[/<tab>]` | the session's view with its summary page open on a tab (`resources`, `files`, `access`, `tasks`; none is the summary tab) | the chat page's `#/s/…/summary/…`; `parseViewAddress` (`src/link-address.ts`), where an unknown tab is no link |
 | `search`, `attention` | the search page, the attention list | the chat page's routes |
+| `tasks[/<status>]` | the background-task page (CHAT_PAGE.md, "Background tasks"), with one status filter preset (`running`, `done`, `failed`, `cancelled`, `orphaned`) | `#/tasks`; `parseViewAddress`, where an unknown status is no link |
 | `settings` | Settings | `#/settings` |
 | `settings/<tab>` | a tab of the chat page's Settings (`page`, `runtimes`, `devices`, `extension`, `housekeeping`) | `#/settings/<tab>` |
 | `settings/extension/backup` | Backup and restore | the one anchor |
@@ -165,9 +168,11 @@ view; so the questions are what opening can cost, and whether the form leaks int
    page, it stays text. The renderer that draws tool output never calls the link resolver; only `Prose`, over the
    model's reply, does, and a `>` quote inside that reply is text too.
 5. **Another session's view.** `s/<runtime:hash>` opens only a session the viewing surface already lists; one it does
-   not renders as text. The link reveals nothing the model did not already write. The address keeps the key whole,
-   as `parseRoute` does today, and whatever splits it into runtime and hash splits on the LAST `:` (AGENTS.md, the
-   sidebar trap), since a runtime id may itself contain one.
+   not renders as text. This covers the summary form too (`s/<runtime:hash>/summary[/<tab>]`): a session the surface
+   does not list opens no summary. The link reveals nothing the model did not already write. The key is ONE segment
+   of the address (a key holding a `/` is written `%2F`, as `formatRoute` writes it), and whatever splits it into
+   runtime and hash splits on the LAST `:` (AGENTS.md, the sidebar trap), since a runtime id may itself contain one.
+   A link to the tasks page or a summary tab opens a view only: neither cancels a task.
 
 **Red-team rows**: a `window-ml:` destination
 yielding an `<a href>` anywhere in the transcript, the sidebar, the chat page or an export; any address with a query or
