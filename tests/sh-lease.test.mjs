@@ -155,6 +155,11 @@ test("the Detached text says which case it was: the script's own estimate, or th
     assert.ok(SH_LEASE_MS >= 1000 && SH_LEASE_MS < 60_000, "the placeholder is seconds, not minutes");
 });
 
+test("every ml.sh Detached text ends with the sign-in hint, whichever case it was (docs/spec/ASYNC_CALLS.md, sign-in piece 3)", async () => {
+    const { SIGN_IN_HINT } = await import("../src/sw/sw-tasks.ts");
+    for (const d of [detachedText("t1", SH_LEASE_MS, {}), detachedText("t1", 1000, { expectMs: 5000, timeoutMs: 600_000 })]) assert.ok(d.endsWith(` ${SIGN_IN_HINT}`), d);
+});
+
 test("what the model reads about ml.sh.run names no lease number, which a build's __SH_LEASE_MS__ would falsify, and the host's real limit", async () => {
     const { readFile } = await import("node:fs/promises");
     const src = await readFile(new URL("../src/contract.ts", import.meta.url), "utf8");

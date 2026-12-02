@@ -7,9 +7,9 @@
 a page change (#1751, bf6c7f3e); rule 4b slices A to D: a task outlives its turn (#1810, 159fe160), a durable task
 table and the cap setting (#1854, 43f88825), a finished task starts a turn (#1929, a9bca8b2), the lifetimes in the
 prompt (#1942, 642b4691), and slice E, the HUD task mark (#2082); the chat page's no-tab state and task mark; the
-release of a run whose tab closed (points 1 to 7, the last #2232); and piece 1 of the sign-in flow, a running task's
-tail gets a pointer (2026-12-02). How each works: [`docs/dev/async-calls.md`](../dev/async-calls.md). Not built: mode 1
-on `exec` and on a fetch, modes 2 and 3, the task list and its cancel, and pieces 2 and 3 of the sign-in flow
+release of a run whose tab closed (points 1 to 7, the last #2232); and pieces 1 and 3 of the sign-in flow, a running task's
+tail gets a pointer and the worked example in `agent_api_docs` (2026-12-02). How each works: [`docs/dev/async-calls.md`](../dev/async-calls.md). Not built: mode 1
+on `exec` and on a fetch, modes 2 and 3, the task list and its cancel, and piece 2 of the sign-in flow
 ("A detached call that asks the person to sign in"). This is the one place the design lives. The memories, the
 open-topics map and the specs that touch a piece of it point here, and a build of any mode starts from this file.
 
@@ -346,9 +346,9 @@ inbox at the next turn boundary, as a steer does, labelled with the id.
    inspects more with `tail(id, { lines })` on the handle, and the full capped output is a value it can point at, as
    a tool's large result is today.
 
-## A detached call that asks the person to sign in (proposed 2026-11-20, Shane's ruling; piece 1 built 2026-12-02)
+## A detached call that asks the person to sign in (proposed 2026-11-20, Shane's ruling; pieces 1 and 3 built 2026-12-02)
 
-**Status: piece 1 built (2026-12-02); pieces 2 and 3 not.** A device-flow login
+**Status: pieces 1 and 3 built (2026-12-02); piece 2 not (another lane's).** A device-flow login
 (`gh auth login`, `huggingface-cli login`, a cloud CLI's device login, a Python library's device flow over the network)
 prints a link and a code, then polls until the person approves. It needs no stdin, so none of
 [`SHELL_INTERACTIVE.md`](SHELL_INTERACTIVE.md) applies. It outlives its lease and detaches (mode 1). The model reads
@@ -418,7 +418,7 @@ field; the detach answer is a sentence plus the tail (`pyDetachedText`, `sw-pyth
 This flow depends on the output-cell link rule the small-fixes lane owns: an embedded output shows http and https
 links as clickable, with the host shown.
 
-### 3. The model knowing the flow: a worked example, written once
+### 3. The model knowing the flow: a worked example, written once (built 2026-12-02)
 
 **Placement (Shane, 2026-11-20).** The flow is the same for every executor that detaches, so it is written once, as
 prose with a worked example, in `agent_api_docs` (no standing prompt cost). A short pointer to it sits where the model
@@ -429,10 +429,17 @@ meets the situation.
   (`src/sw/sw-python-task.ts:66-74`) and `detachedText` (`src/sw/sw-shell-call.ts:274-281`). They share only copied
   wording ("use the task tool (await, tail, cancel). Its result arrives as a [task <id> …] message"). `exec` does not
   detach today (rule 4a: only `ml.sh` and `python_exec` do), so "all three executors" is two now.
-- **Recommended: one shared constant, `SIGN_IN_HINT`, beside `TASK_AWAIT_MAX_MS` in `sw-tasks.ts`.** Both detached
-  texts append it, a detached `exec` appends it when built, and a test asserts each executor's text ends with it. The
-  text: `If its output asks the person to sign in or open a link: agent_api_docs "sign-in prompts".` That is 90
-  characters, about 23 tokens, paid only when a call detaches.
+- **Built: one shared constant, `SIGN_IN_HINT`, beside `TASK_AWAIT_MAX_MS` in `sw-tasks.ts`.** Both detached
+  texts append it, a detached `exec` appends it when built, and a test asserts each executor's text ends with it
+  (`python_exec`'s carries it before the cell's output, so it is never placed after the program's own text). The
+  text, in the call form that reaches the section (static sections are in the list `search` scans):
+  `If its output asks the person to sign in or open a link: agent_api_docs({search: "sign-in prompts"}).` That is 101
+  characters, about 25 tokens, paid only when a call detaches. The default view's "Also searchable by name" line names
+  the section. Each named section now prints its own gloss beside its name (`"Sign-in prompts" (how to show a sign-in
+  prompt)`), carried on the section (`EnvSection.gloss`): the earlier line kept the glosses in one positional list,
+  which had none for "Running programs" and shifted whenever a live section was left out (with self-reading off, every
+  gloss after it named the wrong section). With every section present the line is 383 characters, about 96 tokens, on
+  each default read: about 24 tokens more than main's 286 characters.
 - **The tail's pointer line (piece 1) is the second place**, and it is where the model actually meets the link. It
   says how to embed (above), so it needs no reference to the docs.
 - **No line in the system prompt or in a tool description.** One sentence there (about 25 tokens) would be paid on
@@ -441,15 +448,19 @@ meets the situation.
   `ml.sh` (Shane's condition). The detach and the tail are the two moments the model meets the case, and both carry
   text already. The probe below decides if this is wrong: its second arm adds the sentence to the default prompt.
 
-**The example, as `agent_api_docs` would carry it** (a static section beside the runtime ones in
-`src/tools/api-docs-tool.ts`; single spaces, no aligned columns, per the no-padding rule):
+**The example, as `agent_api_docs` carries it** (`signInPromptsSection`, a static section beside the runtime ones in
+`src/tools/api-docs-tool.ts`; single spaces, no aligned columns, per the no-padding rule). Every call in it is written
+in its tool's call form, and `tests/sign-in-docs.test.mjs` extracts each from the section's own text and runs it:
+step 1 through `parseShRun`, steps 2 and 3 against the `task` and `dereference` schemas, and step 3's pipe through
+`runPipe` over gh's real prompt, which must return the link line and the code line. An example that stops running
+fails there.
 
 ```
 ## Sign-in prompts
 Some programs print a link and a code and wait for the person to approve (gh auth login, huggingface-cli login).
-1. Give the call a time limit long enough to approve in, e.g. ml.sh(["gh","auth","login","--web"], {timeoutMs: 900000}). It detaches.
-2. task tail <id>. The answer names a pointer to that output, e.g. @tool:a1b2.
-3. Optional: dereference @tool:a1b2 with pipe "grep -A1 -i 'https\|code'" for only those lines; it names a new pointer.
+1. Give the call a time limit long enough to approve in, e.g. ml.sh.run(["gh","auth","login","--web"], {timeoutMs: 900000}). It detaches.
+2. task({op: "tail", id: "t1a2b3c"}). The answer names a pointer to that output, e.g. @tool:a1b2.
+3. Optional: dereference({token: "@tool:a1b2", pipe: "grep -i -E 'https|code'"}) for only those lines; it names a new pointer.
 4. Answer the person with the pointer, never the link or code retyped, e.g.:
 To sign in, open this link and enter the code:
 ![sign-in prompt](@tool:a1b2:out)
@@ -457,9 +468,22 @@ Tell me when you have approved it.
 5. Do not open the link yourself, and do not await the task before answering: the person cannot see your answer until you finish. Its result arrives as a [task <id> …] message.
 ```
 
-Measured: 837 characters, about 209 tokens at four characters a token, paid only when the model reads that section. Step 1 matters: an `ml.sh` call
+Measured: 864 characters, about 216 tokens at four characters a token, paid only when the model reads that section.
+Two fixes from the proposed text, both caught by running it: step 1 named `ml.sh(...)`, which is not callable (every
+call is `ml.sh.run(`, and `timeoutMs` is a run option, `RUN_OPTIONS` in `sh-call.ts`); step 3's pipe was
+`grep -A1 -i 'https\|code'`, and the dialect is JavaScript's regex, where `\|` is a literal bar, so it returned nothing.
+The alternation is `-E` with a quoted `|` (a bare `|` separates stages).
+
+**gh, read from source, not run** (cli/cli v2.106.0, cli/oauth v1.3.0). Under `ml.sh` gh has no terminal: it prompts
+only when stdin and stdout are both TTYs (`CanPrompt`, `pkg/iostreams/iostreams.go`). Without one, `--hostname`
+defaults to the default host and the git-protocol, credential-helper and SSH prompts are skipped
+(`pkg/cmd/auth/login/login.go`, `pkg/cmd/auth/shared/login_flow.go`). The device flow writes to stderr
+`! First copy your one-time code: XXXX-XXXX` and `Open this URL to continue in your web browser: <url>`, then polls
+until the person approves or the code expires (`internal/authflow/flow.go`). It does not wait for Enter and does NOT
+open a browser on the host: both happen only with a terminal. The `ml.sh` tail carries stderr, labelled
+(`sh-tail.ts`), so the model reads both lines. Step 1's argv needs no other flag. Step 1 matters: an `ml.sh` call
 that names no `timeoutMs` keeps the host's 120 s default (rule 4b, "The cap"), and a device code usually lasts longer
-than that. The cap clamps it to `detachedTaskMaxMin`. Checked: `TASK_AWAIT_MAX_MS` is 10 min (`sw-tasks.ts:125`). An
+than that. The cap clamps it to `detachedTaskMaxMin`. Checked: `TASK_AWAIT_MAX_MS` is 10 min (`TASK_AWAIT_MAX_MS`, `sw-tasks.ts`). An
 await inside the turn would hold the answer, and so the link, from the person, which is why step 5 says not to.
 Under `taskNotifyOnly` or at the chain cap, the result parks and the person's next message (step 4's "tell me")
 starts the turn that reads it.
