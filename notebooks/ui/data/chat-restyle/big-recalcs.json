@@ -1,0 +1,467 @@
+{
+  "commit": "5600536f6d342947add07a6668f146f14519b5a0",
+  "extracted_at": "2026-12-02T09:59:18+00:00",
+  "rows": [
+    {
+      "build": "base",
+      "elements": 794,
+      "kind": "busy-fade alone",
+      "ms": 4.4
+    },
+    {
+      "build": "base",
+      "elements": 796,
+      "kind": "busy-fade alone",
+      "ms": 3.9
+    },
+    {
+      "build": "base",
+      "elements": 796,
+      "kind": "busy-fade alone",
+      "ms": 4.1
+    },
+    {
+      "build": "base",
+      "elements": 796,
+      "kind": "busy-fade alone",
+      "ms": 4.9
+    },
+    {
+      "build": "base",
+      "elements": 796,
+      "kind": "busy-fade alone",
+      "ms": 4.2
+    },
+    {
+      "build": "base",
+      "elements": 796,
+      "kind": "busy-fade alone",
+      "ms": 4.6
+    },
+    {
+      "build": "base",
+      "elements": 1002,
+      "kind": "root :has",
+      "ms": 9.4
+    },
+    {
+      "build": "base",
+      "elements": 1016,
+      "kind": "root :has",
+      "ms": 7.9
+    },
+    {
+      "build": "base",
+      "elements": 805,
+      "kind": "busy-fade alone",
+      "ms": 4.7
+    },
+    {
+      "build": "base",
+      "elements": 803,
+      "kind": "busy-fade alone",
+      "ms": 5.0
+    },
+    {
+      "build": "base",
+      "elements": 1010,
+      "kind": "root :has",
+      "ms": 9.6
+    },
+    {
+      "build": "base",
+      "elements": 812,
+      "kind": "approval card (+ busy-fade)",
+      "ms": 4.5
+    },
+    {
+      "build": "base",
+      "elements": 812,
+      "kind": "approval card (+ busy-fade)",
+      "ms": 5.2
+    },
+    {
+      "build": "base",
+      "elements": 1011,
+      "kind": "root :has",
+      "ms": 6.2
+    },
+    {
+      "build": "base",
+      "elements": 1043,
+      "kind": "root :has",
+      "ms": 17.5
+    },
+    {
+      "build": "base",
+      "elements": 1049,
+      "kind": "root :has",
+      "ms": 8.7
+    },
+    {
+      "build": "base",
+      "elements": 663,
+      "kind": "root :has",
+      "ms": 5.8
+    },
+    {
+      "build": "base",
+      "elements": 1068,
+      "kind": "root :has",
+      "ms": 15.5
+    },
+    {
+      "build": "base",
+      "elements": 2568,
+      "kind": "root :has",
+      "ms": 32.3
+    },
+    {
+      "build": "base",
+      "elements": 2570,
+      "kind": "root :has",
+      "ms": 17.5
+    },
+    {
+      "build": "base",
+      "elements": 1920,
+      "kind": "code morph",
+      "ms": 13.0
+    },
+    {
+      "build": "base",
+      "elements": 2554,
+      "kind": "root :has",
+      "ms": 14.7
+    },
+    {
+      "build": "base",
+      "elements": 2552,
+      "kind": "no tracked reason",
+      "ms": 15.1
+    },
+    {
+      "build": "base",
+      "elements": 2333,
+      "kind": "code morph",
+      "ms": 13.2
+    },
+    {
+      "build": "base",
+      "elements": 2554,
+      "kind": "no tracked reason",
+      "ms": 15.1
+    },
+    {
+      "build": "base",
+      "elements": 1920,
+      "kind": "code morph",
+      "ms": 12.2
+    },
+    {
+      "build": "base",
+      "elements": 1948,
+      "kind": "code morph",
+      "ms": 12.5
+    },
+    {
+      "build": "base",
+      "elements": 1917,
+      "kind": "code morph",
+      "ms": 12.3
+    },
+    {
+      "build": "base",
+      "elements": 1917,
+      "kind": "code morph",
+      "ms": 12.1
+    },
+    {
+      "build": "base",
+      "elements": 2552,
+      "kind": "no tracked reason",
+      "ms": 15.2
+    },
+    {
+      "build": "base",
+      "elements": 1916,
+      "kind": "code morph",
+      "ms": 12.4
+    },
+    {
+      "build": "base",
+      "elements": 1915,
+      "kind": "code morph",
+      "ms": 12.8
+    },
+    {
+      "build": "base",
+      "elements": 1913,
+      "kind": "no tracked reason",
+      "ms": 12.5
+    },
+    {
+      "build": "base",
+      "elements": 1052,
+      "kind": "root :has",
+      "ms": 7.2
+    },
+    {
+      "build": "base",
+      "elements": 1052,
+      "kind": "root :has",
+      "ms": 6.8
+    },
+    {
+      "build": "base",
+      "elements": 617,
+      "kind": "root :has",
+      "ms": 6.4
+    },
+    {
+      "build": "i",
+      "elements": 796,
+      "kind": "busy-fade alone",
+      "ms": 4.4
+    },
+    {
+      "build": "i",
+      "elements": 794,
+      "kind": "busy-fade alone",
+      "ms": 4.4
+    },
+    {
+      "build": "i",
+      "elements": 796,
+      "kind": "busy-fade alone",
+      "ms": 3.7
+    },
+    {
+      "build": "i",
+      "elements": 796,
+      "kind": "busy-fade alone",
+      "ms": 3.9
+    },
+    {
+      "build": "i",
+      "elements": 796,
+      "kind": "busy-fade alone",
+      "ms": 3.2
+    },
+    {
+      "build": "i",
+      "elements": 796,
+      "kind": "busy-fade alone",
+      "ms": 4.6
+    },
+    {
+      "build": "i",
+      "elements": 796,
+      "kind": "busy-fade alone",
+      "ms": 4.6
+    },
+    {
+      "build": "i",
+      "elements": 805,
+      "kind": "busy-fade alone",
+      "ms": 6.0
+    },
+    {
+      "build": "i",
+      "elements": 803,
+      "kind": "busy-fade alone",
+      "ms": 5.1
+    },
+    {
+      "build": "i",
+      "elements": 813,
+      "kind": "approval card (+ busy-fade)",
+      "ms": 5.2
+    },
+    {
+      "build": "i",
+      "elements": 813,
+      "kind": "approval card (+ busy-fade)",
+      "ms": 5.3
+    },
+    {
+      "build": "i",
+      "elements": 813,
+      "kind": "approval card (+ busy-fade)",
+      "ms": 4.9
+    },
+    {
+      "build": "i",
+      "elements": 813,
+      "kind": "approval card (+ busy-fade)",
+      "ms": 5.6
+    },
+    {
+      "build": "i",
+      "elements": 813,
+      "kind": "approval card (+ busy-fade)",
+      "ms": 5.2
+    },
+    {
+      "build": "i",
+      "elements": 1883,
+      "kind": "code-block :has",
+      "ms": 27.9
+    },
+    {
+      "build": "i",
+      "elements": 2305,
+      "kind": "code morph",
+      "ms": 13.8
+    },
+    {
+      "build": "i",
+      "elements": 1919,
+      "kind": "code morph",
+      "ms": 12.8
+    },
+    {
+      "build": "i",
+      "elements": 1919,
+      "kind": "code morph",
+      "ms": 11.8
+    },
+    {
+      "build": "i",
+      "elements": 1919,
+      "kind": "code morph",
+      "ms": 12.4
+    },
+    {
+      "build": "i",
+      "elements": 1924,
+      "kind": "code morph",
+      "ms": 11.8
+    },
+    {
+      "build": "i",
+      "elements": 1919,
+      "kind": "code morph",
+      "ms": 13.3
+    },
+    {
+      "build": "i",
+      "elements": 1918,
+      "kind": "code morph",
+      "ms": 12.6
+    },
+    {
+      "build": "i",
+      "elements": 1918,
+      "kind": "code morph",
+      "ms": 13.4
+    },
+    {
+      "build": "i",
+      "elements": 1917,
+      "kind": "code morph",
+      "ms": 13.5
+    },
+    {
+      "build": "i",
+      "elements": 1917,
+      "kind": "code morph",
+      "ms": 13.0
+    },
+    {
+      "build": "i",
+      "elements": 1913,
+      "kind": "no tracked reason",
+      "ms": 11.2
+    },
+    {
+      "build": "i",
+      "elements": 1916,
+      "kind": "code morph",
+      "ms": 12.3
+    },
+    {
+      "build": "ii",
+      "elements": 1883,
+      "kind": "code-block :has",
+      "ms": 28.5
+    },
+    {
+      "build": "ii",
+      "elements": 1899,
+      "kind": "code morph",
+      "ms": 9.4
+    },
+    {
+      "build": "ii",
+      "elements": 1510,
+      "kind": "code morph",
+      "ms": 7.6
+    },
+    {
+      "build": "ii",
+      "elements": 1511,
+      "kind": "code morph",
+      "ms": 7.9
+    },
+    {
+      "build": "ii",
+      "elements": 2286,
+      "kind": "code morph",
+      "ms": 15.1
+    },
+    {
+      "build": "ii",
+      "elements": 1513,
+      "kind": "code morph",
+      "ms": 8.5
+    },
+    {
+      "build": "ii",
+      "elements": 1514,
+      "kind": "code morph",
+      "ms": 8.4
+    },
+    {
+      "build": "ii",
+      "elements": 1512,
+      "kind": "code morph",
+      "ms": 8.7
+    },
+    {
+      "build": "ii",
+      "elements": 1512,
+      "kind": "code morph",
+      "ms": 8.6
+    },
+    {
+      "build": "ii",
+      "elements": 1511,
+      "kind": "code morph",
+      "ms": 8.5
+    },
+    {
+      "build": "ii",
+      "elements": 1510,
+      "kind": "code morph",
+      "ms": 9.4
+    },
+    {
+      "build": "ii",
+      "elements": 1509,
+      "kind": "code morph",
+      "ms": 9.0
+    },
+    {
+      "build": "ii",
+      "elements": 1913,
+      "kind": "no tracked reason",
+      "ms": 15.0
+    }
+  ],
+  "source": {
+    "dumps": "tr/<build>-trace-<ts>.json",
+    "rule": "a recalc of 500+ elements, named by the invalidations since the recalc before it",
+    "spec": "notebooks/ui/measure-two-execs.spec.mjs with E2E_TRACE=1, 4x"
+  }
+}
