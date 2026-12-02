@@ -4,7 +4,9 @@
 // Pure, so the worker parses with it too: a surface that cannot open the panel (the HUD card) asks the worker to open
 // the chat page at an address, and the worker accepts exactly the addresses a link resolves, never a URL.
 
-import { parseRoute, formatRoute } from "./chat/route";
+import { parseRoute, formatRoute, type SummaryTab } from "./chat/route";
+import type { TaskStatusName } from "./chat/task-rows";
+import { parseSessionKey } from "./session/session-host";
 import { type PanelTab, type MlConfig, SETTING_PLACES } from "./contract";
 
 /** A view of the DevTools Settings panel a link can open: a tab, a section open on it, or one setting's row. */
@@ -52,4 +54,29 @@ export function formatAddress(r: PanelRoute): string {
     if (r.setting) return `setting/${r.setting}`;
     if (r.target === BACKUP.target) return "settings/extension/backup";
     return r.section ? `settings/extension/${r.tab}/${r.section}` : `settings/extension/${r.tab}`;
+}
+
+/** A chat page view a link can name besides Settings: the tasks page (with one status preset), or a session's view with
+ *  its summary page open on a tab. */
+export type ViewRoute = { main: "tasks"; status?: TaskStatusName } | { session: string; summary?: SummaryTab };
+
+/**
+ * The chat page view an address names (`tasks`, `tasks/running`, `s/<runtime:hash>`, `s/<runtime:hash>/summary/tasks`), or
+ * null. Exact, as `parseAddress` is: an unknown tab, an unknown status or any extra part is null, where the same hash opens
+ * the nearest view. The key may be written with its ':' bare or encoded; a key holding a '/' is written with %2F. Which
+ * sessions a link may open is the surface's to check (LINKS.md, threat 5: only one it already lists); this says only what
+ * the address names.
+ * @param address what follows `window-ml:`
+ */
+export function parseViewAddress(address: string): ViewRoute | null {
+    if (!/^[A-Za-z0-9_.:%/-]+$/.test(address)) return null;
+    const hash = `#/${address}`;
+    let r;
+    try { r = parseRoute(hash); } catch { return null; }   // a malformed %-escape
+    let canonical: string;
+    try { canonical = decodeURIComponent(hash); } catch { return null; }
+    if (decodeURIComponent(formatRoute(r)) !== canonical) return null;
+    if (r.main === "tasks") return r.status ? { main: "tasks", status: r.status } : { main: "tasks" };
+    if (r.session && !r.main && parseSessionKey(r.session)) return r.summary ? { session: r.session, summary: r.summary } : { session: r.session };
+    return null;
 }

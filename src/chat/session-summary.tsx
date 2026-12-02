@@ -16,10 +16,14 @@ import { truncate } from "../sidebar/format";
 import { approvalsPending, STATUS_LABEL } from "./status-words";
 import type { ChatExtras } from "./extras";
 import { ResourcesTab } from "./session-resources";
+import { TasksTab } from "./task-list";
+import { SummaryTab, SUMMARY_TABS } from "./route";
 
 /** The session whose summary is open, by key, or null. One at a time, drawn by `SessionSummaryDialog`, which reads the
  *  row and the runtime LIVE from the store so the page follows the session while it is open. */
 export const summaryFor = signal<SessionKey | null>(null);   // state: ui — which summary page is open
+/** The open summary page's tab: the router reads and writes it with the page's address (`s/<key>/summary/<tab>`). */
+export const summaryTab = signal<SummaryTab>("summary");   // state: ui — the open summary page's tab
 
 /** The summary tab's words for a status: the list's words where it has them, and the two the list leaves unsaid. */
 const STATE_WORDS = { running: "running", done: "finished", ...STATUS_LABEL } satisfies Partial<Record<SessionStatus, string>>;
@@ -89,15 +93,10 @@ export function SessionHoverCard({ s, rt, title, now = Date.now() }: { s: Sessio
     return <HoverCard card={card}>{truncate(title, 90)}</HoverCard>;
 }
 
-/** The page's tabs, in the spec's order. The summary is home. */
-export const SUMMARY_TABS = ["summary", "resources", "files", "access"] as const;
-/** One of the summary page's tabs, by name. */
-export type SummaryTab = typeof SUMMARY_TABS[number];
-
-const TAB_NAME: Record<SummaryTab, string> = { summary: "Summary", resources: "Resources", files: "Files", access: "Access" };
+const TAB_NAME: Record<SummaryTab, string> = { summary: "Summary", resources: "Resources", files: "Files", access: "Access", tasks: "Tasks" };
 
 /** What a tab with nothing drawn yet says, in one line: what it would hold, and why it is empty. */
-const EMPTY_TAB: Record<Exclude<SummaryTab, "summary" | "resources">, string> = {
+const EMPTY_TAB: Record<Exclude<SummaryTab, "summary" | "resources" | "tasks">, string> = {
     files: "This session's files. There is no file store yet.",
     access: "What this session may reach: its policies, the shell host, the page's origin. Not drawn here yet.",
 };
@@ -108,8 +107,12 @@ const EMPTY_TAB: Record<Exclude<SummaryTab, "summary" | "resources">, string> = 
  * @gallery {"s":{"id":{"runtime":"local","hash":"a1b2c3d4"},"kind":"agent","status":"waiting","title":"Plot the fare prices","model":"qwen3:32b","createdTs":1795100000000,"lastTs":1795103000000,"pendingApprovals":2,"saved":true,"page":{"url":"https://flights.example/search","title":"Flights AMS → LIS"},"startedBy":{"id":"local","kind":"local","name":"This browser"}},"rt":{"id":"local","name":"This browser","kind":"browser","online":true,"contractVersion":1,"capabilities":{},"grants":[]},"title":"Plot the fare prices","now":1795103120000}
  * @group chat
  */
-export function SessionSummaryPage({ s, rt, title, now = Date.now(), extras, sidebar, bareKeys }: { s: SessionSummary; rt: RuntimeInfo; title: string; now?: number; extras?: ChatExtras; sidebar?: boolean; bareKeys?: boolean }) {
-    const [tab, setTab] = useState<SummaryTab>("summary");
+export function SessionSummaryPage({ s, rt, title, now = Date.now(), extras, sidebar, bareKeys, tab: shownTab, onTab }: { s: SessionSummary; rt: RuntimeInfo; title: string; now?: number; extras?: ChatExtras; sidebar?: boolean; bareKeys?: boolean;
+    /** the open tab, where the frame holds it (the chat page's dialog, whose address names it); its own state otherwise */
+    tab?: SummaryTab; onTab?: (t: SummaryTab) => void }) {
+    const [ownTab, setOwnTab] = useState<SummaryTab>("summary");
+    const tab = shownTab ?? ownTab;
+    const setTab = onTab ?? setOwnTab;
     return (
         <div class="sum-page">
             <h2 id="sum-h" class="sum-title">{truncate(title, 120)}</h2>
@@ -124,6 +127,7 @@ export function SessionSummaryPage({ s, rt, title, now = Date.now(), extras, sid
                 {tab === "summary"
                     ? <dl class="sum-lines">{summaryLines(s, rt, now).map((l) => <div class="sum-line" key={l.key} data-field={l.key}><dt>{l.label}</dt><dd>{l.value}</dd></div>)}</dl>
                     : tab === "resources" ? <ResourcesTab s={s} rt={rt} extras={extras} sidebar={sidebar} bareKeys={bareKeys} />
+                    : tab === "tasks" ? <TasksTab s={s} />
                     : <p class="sum-empty">{EMPTY_TAB[tab]}</p>}
             </div>
         </div>
@@ -141,10 +145,11 @@ export function SessionSummaryDialog({ store, extras, sidebar }: { store: ChatSt
     const gone = !!key && (!s || !rt);
     useEffect(() => { if (gone) summaryFor.value = null; }, [gone]);
     if (!s || !rt) return null;
-    const close = () => (summaryFor.value = null);
+    const close = () => { summaryFor.value = null; summaryTab.value = "summary"; };
     return (
         <Dialog onClose={close} labelledBy="sum-h" wide>
-            <SessionSummaryPage s={s} rt={rt} title={s.title || s.task || "Session"} extras={extras} sidebar={sidebar} bareKeys={sidebar} />
+            <SessionSummaryPage s={s} rt={rt} title={s.title || s.task || "Session"} extras={extras} sidebar={sidebar} bareKeys={sidebar}
+                tab={summaryTab.value} onTab={(t) => (summaryTab.value = t)} />
             <div class="chat-dialog-actions">
                 <button type="button" class="btn" onClick={close}>Close</button>
             </div>
