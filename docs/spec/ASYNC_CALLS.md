@@ -484,9 +484,9 @@ would set it to a stand-in that prints the URL to stdout, where piece 1 picks it
 6. A page cannot cause a tail, read a snapshot, or make a call detach. None of `task`'s paths is in `HANDLE_MAP` or a
    page-started type.
 
-## A run whose tab closed: the release (ruled 2026-11-22; points 1 to 5 and 7 built, point 6 not)
+## A run whose tab closed: the release (ruled 2026-11-22; points 1 to 7 built, and point 8's nsLoss rule)
 
-**Status: ruled by the coordinator 2026-11-22 (#2085). Points 1 to 5 and 7 are built (`sw-release.ts`); point 6, the namespace-drop record, waits for the session store's `noteNsDropped`.** The release itself is decided in
+**Status: ruled by the coordinator 2026-11-22 (#2085). Points 1 to 5 and 7 are built (`sw-release.ts`); point 6, the namespace-drop record, is built too (`dropNamespace` in `offscreen.ts`, `pythonNamespaceDropped` in `sw-sessions.ts`, over the store's `noteNsDropped`), and with it point 8's `nsLoss` rule. A `PY_DELETE_RUN` with no reason writes no record and clears `nsLoss`, as point 4 says.** The release itself is decided in
 [`TABLESS_RUN.md`](TABLESS_RUN.md) ("It ships FIRST", Shane, 2026-11-14), and so is the boundary with the move-run lane
 ("The overlap with the async lane's closed-tab release", the coordinator, 2026-11-17). This section is how it is built,
 read against main 69a73569. The rest was the lane's proposal, now ruled.
@@ -538,8 +538,8 @@ read against main 69a73569. The rest was the lane's proposal, now ruled.
 6. **The one writer of the namespace-drop record** (TABLESS_RUN.md: time, reason, the names capped at 50, the total; on
    the session, in the session store). It lives in the offscreen document because every drop does. `dropNamespace(run,
    reason)` reads `runNsVars` first, deletes it, and posts a fresh `PY_NS_DROPPED { run, at, reason, names?, total? }`
-   to the service worker. `names` and `total` are absent when `runNsVars` held nothing for the run: an unknown list,
-   never an empty one. `killWorker`, the reap and `PY_DELETE_RUN` call it instead of deleting `runNsVars` themselves.
+   to the service worker. `names` and `total` absent mean nothing was known (`runNsVars` held nothing for the run);
+   `names: []` with `total: 0` means the cell's manifest listed no names. `killWorker`, the reap and `PY_DELETE_RUN` call it instead of deleting `runNsVars` themselves.
    The service worker does not write the record itself. `PY_NS_DROPPED`'s handler (`sw-sessions.ts`) checks the
    sender and calls the store's `noteNsDropped(hash, record)`, which keeps only the last record, since the divider
    describes one resume (ruling 2). `PY_NS_DROPPED` is extension-only, like `PY_RESULT`: in neither `HANDLE_MAP` nor

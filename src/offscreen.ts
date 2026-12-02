@@ -293,6 +293,31 @@ function reportHousekeeping(report: { subsystem: string; kind: string; reason?: 
     try { chrome.runtime.sendMessage({ type: "HOUSEKEEPING_REPORT", payload: report }).catch(() => { /* no worker listening */ }); } catch { /* context gone */ }
 }
 
+/** The reasons a namespace drop is not recorded: the session leaves the list, so no session holds the record. */
+const SILENT_DROPS: ReadonlySet<string> = new Set(["archived", "deleted"]);
+
+/** The most names a `PY_NS_DROPPED` record carries (`NS_DROPPED_NAMES_MAX`, session-store.ts); the rest are counted in `total`. */
+const NS_DROPPED_NAMES_MAX = 50;
+
+/**
+ * The ONE place a run's Python namespace is forgotten (docs/spec/ASYNC_CALLS.md, "A run whose tab closed", point 6). It
+ * reads `runNsVars` first, deletes it, and posts `PY_NS_DROPPED { run, at, reason, names?, total? }` to the service
+ * worker, which writes the session's record. `names` (at most 50, names only) and `total` are absent when `runNsVars`
+ * held nothing: an unknown list, never an empty one. It sets `nsLoss`, the note the run's next cell prints, for every
+ * reason but the silent ones (no reason, `archived`, `deleted`): those clear it and post nothing.
+ * @param run the run whose namespace is gone
+ * @param reason why: a kill or reap reason, `tab-closed` or `person`; absent for a run forgotten without a session to hold a record
+ */
+function dropNamespace(run: string, reason?: string): void {
+    const held = runNsVars.get(run);
+    runNsVars.delete(run);
+    if (reason === undefined || SILENT_DROPS.has(reason)) { nsLoss.delete(run); return; }
+    const at = Date.now();
+    nsLoss.set(run, { at, reason });
+    const names = held ? held.vars.map((v) => v.name).slice(0, NS_DROPPED_NAMES_MAX) : undefined;
+    try { chrome.runtime.sendMessage({ type: "PY_NS_DROPPED", run, at, reason, ...(held ? { names, total: held.vars.length } : {}) }).catch(() => { /* no worker listening */ }); } catch { /* context gone */ }
+}
+
 // Terminate one principal's worker and fail its still-pending runs with `reason`. Used on a worker crash and
 // on a timeout kill (after the timed-out run itself has been resolved + removed from `pending`). A principal
 // respawn (the next run of the same principal) writes the housekeeping record the persistent namespace's
@@ -315,8 +340,7 @@ function killWorker(principal: string, reason: string): void {
         respawned.add(principal);   // the next spawn for this principal is a respawn: its kept namespace died
         for (const runId of killedRuns) {
             runPrincipals.get(runId)?.delete(principal);
-            nsLoss.set(runId, { at: Date.now(), reason: lossReason });
-            runNsVars.delete(runId);
+            dropNamespace(runId, lossReason);
         }
         // A timeout names itself; anything else is the worker's own error message, kept as detail under "crashed".
         reportHousekeeping({ subsystem: "pyodide", kind: "kill", reason: lossReason, key: principal, detail: { queuedRuns: [...pending.values()].filter((p) => p.principal === principal).length, ...(named ? {} : { message: reason }) } });
@@ -390,8 +414,7 @@ async function reapWorker(principal: string, idleMs: number): Promise<void> {
     clearReap(principal);   // the answer above re-armed it
     if (run) {
         runPrincipals.get(run)?.delete(principal);
-        nsLoss.set(run, { at: Date.now(), reason: between ? "idle-between-turns" : "idle" });
-        runNsVars.delete(run);
+        dropNamespace(run, between ? "idle-between-turns" : "idle");
     }
     reportHousekeeping({ subsystem: "pyodide", kind: "reap", key: principal, ms: idleMs, detail: { live: run !== null, ...(between ? { between: true } : {}) } });
     const ofRun = principal.startsWith("run:") ? principal.slice(4) : null;
@@ -537,8 +560,7 @@ function ensureWorker(principal: string, readonly: boolean): Worker {
             }
         }
         if (entry) { pending.delete(id); clearTimeout(entry.timer); entry.resolve(result); armReap(entry.principal); }
-        // The namespace-released record for a kernel death belongs here, through the async lane's one writer with the
-        // reason "kernel-death", once that writer is on main (ruling 26); `killWorker` records the loss line meanwhile.
+        // The kernel death's namespace record is `killWorker`'s (`dropNamespace`, reason "kernel-death"): one writer.
         if (died && workers.get(principal)?.w === w) killWorker(principal, "kernel-death");
     };
     // A worker-level failure (load error, uncaught throw) would otherwise strand every pending run.
@@ -1023,15 +1045,13 @@ chrome.runtime.onMessage.addListener((msg: any, sender, sendResponse) => {
     if (msg?.type !== "PY_DELETE_RUN" || typeof msg.run !== "string" || !msg.run) return undefined;
     if (sender.id !== chrome.runtime.id || sender.tab) return undefined;   // the service worker's word only, like every message here
     const run = String(msg.run);
-    // `msg.reason` (`tab-closed`, `person`, absent for a session's end) is accepted and not read yet: the namespace-drop record that uses it is a later change.
     endedRuns.delete(run); endedRuns.add(run);   // re-added last: the oldest is evicted first
     if (endedRuns.size > ENDED_RUNS_MAX) endedRuns.delete(endedRuns.values().next().value as string);
     const principals = new Set(runPrincipals.get(run) ?? []);
     principals.add(String(msg.principal ?? `run:${run}`));
     keptPrincipals.delete(`run:${run}`);   // the turn ended, and its keep with it (py-reap.ts)
     runPrincipals.delete(run);
-    runNsVars.delete(run);
-    nsLoss.delete(run);
+    dropNamespace(run, typeof msg.reason === "string" ? msg.reason : undefined);   // `tab-closed`, `person`; none, `archived`, `deleted` write no record
     earlyStops.delete(run);
     // A worker's answer can carry callables the run's last cell handed to JavaScript that fired after its result
     // (cell-gate.ts): only the run's own locked-down worker has the gate, so at most one answer does.

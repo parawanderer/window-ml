@@ -872,6 +872,9 @@ lifetime rules (it survives a resume and is removed at archive) are the ones abo
 - **A pattern** is an absolute path inside a root, or a glob within the roots using `*`, `?` and `[…]` inside one path
   segment; `**` is refused, since on Linux every match is a mask the host builds by walking the tree. At most 512
   characters, and at most 256 entries a scope.
+- **A hub cannot add a rule whose source holds a masked-name marker** (SESSION_CONTRACT.md, `policy.files`; ruling
+  131): such a source matches no stored file, because `[REDACTED:X]` parses as a character class, so accepting it would
+  answer as if it worked.
 - **A `show` that cannot be applied whole is not applied, never half-applied** (window-ml-host #63, open; NOT built
   until it and files-host's worker-line PR merge). In the `ln -s .env.example .env` shape, `show .env.example` alone
   would leave `.env` listed as held while on Linux a read through `.env` lands on the now-unmasked template (on macOS

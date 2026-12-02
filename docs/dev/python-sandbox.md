@@ -526,10 +526,12 @@ ROOT C ([`docs/spec/PYTHON_DIALECT.md`](../spec/PYTHON_DIALECT.md), "The namespa
   re-arms the own worker's idle clock with the between-turns delay. It keeps `runPrincipals`, `runNsVars` and `nsLoss`.
 - **Ends** at session release and archive: `deletePythonRun` sends `PY_DELETE_RUN { run, principal: "run:<id>" }`, which the
   offscreen document forwards to every principal's worker as `deleteRun` (destroying the dict) and clears its own
-  `runPrincipals`, `runNsVars` and `nsLoss` entries. Called from `forgetRun` (`background.ts`, a deleted session), the
+  `runPrincipals`, `runNsVars` and `nsLoss` entries (through `dropNamespace`, which also posts the session's namespace-drop record
+  for the reasons `tab-closed` and `person`, and nothing for none, `archived` or `deleted`). Called from `forgetRun` (`background.ts`, a deleted session), the
   session store's eviction as deleted or archived (`sw-sessions.ts`), and `releaseSessionTokens` (`sw-runs.ts`; a hook,
   `onSessionRelease`, since sw-python imports sw-runs). Also lost: the idle reap, a kill, the offscreen document closing.
-- **Loss is told.** `killWorker` (timeout, start timeout, crash, the kernel's death) records `nsLoss` for every run
+- **Loss is told.** `killWorker` (timeout, start timeout, crash, the kernel's death) and the idle reap go through
+  `dropNamespace`, which records `nsLoss` and posts `PY_NS_DROPPED` (docs/dev/async-calls.md, "the release") for every run
   `runPrincipals` lists on the killed worker, whether or not one of its cells ever returned a scope manifest; the run's
   next cell opens its stdout with `namespace reset at <ISO time>: <timeout|start-timeout|crashed|the interpreter
   crashed>` and the result carries `nsReset`. A cell refused as outside the dialect does not take the line: its result is
