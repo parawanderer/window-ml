@@ -76,8 +76,8 @@ const GENRES = {
     // Secrets (SECRET_HANDLES.md, site-access.md): the registry of values held as secrets, the scrub that keeps them out
     // of what a page or the model reads, as each crossing applies it and over a ranged read, and the input that takes one.
     secrets: {
-        about: "secrets: the registry, the scrub at each crossing and over a ranged read, and the secret input",
-        files: ["secret-registry.test.mjs", "secret-scrub-crossings.test.mjs", "secret-scrub-range.test.mjs", "secret-input.test.mjs", "secret-mask.test.mjs", "code-reads-fakes.test.mjs"],
+        about: "secrets: the registry, the scrub at each crossing, the length-preserving mask, and the secret input",
+        files: ["secret-registry.test.mjs", "secret-scrub-crossings.test.mjs", "secret-input.test.mjs", "secret-mask.test.mjs", "code-reads-fakes.test.mjs"],
     },
     // `/files` (FILE_ATTACHMENTS.md, "`/files/` read by range, and `ml.fs`"): the ranged reader over the shelf, the
     // offscreen document's source for it, the synchronous channel Python's mount is served over, and the mount itself.

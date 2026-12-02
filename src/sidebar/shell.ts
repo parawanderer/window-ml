@@ -29,6 +29,7 @@ import { approvalPayload } from "../approval-key";
 import { gateOpen, whenOpen, whenEverOpen, whenVisible } from "../page-gate";
 import { markOwnHost } from "../page-gesture";
 import { toPage, onPage, offPage, type ChannelMessage } from "../page-channel";
+import { afterOwnAnimations } from "./after-animations";
 
 const WIDTH_KEY = "ml_debug_width";
 const CARD_W_KEY = "ml_card_width";   // the corner card's dragged width
@@ -402,7 +403,7 @@ function onWinDragMove(ev: PointerEvent): void {
     layoutCard();
 }
 function onWinDragEnd(): void { finalizeCardDrag(); }
-let materializeTimer = 0;          // clears the one-shot .ml-materialize (frost-in) class after the reveal
+let stopMaterialize: () => void = () => {};   // state: ui — cancels the wait to clear the one-shot .ml-materialize (frost-in) class
 let cardCorner = "bottom-right";   // config.cardCorner (set from storage) → which corner the card anchors to
 let agentHud = "progress";         // config.agentHud → "progress" shows the working pill, "quiet" hides it
 let persistUiRuns = true;          // config.persistUiRuns → keep the sessions this browser's own UI starts
@@ -1164,8 +1165,10 @@ function fromApp(d: any): void {
                 cardWrap.classList.remove("ml-materialize");
                 void cardWrap.offsetWidth;   // reflow → the animation restarts even if it just ran
                 cardWrap.classList.add("ml-materialize");
-                clearTimeout(materializeTimer);
-                materializeTimer = window.setTimeout(() => cardWrap?.classList.remove("ml-materialize"), 900);
+                // Cleared once the frost has run (1.1 s), not on a 900 ms timer that cut its last fifth.
+                stopMaterialize();
+                const wrap = cardWrap;
+                stopMaterialize = afterOwnAnimations(wrap, () => wrap.classList.remove("ml-materialize"));
             }
             cardWrap.dataset.state = d.__mlSidebarCard; layoutCard();
         }
