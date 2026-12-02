@@ -25,7 +25,7 @@ import type { ChatStore } from "./chat-store";
 import { mayCommand, resumableHere } from "./grants";
 import { noTabText, mayBringHere } from "./no-tab";
 import { ResumeSession, startableOn, type StartKind } from "./new-session";
-import { START_GRACE_MS, StartPage, useHeldTrue } from "./start-page";
+import { START_GRACE_MS, StartPage, startFieldShown, useHeldTrue } from "./start-page";
 import { AttentionButton, AttentionPage, useAttention, useOwnCert } from "./attention-page";
 import { attentionCount } from "./attention";
 import { setAppBadge } from "./app-badge";
@@ -46,7 +46,7 @@ import { DockFrame, type DockPanel } from "./dock";
 import type { ChatExtras } from "./extras";
 import { clientUi, lightboxSrc, type ClientPlatform } from "./platform";
 import { PageChip, PagePick } from "./page-chip";
-import { FilesButton, FilesPanel, filesOpen, loadFilesOpen } from "./files-panel";
+import { FilesButton, filesButtonShown, FilesPanel, filesOpen, loadFilesOpen } from "./files-panel";
 import { SessionList } from "./session-list";
 import { useNarrow } from "./narrow";
 import { keepsFollow, pinGlide } from "./pin-glide";
@@ -500,12 +500,17 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
     // app draws none yet (`native`).
     const filesShown = !native && filesOpen.value && store.filesCount.value.has(sessionKey);
     const modelBelow = !narrow && !native && !!summary?.model && !!rt && canDrive && !canResume;
+    // WHAT SHARES THE TOP-RIGHT CORNER, as classes on this element rather than `:has()` rules on it: a `:has` anchored
+    // here is re-matched on every insert under it and restyles the whole transcript (docs/dev/chat-page.md, Traps).
+    const corner = bare && !native;
+    const cornerFiles = corner && filesButtonShown(store, sessionKey);
+    const waitingBar = !native && waiting && (gateAway || !calm.value);
     return (
-        <main class={`chat-main${filesShown ? " files-open" : ""}`} data-rev={r} data-session={sessionKey}>
+        <main class={`chat-main${filesShown ? " files-open" : ""}${corner ? " has-corner" : ""}${cornerFiles ? " has-corner-files" : ""}${waitingBar ? " has-waiting" : ""}`} data-rev={r} data-session={sessionKey}>
             {/* WIDE CALM HAS NO HEADER BAND to hang this off, and that is deliberate — but the session's own options
                 still need a door, or the calm view (the default) is the one with no way to export what is in it. A
                 single ⋮ in the corner is the least the page can put back and still answer "and this session?". */}
-            {bare && !native
+            {corner
                 ? <div class="chat-more-corner"><FilesButton store={store} sessionKey={sessionKey} /><SessionMenu store={store} s={summary} rt={rt} title={title} sessionKey={sessionKey} partial={partial} floating /></div>
                 : null}
             {bare
@@ -536,7 +541,7 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
                             <SessionMenu store={store} s={summary} rt={rt} title={title} sessionKey={sessionKey} partial={partial} />
                         </>}
                 </div>}
-            {!native && waiting && (gateAway || !calm.value) ? <button class="chat-waiting" onClick={jumpToApproval}>Waiting on your approval<span class="chat-waiting-go">Review ›</span></button> : null}
+            {waitingBar ? <button class="chat-waiting" onClick={jumpToApproval}>Waiting on your approval<span class="chat-waiting-go">Review ›</span></button> : null}
             <div class="view chat-transcript fade-edges" ref={scroller} onScroll={onScroll}
                 onWheel={markScroll} onTouchMove={markScroll} onPointerDown={markTap} onKeyDown={markTap}>
                 <div ref={content}>
@@ -811,7 +816,7 @@ export function ChatApp({ store, platform, extras }: { store: ChatStore; platfor
     const browserSettings = settingsRt ? extras?.settings?.(settingsRt.id) : null;
     const housekeeping = settingsRt ? extras?.housekeeping?.(settingsRt.id) : null;
     return (
-        <div class={`chat${narrow ? " narrow" : ""}${calm.value ? " calm" : ""}${!narrow && !listOpen.value ? " list-hidden" : ""}`}
+        <div class={`chat${narrow ? " narrow" : ""}${calm.value ? " calm" : ""}${!narrow && !listOpen.value ? " list-hidden" : ""}${startFieldShown.value ? " start-field" : ""}`}
             style={{ "--code-fs": `${codeSize.value}px`, "--panel-fs": `${panelSize.value}px` }}>
             <ContextMenu />
             <CursorTipLayer />

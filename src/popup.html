@@ -142,6 +142,11 @@
     .perm-x { background: transparent; border: none; color: var(--fg-faint); cursor: pointer; width: 18px; height: 18px;
         border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 10px; line-height: 1; padding: 0; }
     .perm-x:hover { background: var(--panel-2-hover); color: var(--err); }
+    /* A secret's text box and its eye, as sidebar.css draws SecretInput: the eye inside the box's right end. */
+    .secret-input { position: relative; display: flex; }
+    .secret-input > input { flex: 1; min-width: 0; padding-right: 32px; }
+    .secret-input > .secret-eye { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); padding: 4px; }
+    .secret-input > .secret-eye[aria-pressed="true"] { color: var(--fg); }
 </style>
 </head>
 <body>
@@ -206,7 +211,13 @@
         <div class="hint">OpenWebUI: /api/chat/completions &middot; Ollama passthrough: /ollama/api/chat</div>
 
         <label for="apiKey">API key</label>
-        <input id="apiKey" type="password" placeholder="sk-...">
+        <!-- The eye SecretInput (secret-input.tsx) gives every other secret field: shows or hides what is typed. -->
+        <span class="secret-input">
+            <input id="apiKey" type="password" placeholder="sk-...">
+            <button id="apiKeyEye" type="button" class="icon-btn secret-eye" aria-label="Show what is typed" aria-pressed="false" title="Show or hide what is typed">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z" /><path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" /></svg>
+            </button>
+        </span>
         <div class="hint">OpenWebUI &rarr; Settings &rarr; Account &rarr; API keys (skip for a keyless local server)</div>
 
         <label for="apiFormat">API format</label>

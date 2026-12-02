@@ -315,6 +315,13 @@ only after that; the worker refuses a widening removal without it. Nothing in th
 
 ## Traps
 
+- **An animated custom property that INHERITS restyles every element under the animated one, every frame** (`--busy-fade` on a pending step and its open cell: stopping it took a streamed run's style recalc from 732 to 382 ms over 1.5 s at 4x CPU). Give each child off the path to the element that reads it its own value, which stops the restyle there (sidebar.css, under `busy-fade`), or animate the reader itself; `tests/e2e/chat-restyle.spec.mjs` holds each to it. The measurement: `notebooks/ui/chat-restyle.ipynb`.
+- **Something that leaves with an animation is removed when that animation has run, not on a timer** (`afterOwnAnimations`,
+  `after-animations.ts`). A timer counts from the click and the animation from its first drawn frame; on a loaded machine they
+  drift, and a timer as long as the animation, or shorter, cuts it: the approval card was unmounted half-folded at 220 ms of a
+  400 ms fold. In `chat-two-execs.spec.mjs` that cut removed the running animation by which rule 4b excuses a jump drawn in the
+  same frame; the jump itself comes from a long main-thread task and is drawn either way. `useCloseAnimation` and `useDismiss`
+  still time from the click.
 - **A `Dialog` is drawn OUT of the tree that opened it** (`dialog.tsx`): its card renders into a host appended to the caller's shadow root, to `.chat` on the chat page (for its theme), or else to the body, so no transform, `contain` or clip above the caller can offset a `position: fixed` card; on the chat page that holds only while `.chat` and its ancestors carry none of those. Context does not cross it; a tip (`.rc-tip`) stacks above every modal, so a new layer must stay under it. `tests/e2e/annotate-diff.spec.mjs` holds the maximised revises view to it.
 - **`scopedHash()` is not only the open view.** It answers `scopeOverride` first (`holdScope(hash)` in `store.ts`), which a
   mounted resource panel sets for a session that is not the view's (the summary page's resources tab, via `BoxPanel`).

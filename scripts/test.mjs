@@ -76,8 +76,8 @@ const GENRES = {
     // Secrets (SECRET_HANDLES.md, site-access.md): the registry of values held as secrets, the scrub that keeps them out
     // of what a page or the model reads, as each crossing applies it and over a ranged read, and the input that takes one.
     secrets: {
-        about: "secrets: the registry, the scrub at each crossing and over a ranged read, and the secret input",
-        files: ["secret-registry.test.mjs", "secret-scrub-crossings.test.mjs", "secret-scrub-range.test.mjs", "secret-input.test.mjs", "secret-mask.test.mjs", "code-reads-fakes.test.mjs"],
+        about: "secrets: the registry, the scrub at each crossing, the length-preserving mask, and the secret input",
+        files: ["secret-registry.test.mjs", "secret-scrub-crossings.test.mjs", "secret-input.test.mjs", "secret-mask.test.mjs", "code-reads-fakes.test.mjs"],
     },
     // `/files` (FILE_ATTACHMENTS.md, "`/files/` read by range, and `ml.fs`"): the ranged reader over the shelf, the
     // offscreen document's source for it, the synchronous channel Python's mount is served over, and the mount itself.
@@ -95,7 +95,7 @@ const GENRES = {
     // shows it, a finished task starting the run's next turn, and a session's task counts on its index row.
     task: {
         about: "detached tasks: the result the run reads, a finished task starting a turn, the counts on a session's row",
-        files: ["task-say.test.mjs", "task-turn.test.mjs", "task-starts-turn.test.mjs", "task-row.test.mjs"],
+        files: ["task-say.test.mjs", "task-turn.test.mjs", "task-starts-turn.test.mjs", "task-row.test.mjs", "task-tail-pointer.test.mjs", "sign-in-docs.test.mjs"],
     },
     // Tables (docs/dev/wire-and-fetch.md, docs/plan/repl/ML_TABLE.md): the one table type and its parsers, a table's
     // summary, the `ml.table("…")` literals a cell names, and an `ml.table` answer made ready for the sandbox.
@@ -162,7 +162,7 @@ const GENRES = {
     // never reaches `chrome`. Its browser half is Playwright: `npm run test:chat` runs both.
     chat: {
         about: "the chat page (src/chat/): store, hosts, view prefs, and the web bundle's no-chrome check",
-        files: ["chat-core.test.mjs", "chat-web-bundle.test.mjs", "dock-layout.test.mjs", "local-host.test.mjs", "drafts.test.mjs", "native-bridge.test.mjs"],
+        files: ["chat-core.test.mjs", "chat-restyle.test.mjs", "chat-web-bundle.test.mjs", "dock-layout.test.mjs", "local-host.test.mjs", "drafts.test.mjs", "native-bridge.test.mjs"],
     },
     // The hub is its own world — HPKE, certificates, sealed commands, the replay window — and thirteen files of it
     // sat in `core`, where "run the hub tests" meant running a hundred and twenty-three. Named for the same reason

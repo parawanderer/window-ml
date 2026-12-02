@@ -207,6 +207,13 @@ test("pyDetachedText says 'you expected ~N s' with expect_ms and 'no expect_ms w
     assert.match(without, /Output so far:\nx$/);
 });
 
+test("every python_exec Detached text carries the sign-in hint at the end of its own words, before the cell's output (docs/spec/ASYNC_CALLS.md, sign-in piece 3)", async () => {
+    const { SIGN_IN_HINT } = await import("../src/sw/sw-tasks.ts");
+    assert.ok(pyDetachedText("tabc123", 15_000, 45_000, "").endsWith(` ${SIGN_IN_HINT}`));
+    const withTail = pyDetachedText("tabc123", PY_LEASE_MS, null, "! First copy your one-time code: 1A2B-3C4D");
+    assert.ok(withTail.includes(` ${SIGN_IN_HINT}\nOutput so far:\n`), "the hint is the extension's text, never placed after the program's output");
+});
+
 // --- the kernel lock ---
 
 test("while a cell is detached pyKernelBusy names its task id; once the cell settles it is null again", T, async () => {
@@ -386,12 +393,36 @@ test("task tail sends PY_TAIL for the cell and returns the last `lines` lines un
     const c = await detached();
     tailAnswer = { running: true, text: "a\nb\nc\nd\n" };
     const before = sentOf("PY_TAIL").length;
-    const text = await taskAction(c.runId, { op: "tail", id: c.r.id, lines: 2 });
+    const a = await taskAction(c.runId, { op: "tail", id: c.r.id, lines: 2 });
+    assert.equal(a.cite, c.r.id, "the cell's output is cited under its task's id");
+    const text = a.content;
     assert.deepEqual(sentOf("PY_TAIL").slice(before), [{ type: "PY_TAIL", cell: c.id }]);
     assert.equal(text, pyTailText("a\nb\nc\nd\n", 2, 1e6).text);
     assert.equal(text, "stdout (last 2 lines so far):\nc\nd");
     tailAnswer = { running: true, text: "" };
     await done(c);
+});
+
+test("a registered secret only in the part of a cell's output the tail cut is scrubbed out of the stored whole: the value, the snapshot and a pipe view over it", T, async () => {
+    const { _setRegistryForTest } = await import("../src/sw/sw-secret-registry.ts");
+    const { readStoredText, claimValue } = await import("../src/sw/sw-values.ts");
+    const { runPipe } = await import("../src/pointers/text-pipe.ts");
+    _setRegistryForTest([{ name: "PLUG_PASSWORD", value: "REALSECRET-4b1d-77" }]);
+    try {
+        const c = await detached();
+        tailAnswer = { running: true, text: ["pw=REALSECRET-4b1d-77", ...Array.from({ length: 40 }, (_, i) => `row${i}:${"q".repeat(400)}`)].join("\n") + "\n" };
+        const a = await taskAction(c.runId, { op: "tail", id: c.r.id, lines: 41 });
+        assert.equal(typeof a.textValue, "string", "the tail was cut, so the whole was stored");
+        assert.ok(!a.content.includes("pw="), "the secret's line is only in the cut part, so only the stored whole could hold it");
+        await claimValue(a.textValue, c.runId);
+        const whole = await readStoredText(a.textValue, c.runId);
+        assert.ok(whole.includes("pw="), "positive control: the stored whole holds the cut line");
+        assert.ok(!whole.includes("REALSECRET"), `the stored whole (the pointer's value) is scrubbed: ${whole.slice(0, 120)}`);
+        assert.ok(!a.content.includes("REALSECRET"), "and the snapshot (:out)");
+        assert.ok(!runPipe(whole, "grep pw=").includes("REALSECRET"), "and a pipe view over the value");
+        tailAnswer = { running: true, text: "" };
+        await done(c);
+    } finally { _setRegistryForTest([]); }
 });
 
 test("task tail on a cell the offscreen document no longer runs answers 'It has just ended…'", T, async () => {
@@ -877,7 +908,7 @@ test("hydrate: a running py row is attached again with the kernel locked, cancel
     await nextTurn(c.runId);
     assert.match(pyKernelBusy(c.runId), new RegExp(`task ${c.r.id} is still running`), "the kernel lock is taken again");
     tailAnswer = { running: true, text: "line1\nline2\n" };
-    assert.match(await taskAction(c.runId, { op: "tail", id: c.r.id, lines: 5 }), /line2/);
+    assert.match((await taskAction(c.runId, { op: "tail", id: c.r.id, lines: 5 })).content, /line2/);
     cancelHow = "interrupted";
     const b = sent.length;
     assert.match(await taskAction(c.runId, { op: "cancel", id: c.r.id }), /interrupted \(KeyboardInterrupt\)/);

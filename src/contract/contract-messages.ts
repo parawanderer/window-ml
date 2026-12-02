@@ -460,6 +460,8 @@ export interface PageToolEnvelope {
     textChars?: number;
     /** Where a scrub inside the tool cut (ToolResult.redactions). Same trust as `textValue`. */
     redactions?: import("../secret-registry").RedactionCut[];
+    /** Mint and name this step's pointer (ToolResult.cite). Same trust as `textValue`. */
+    cite?: string;
 }
 
 /** A resumable chat session persisted to chrome.storage.local for { save: true }
