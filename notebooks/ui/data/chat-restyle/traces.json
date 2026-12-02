@@ -1,6 +1,6 @@
 {
-  "commit": "4804d2acf43590f5aa1af25c9d56958855060902",
-  "extracted_at": "2026-12-02T09:25:47+00:00",
+  "commit": "5600536f6d342947add07a6668f146f14519b5a0",
+  "extracted_at": "2026-12-02T09:59:18+00:00",
   "rows": [
     {
       "big_recalcs": 36,
@@ -35,6 +35,6 @@
   ],
   "source": {
     "dumps": "tr/<build>-trace-<ts>.json",
-    "spec": "zz-measure-two-execs.spec.mjs with E2E_TRACE=1, 4x"
+    "spec": "notebooks/ui/measure-two-execs.spec.mjs with E2E_TRACE=1, 4x"
   }
 }

@@ -46,7 +46,7 @@ import { DockFrame, type DockPanel } from "./dock";
 import type { ChatExtras } from "./extras";
 import { clientUi, lightboxSrc, type ClientPlatform } from "./platform";
 import { PageChip, PagePick } from "./page-chip";
-import { FilesButton, FilesPanel, filesOpen, loadFilesOpen } from "./files-panel";
+import { FilesButton, filesButtonShown, FilesPanel, filesOpen, loadFilesOpen } from "./files-panel";
 import { SessionList } from "./session-list";
 import { useNarrow } from "./narrow";
 import { keepsFollow, pinGlide } from "./pin-glide";
@@ -503,7 +503,7 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
     // WHAT SHARES THE TOP-RIGHT CORNER, as classes on this element rather than `:has()` rules on it: a `:has` anchored
     // here is re-matched on every insert under it and restyles the whole transcript (docs/dev/chat-page.md, Traps).
     const corner = bare && !native;
-    const cornerFiles = corner && !!store.filesCount.value.get(sessionKey);   // the test FilesButton draws by
+    const cornerFiles = corner && filesButtonShown(store, sessionKey);
     const waitingBar = !native && waiting && (gateAway || !calm.value);
     return (
         <main class={`chat-main${filesShown ? " files-open" : ""}${corner ? " has-corner" : ""}${cornerFiles ? " has-corner-files" : ""}${waitingBar ? " has-waiting" : ""}`} data-rev={r} data-session={sessionKey}>

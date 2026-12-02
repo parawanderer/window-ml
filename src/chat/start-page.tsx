@@ -10,7 +10,7 @@
 //
 // Rendered by capability like the rest: only the kinds some runtime offers and this client may start, the "where"
 // only on a runtime with tabs, and nothing at all (the old sentence) when nothing can be started.
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { FileProgress, ModelChoice, RuntimeInfo } from "../session/session-host";
 import { loadDraft, loadDraftFiles, loadDraftImages, saveDraft, saveDraftFiles, saveDraftImages } from "../sidebar/drafts";
@@ -53,10 +53,13 @@ export function useHeldTrue(on: boolean, ms: number): boolean {
     return on || held;
 }
 
+/** How many StartFields are mounted: a count, not a flag, so a second one mounting, or one unmounting after another
+ * mounted, never leaves it wrong. */
+const startFields = signal(0);   // state: ui — mirrors how many StartFields are mounted
 /** Whether the start page's dot field is drawn: the page root takes `start-field` from it, so the list and the rail
  * frost over the field. A class the component sets, never `.chat:has(.chat-start-field)`, which re-matched against
  * the whole page on every insert and restyled all of it (docs/dev/chat-page.md, Traps). */
-export const startFieldShown = signal(false);   // state: ui — mirrors whether StartField is mounted
+export const startFieldShown = computed(() => startFields.value > 0);
 
 /**
  * The dot field behind the start page (start-field.ts), calm around the box `boxOf` finds. A canvas fixed over the
@@ -67,7 +70,7 @@ export const startFieldShown = signal(false);   // state: ui — mirrors whether
  */
 function StartField({ boxOf }: { boxOf: () => Element | null }) {
     const canvas = useRef<HTMLCanvasElement>(null);
-    useLayoutEffect(() => { startFieldShown.value = true; return () => { startFieldShown.value = false; }; }, []);
+    useLayoutEffect(() => { startFields.value++; return () => { startFields.value--; }; }, []);
     useEffect(() => (canvas.current ? startField(canvas.current, boxOf, (t) => onOpenGround(t, ".chat-start-page")) ?? undefined : undefined), []);
     return <canvas class="chat-start-field" ref={canvas} aria-hidden="true" />;
 }

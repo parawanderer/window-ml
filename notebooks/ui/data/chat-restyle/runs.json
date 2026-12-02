@@ -1,6 +1,6 @@
 {
-  "commit": "4804d2acf43590f5aa1af25c9d56958855060902",
-  "extracted_at": "2026-12-02T09:25:46+00:00",
+  "commit": "5600536f6d342947add07a6668f146f14519b5a0",
+  "extracted_at": "2026-12-02T09:59:18+00:00",
   "rows": [
     {
       "build": "base",
@@ -1005,7 +1005,7 @@
   ],
   "source": {
     "dumps": "ab/<build>-<cpu>x-<ts>.json",
-    "spec": "zz-measure-two-execs.spec.mjs (E2E_CPU, E2E_DIST, E2E_DUMP)",
+    "spec": "notebooks/ui/measure-two-execs.spec.mjs (E2E_CPU, E2E_DIST, E2E_DUMP)",
     "window_ms": 1500
   }
 }

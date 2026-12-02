@@ -3906,7 +3906,9 @@ button.ui-step-now:hover { background: var(--panel-2); color: var(--fg); }
    toolbar steps aside while it is open. */
 .code-block:focus { outline: none; }
 .code-block:focus-visible { outline: 1px solid var(--fg-faint); outline-offset: 1px; }
-.code-block:has(> .code-find) > .code-tools, .code-block:has(> .code-find) > .code-body > .code-tools { display: none; }
+/* `finding` is set with the find bar (render-panel.tsx), not read with `:has(> .code-find)`: a `:has` on a code block was re-matched
+   as the block's lines changed and restyled the whole block (docs/dev/chat-page.md, Traps). */
+.code-block.finding > .code-tools, .code-block.finding > .code-body > .code-tools { display: none; }
 /* The find bar's holder: a ZERO-HEIGHT sticky row, so the bar stays in view while you read further down a block
    taller than the panel, and takes no room from the code. The bar itself is positioned inside it as usual. */
 .code-find { position: sticky; top: 4px; height: 0; z-index: 4; }
