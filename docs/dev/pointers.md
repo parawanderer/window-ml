@@ -302,6 +302,11 @@ call; in a survey the worker reads the value store itself), and `DerefText` hand
   a string): a survey re-pipes through `ml.dereference`. `tests/isolated-pointer.test.mjs` holds the four paths to the
   same values and errors.
 
+**Proposed, not built: views a template draws from a pointer** ([`PROVENANCE_TEMPLATES.md`](../spec/PROVENANCE_TEMPLATES.md),
+2026-12-02). The model compiles a template against a pointer, the worker checks it against the value, and an answer
+embeds the view by id; every value drawn is copied by the worker and marked as data. It reuses the pointer, its claim
+rules and the path stage of the pipe dialect, not the rest of the dialect.
+
 ## Traps
 
 - **`PIPE_CMDS` is the single source for every description of the pipe dialect.**
