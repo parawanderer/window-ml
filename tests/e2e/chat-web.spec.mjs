@@ -880,7 +880,12 @@ test("desktop: a run whose page has gone offers a resume instead of a composer, 
     // resuming takes no turn.
     await expect(page.locator(".chat-dialog .tp-pill-tab")).toContainText("The front page");
     await expect(page.locator('[data-field="text"]')).toHaveCount(0);
-    // What it will lose is said BEFORE it happens, not reported in the transcript after.
+    // What it will lose is one press away BEFORE it happens, not drawn by default: the info control opens it.
+    await expect(page.locator('[data-field="lost"]')).toBeHidden();
+    const info = page.locator(".chat-dialog-title .appr-info");
+    await expect(info).toHaveAttribute("aria-expanded", "false");
+    await info.click();
+    await expect(page.locator('[data-field="lost"]')).toBeVisible();
     await expect(page.locator('[data-field="lost"]')).toContainText("approval grants");
 
     await page.locator(".chat-dialog .tp-pill-tab").click();

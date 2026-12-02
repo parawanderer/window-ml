@@ -22,7 +22,8 @@ import { mayStart } from "./grants";
 import { NO_TAB_TIP, TabPicker } from "./tab-picker";
 import { blankStartState } from "./blank-start";
 import { BlankStartDialog } from "./blank-start-dialog";
-import { IconWarn } from "../sidebar/icons";
+import { IconInfo, IconWarn } from "../sidebar/icons";
+import { cursorTipOn } from "../sidebar/ui-kit";
 import { lastTargets, rememberTarget, type RememberedTarget } from "./view-mode";
 
 /** What a new session can be. */
@@ -252,10 +253,14 @@ export function useTargetPick(store: ChatStore, rt: RuntimeInfo | undefined, ena
     };
 }
 
+/** What a resumed or attached run keeps and loses: the resume dialog's info tip, and its description. */
+const RESUME_CARRIES = "The same run, not a new one: it keeps its hash and its history, and carries straight on from what it had said, on the page you pick. It does not carry over live references to elements on the old page, that page's state, cached fetches, tools a page script defined, or approval grants: consent belongs to the tab it was given in, and is asked again. The run's own policies (a URL you said to remember) come with it.";
+
 /**
  * Pick a saved run back up on a page. The same WHERE the start form asks, with the message taken out: resuming takes
- * no turn, so there is nothing to type. What it will LOSE is said before it happens rather than reported after — the
- * runtime writes the same list into the transcript, and a person deciding where to resume wants it first.
+ * no turn, so there is nothing to type. What it will LOSE is one hover or press away on the info control, before it
+ * happens rather than reported after: the runtime writes the same list into the transcript. It is not drawn by default,
+ * since a paragraph read on every resume stops being read.
  *
  * It is a DIALOG over the session rather than a screen replacing it: this is a question about the run you are reading,
  * and the form used to take the transcript away to ask it — so deciding meant leaving, and changing your mind meant
@@ -274,6 +279,7 @@ export function ResumeSession({ store, rt, session, onResumed, onCancel, extras,
     attach?: boolean;
 }) {
     const [busy, setBusy] = useState(false);
+    const [why, setWhy] = useState(false);
     // The budget it carries on with. A resume that re-homes a run and leaves it stopped is two presses for one
     // intention — you came here to make it go — so the form asks how far, and the answer is what makes it go.
     const [steps, setSteps] = useState<number>(STEP_BUDGETS[1]);
@@ -298,7 +304,13 @@ export function ResumeSession({ store, rt, session, onResumed, onCancel, extras,
     };
     return (
         <Dialog onClose={onCancel} labelledBy="chat-res-h" describedBy="chat-res-p" wide>
-            <h2 id="chat-res-h">{attach ? "Pick a tab" : "Resume this run"}</h2>
+            {/* What carries over is behind the info control: hover says it, a press (a phone has no hover) opens it
+                under the picker. The dialog's description is the same text, so a screen reader still hears it. */}
+            <div class="chat-dialog-title">
+                <h2 id="chat-res-h">{attach ? "Pick a tab" : "Resume this run"}</h2>
+                <button type="button" class="appr-info" aria-label="What carries over" aria-expanded={why} aria-controls="chat-res-p"
+                    {...cursorTipOn(RESUME_CARRIES)} onClick={() => setWhy(!why)}><IconInfo /></button>
+            </div>
             {/* `inline`, not `fields`: the same pickers the start page uses, with the page's own icon on a tab and the
                 group rail down its list. The `fields` pair is a native `<select>` each, which reads as a different
                 product's form the moment it sits beside them. */}
@@ -326,13 +338,7 @@ export function ResumeSession({ store, rt, session, onResumed, onCancel, extras,
                         ))}
                     </div>
                 </div>}
-                <p id="chat-res-p" class="chat-resume-lost" data-field="lost">
-                    The same run, not a new one: it keeps its hash and its history, and carries straight on from what
-                    it had said, on the page you pick. It does not carry over live references to elements on the old page,
-                    that page's state, cached fetches, tools a page script defined, or approval grants: consent
-                    belongs to the tab it was given in, and is asked again. The run's own policies (a URL you said to
-                    remember) come with it.
-                </p>
+                <p id="chat-res-p" class="chat-resume-lost" data-field="lost" hidden={!why}>{RESUME_CARRIES}</p>
             </div>
             <div class="chat-dialog-actions">
                 <button class="btn" onClick={onCancel}>Cancel</button>
