@@ -2,8 +2,8 @@
 
 How a call that outlives its turn is built today. What each mode SHOULD do, the open questions and the rulings live in
 [`docs/spec/ASYNC_CALLS.md`](../spec/ASYNC_CALLS.md); this file holds only what the code does, and grows with each
-slice. Built so far: mode 1 (the escalation lease) on `ml.sh` and on `python_exec`. Not built: mode 1 on `exec`, modes 2
-and 3.
+slice. Built so far: mode 1 (the escalation lease) on `ml.sh` and on `python_exec`, and a pointer on a running task's
+tail. Not built: mode 1 on `exec` and on a fetch, modes 2 and 3.
 
 ## Two tiers, two kinds of executor
 
@@ -282,6 +282,28 @@ refresh the row. The person's release is the `session.release` command (`session
 yet (the chat page's Stop sends `session.cancel`): this browser's own pages only (`from.via`; a hub device is
 `forbidden`), `conflict` while a turn runs, reason `person`. Tests: `tests/release.test.mjs`
 (the bundle, with `loadBackground({ alarms: true })`), `tests/session-commands.test.mjs`.
+
+## A running task's tail gets a pointer (sign-in piece 1)
+
+A `task` tail of a RUNNING task answers with `cite: <task id>` (`ToolResult.cite`, `contract-agent.ts`), so the step
+mints a pointer although `task` is not citable, and names it with the same embed line `token: true` gets. Only
+OUTPUT is cited: an executor's `tail(lines, asked)` returns the program's output as a `TailAnswer` (`{ text, value?,
+chars? }`, `value` set only when a stream was cut) and its own notice ("it has just ended") as a plain string, and
+`taskAction` (`sw-tasks.ts`) sets `cite` only on the object. A tail of an ended task, `await` and `cancel` carry none.
+
+`cite` reaches the loop through the same hops as `textValue`: `tool-exec.ts`, then the worker's run host
+(`sw-run-host.ts`). The loop (`agent-loop.ts`) honours it only for a name in `WORKER_BUILTINS` and not `meta.remote`,
+which does not cover a page-built run: there the worker delegates even a worker builtin's name (`task`,
+`python_exec`) to the page, and the page's answer passes the name check. The run host's gate is what stops it: it
+passes `cite` only on an envelope in `workerEnvelopes`, one the worker made itself. A cited
+result is never withheld as failed for an `Error:` line in it: that is the program's output. The pointer's `out` is
+the scrubbed text the model read, and `TokenValue.citeKey` is the task id. `lastCited` reuses the newest pointer
+with the same tool and key when the text is byte-identical, so a model polling a quiet program adds nothing to the
+store; any other text mints a new pointer, and an old one never changes.
+
+The person's answer draws an embed from the saved step's `token` and `result`, not from the token store, so it
+survives the pointer's eviction. Tests: `tests/task-tail-pointer.test.mjs`; the executors' side in
+`tests/sh-lease.test.mjs` and `tests/python-lease.test.mjs`.
 
 ## Traps
 

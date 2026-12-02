@@ -36,6 +36,7 @@ import { fileKindSaid, fileRef, fileSections, firstRead, isTextFile, LOOK_DOC_PA
 import { FILE_PREFIX } from "../pointers/token-prefixes";
 import type { PdfDoc } from "../pdf/pdf-read";
 import { CITABLE_TOOLS } from "../tools/tool-params";
+import { WORKER_BUILTINS } from "../tools/tool-registry";
 import { tableLiterals } from "../python/table-literals";
 import type { RedactionCut } from "../secret-registry";
 
@@ -57,6 +58,9 @@ export interface ToolRunResult { result: string; elements?: unknown[]; renderIn?
     /** Where a scrub inside the tool cut, offsets in `result` (ToolResult.redactions); the host sets it on the same terms
      *  as `textValue`. */
     redactions?: RedactionCut[];
+    /** Mint and name this step's pointer (ToolResult.cite); the host sets it on the same terms as `textValue`, and the loop
+     *  honours it only for a builtin the worker runs. */
+    cite?: string;
     /** How many registered values the scrub took out of what crossed into the step's script, per name (the worker sets
      *  it with `shCalls`). No position: the script decided what of it reached `result`. */
     strippedInside?: Record<string, number>; }
@@ -381,6 +385,23 @@ export interface AgentLoopOptions { tools: ToolMeta[]; maxSteps?: number | (() =
  */
 function cutNote(id: string, chars: number): string {
     return `\n[your copy is cut: @tool:${id} holds ${chars} chars of this output. Read further with dereference and a pipe (grep PATTERN, head -n N, tail -n N; lines A to B: head -n B | tail -n B-A+1) instead of running it again.]`;
+}
+
+/**
+ * The pointer a cited result reuses: the one LAST cited under the same tool and key (ToolResult.cite), when its snapshot is
+ * byte-identical to this one. Undefined when there is none or it differs, and the step mints its own.
+ * @param store the run's pointers
+ * @param tool the step's tool
+ * @param key the cite key (a task's id)
+ * @param out the snapshot the model is shown
+ */
+function lastCited(store: TokenStore, tool: string, key: string, out: string): string | undefined {
+    let last: TokenValue | undefined;
+    for (const v of store.all()) {
+        if (v.tool !== tool || v.citeKey !== key) continue;
+        if (!last || (v.seq ?? -1) > (last.seq ?? -1) || ((v.seq ?? -1) === (last.seq ?? -1) && v.t >= last.t)) last = v;
+    }
+    return last && last.out === out ? last.id : undefined;
 }
 
 // Live tool-output streaming: throttle the fan (a chatty loop can't flood the bus) and cap the accumulated
@@ -1236,8 +1257,13 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
             const revision = revisionOf(args);
             // misses a logged-then-failed call. Biasing toward "failed" is the safe direction: a false positive
             // just withholds a token (degrades to plain prose); a false negative would cite an ERROR as an answer.
+            // A `cite` (a tail of a running task) is a builtin the worker ran, asking that its snapshot be named: honoured
+            // only for one (WORKER_BUILTINS), so a site's, a remote or a delegated page tool cannot ask it (the run host
+            // also drops it off any envelope the worker did not make). Its text is the PROGRAM's output, where an
+            // `Error:` line is data (a CLI's own message beside a sign-in link), so the text test below does not withhold it.
+            const cite = typeof tr?.cite === "string" && tr.cite && WORKER_BUILTINS.has(call.name) && !meta?.remote ? tr.cite : undefined;
             const failed = blocked || stoppedMidCall
-                || /(^|\n)(Error:|Denied|Python error:)/.test(result)
+                || (!cite && /(^|\n)(Error:|Denied|Python error:)/.test(result))
                 || (tr?.renderOut?.type === "python-out" && !!tr.renderOut.error);
             // `token` is either `true` (opt in) or a SHORT LABEL the model writes for itself — a string is both
             // the opt-in and the name, so naming a pointer costs no extra field.
@@ -1261,22 +1287,29 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
             // server, so it has no `token` parameter for the model to opt in with either. Which would leave
             // the one kind of output pointers most exist for — large, expensive to reproduce, fetched from
             // off the machine — as the only kind that can never become one.
-            const citable = call.name !== DEREF_TOOL && (CITABLE_TOOLS.has(call.name) || !!meta?.remote || wantsToken || typeof tr?.textValue === "string") && !failed;
+            const citable = call.name !== DEREF_TOOL && (CITABLE_TOOLS.has(call.name) || !!meta?.remote || wantsToken || typeof tr?.textValue === "string" || !!cite) && !failed;
             // Seed the id from the GLOBAL seq (base + per-turn) so a multi-turn run never mints a colliding id
             // (turn 2's step 1 vs turn 1's step 1) that a citation would then resolve to the wrong, earlier step.
             // A PIPED dereference mints its own id (mintView) and has already registered it — carry that one
             // rather than minting a second, so the step the answer resolves to is the step that produced it.
             const mintedView = mintedViews.get(s);
             let heldChars: number | undefined;   // what the pointer holds past the model's copy, when it holds more
-            let tokenId = mintedView
+            // A cited result byte-identical to the LAST one cited under its key (a model polling a task's tail that has not
+            // moved) reuses that pointer: nothing new in the store, the same line shown.
+            const reused = !mintedView && cite && opts.toolTokens && opts.runHash ? lastCited(tokenStore, call.name, cite, result) : undefined;
+            let tokenId = mintedView ?? reused
                 ?? ((opts.toolTokens && opts.runHash && citable) ? toolToken(opts.runHash, (opts.seqBase ?? 0) + s) : undefined);
+            if (reused) {
+                if (typeof tr?.textChars === "number" && tr.textChars > result.length) heldChars = tr.textChars;
+                if (!tokenRenders.some((r) => r.id === reused)) tokenRenders.push({ id: reused, tool: call.name, render: tr?.renderOut, result });
+            }
             // The pointer carries the value's TYPE, taken from the render descriptor the step already produced —
             // so `dereference … | keys` on a DataFrame means its COLUMNS, without re-parsing a rendered grid.
             // A minted VIEW was already stored by mintView, with the label and kind that describe the
             // reduction. Re-noting it here would overwrite that with the dereference step's own result.
             // The render descriptor is the tool host's data (a page's envelope can carry any shape): a pointer that
             // cannot be described from it is not minted, and the step keeps its result (`threw`, phase "run").
-            if (tokenId && !mintedView) try {
+            if (tokenId && !mintedView && !reused) try {
                 const r = tr?.renderOut;
                 const df = r?.type === "python-out" ? r.df : undefined;
                 // Described through tableOf, so a POINTER to a table carries the same pandas surface a fetched
@@ -1316,7 +1349,7 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
                 const image = tr?.image
                     ?? (r?.type === "image" ? r.src : r?.type === "look" ? r.image : r?.type === "python-out" ? r.image : undefined);
                 const latex = r?.type === "python-out" && r.latex && r.value != null ? String(r.value) : undefined;
-                tokenStore.note({ id: tokenId, tool: call.name, kind, out: result, ...(full ? { full } : {}), ...(image ? { image } : {}), ...(latex ? { latex } : {}), ...(label ? { label } : {}), in: JSON.stringify(args), t: Date.now(), step, seq: (opts.seqBase ?? 0) + s, ...(tbl ? { table: tbl } : {}), ...(value ? { value } : {}) });
+                tokenStore.note({ id: tokenId, tool: call.name, kind, out: result, ...(full ? { full } : {}), ...(image ? { image } : {}), ...(latex ? { latex } : {}), ...(label ? { label } : {}), ...(cite ? { citeKey: cite } : {}), in: JSON.stringify(args), t: Date.now(), step, seq: (opts.seqBase ?? 0) + s, ...(tbl ? { table: tbl } : {}), ...(value ? { value } : {}) });
                 tokenRenders.push({ id: tokenId, tool: call.name, render: tr?.renderOut, result });   // → res.outputs (only if CITED)
             } catch (e) {
                 threw(call.name, "run", e);
@@ -1325,7 +1358,7 @@ export async function runAgentLoop(task: string, opts: AgentLoopOptions, deps: A
             // Not for a minted view: mintView appended its own line explaining what the reduction is, and
             // `dereference`'s `token` PARAMETER is the pointer being READ, so `wantsToken` is true for every
             // call — which would staple a second, contradictory citation instruction onto the same result.
-            const embedLine = (tokenId && wantsToken && !mintedView)
+            const embedLine = (tokenId && (wantsToken || !!cite) && !mintedView)
                 ? `\n\n[output token @tool:${tokenId} — EMBED this exact output in your final answer with image syntax: ![label](@tool:${tokenId}:out) (use ":in" for the call/code). It expands in place; don't retype it.]`
                 : "";
             // A CUT copy says where the rest is, on the result itself (`cutNote`).

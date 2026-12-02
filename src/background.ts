@@ -203,11 +203,12 @@ setNoTabReader(runHasNoTab);
 
 // TEST-ONLY (SW realm only): detach a task of a run by hand, as an executor does, and get its id and a function that ends
 // it with an outcome. A test of what a FINISHED task does (starts a turn, parks, shows on the session's row) needs one without driving ml.sh or Python.
-(globalThis as unknown as { __mlDetachTaskForTest?: unknown }).__mlDetachTaskForTest = (runId: string, tool = "ml.sh"): { id: string; finish: (o: Partial<TaskOutcome>) => void; read: () => Promise<unknown> } => {
+// `output`, when given, is what its `task tail` reads as the program's output so far (a cited snapshot); absent, it has no tail.
+(globalThis as unknown as { __mlDetachTaskForTest?: unknown }).__mlDetachTaskForTest = (runId: string, tool = "ml.sh", output?: string): { id: string; finish: (o: Partial<TaskOutcome>) => void; read: () => Promise<unknown> } => {
     let end!: (o: TaskOutcome) => void;
     const settled = new Promise<TaskOutcome>((res) => { end = res; });
     const id = detachTask(runId, { tool, startedMs: Date.now(), leaseMs: 15_000, expectMs: null,
-        exec: { cancel: async () => ({ confirmed: true, text: "cancelled" }), tail: () => null, tailAbsent: "no tail", settled } });
+        exec: { cancel: async () => ({ confirmed: true, text: "cancelled" }), tail: () => (output === undefined ? null : { text: output }), tailAbsent: "no tail", settled } });
     return { id, finish: (o) => end({ status: "done", text: "finished", result: null, ...o }), read: () => taskAction(runId, { op: "await", id }) };
 };
 // TEST-ONLY (SW realm only): the popup's "Stop all agent runs" (CANCEL_ALL_RUNS), plus every in-flight page-made model

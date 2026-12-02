@@ -241,8 +241,12 @@ test("a detached cell that printed the API key returns it through neither the de
     // Control: the instrument's ring really held the key, so the assertions above measured a scrub.
     assert.ok(pyTailText(tailAnswer.text, 20, 1e6).text.includes(KEY), "positive control: the ring held the key");
     const tail = await taskAction(c.runId, { op: "tail", id: c.r.id, lines: 20 });
-    assert.equal(typeof tail, "string");
-    assert.ok(!tail.includes(KEY), `task tail carried the API key: ${JSON.stringify(tail)}`);
+    // A RUNNING task's tail answers an object `{ content, cite }` (#2238: the loop mints a pointer to the snapshot and
+    // names it to the model); a notice is still a string. The scrub's property is the same on both paths: the hosted
+    // cell's key is in neither the answer the model reads nor anything else the tail carries.
+    const text = typeof tail === "string" ? tail : tail.content;
+    assert.ok(!text.includes(KEY), `task tail carried the API key: ${JSON.stringify(tail)}`);
+    assert.ok(!JSON.stringify(tail).includes(KEY), `task tail's own fields carried the API key: ${JSON.stringify(tail)}`);
     tailAnswer = { running: true, text: "" };
     c.resolve({ out: "ok" });
     await until(() => c.inbox().length > 0);

@@ -886,8 +886,27 @@ function protectedChangedOf(v: unknown): HostProtectedChange[] | null {
 }
 
 /**
+ * How many bytes at the end of a cut are the start of a UTF-8 character the cut split: 0 to 3. A cut head stops
+ * before them, so it shows no replacement character for a cut the program did not make, and a read from its note's
+ * offset starts on the character's first byte.
+ * @param bytes the bytes up to the cut
+ * @returns the length of the incomplete sequence at their end, 0 when they end on a whole character
+ */
+export function utf8CutTail(bytes: Uint8Array): number {
+    for (let i = 1; i <= Math.min(3, bytes.length); i++) {
+        const c = bytes[bytes.length - i];
+        if ((c & 0xc0) === 0x80) continue;   // a continuation byte: look further back for its lead
+        if (c < 0xc0) return 0;              // ASCII ends a whole character
+        const need = c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : 2;
+        return need > i ? i : 0;
+    }
+    return 0;
+}
+
+/**
  * A stream's head as text: UTF-8 when it is text, a one-line note when it is binary (the bytes are never decoded as
- * text for the model).
+ * text for the model). A cut head stops before a character the cut split, and its note's first number is the raw
+ * offset where its text ends, so `ml.sh.read` from there gives the rest with nothing skipped or doubled.
  * @param bytes the first bytes the host held
  * @param size the stream's whole size
  * @returns the text, and whether it is all of the stream
@@ -895,10 +914,10 @@ function protectedChangedOf(v: unknown): HostProtectedChange[] | null {
 export function headText(bytes: Uint8Array, size: number): { text: string; complete: boolean } {
     const kind = binaryKind(bytes);
     if (kind) return { text: `[binary output: ${kind}, ${size} bytes]`, complete: false };
-    // A cut can land inside a multi-byte character: the decoder's replacement there is the cut, not the program's.
-    const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
     const complete = bytes.length >= size;
-    return { text: complete ? text : `${text}… [first ${bytes.length} of ${size} bytes]`, complete };
+    const kept = complete ? bytes : bytes.subarray(0, bytes.length - utf8CutTail(bytes));
+    const text = new TextDecoder("utf-8", { fatal: false }).decode(kept);
+    return { text: complete ? text : `${text}… [first ${kept.length} of ${size} bytes]`, complete };
 }
 
 /**

@@ -45,6 +45,26 @@ export function holdsShownMarker(text: string): boolean {
     return SHOWN_MARKERS.some((m) => text.includes(m));
 }
 
+/**
+ * Where each marker {@link scrubSecrets} writes ends in a text it scrubbed: the GitHub token's and each config field's
+ * put (the model filter's `([model filter])` form included), and the registry's bare `[REDACTED]`, which its cuts do not
+ * list. Found by the marker's text, so a program that printed the same words counts too: a caller asking "did a
+ * replacement end after here?" errs toward yes. The registry's named markers are not here; `scrubRegistry` reports
+ * where it cut.
+ * @param text the scrubbed text
+ * @returns the end offsets, in any order
+ */
+export function scrubMarkerEnds(text: string): number[] {
+    const ends: number[] = [];
+    for (const m of [GITHUB_TOKEN_PUT, SERVER, PRICES, API_KEY_PUT, MODEL_FILTER_PUT, "[REDACTED]"]) {
+        for (let i = text.indexOf(m); i >= 0; i = text.indexOf(m, i + 1)) {
+            const end = i + m.length;
+            ends.push(m === MODEL_FILTER_PUT && text[i - 1] === "(" && text[end] === ")" ? end + 1 : end);
+        }
+    }
+    return ends;
+}
+
 /** The longest text `GITHUB_TOKEN` matches: `github_pat_` and 255 characters. */
 export const GITHUB_TOKEN_MAX = 266;
 

@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { credentialFor, factsFlavour, flavourReplan, manifestSha256, parseShRun, planSpawn, shFacts, shCardLines, headText, shOut, shResult, wireCodeOf, manifestFor, SHIPPED_MANIFESTS, ShRefused, SH_LIMITS, envelopeFor, envelopeMismatch, envelopeText, protectedChangesText, shOutcome, shOutcomeLines, SH_CHANGES_SHOWN, unaskedCalls, unaskedLines, isTildeArg, tildeLines, hiddenSecretsLines, SH_HIDDEN_SHOWN } from "../src/shell/sh-call.ts";
+import { credentialFor, factsFlavour, flavourReplan, manifestSha256, parseShRun, planSpawn, shFacts, shCardLines, headText, utf8CutTail, shOut, shResult, wireCodeOf, manifestFor, SHIPPED_MANIFESTS, ShRefused, SH_LIMITS, envelopeFor, envelopeMismatch, envelopeText, protectedChangesText, shOutcome, shOutcomeLines, SH_CHANGES_SHOWN, unaskedCalls, unaskedLines, isTildeArg, tildeLines, hiddenSecretsLines, SH_HIDDEN_SHOWN } from "../src/shell/sh-call.ts";
 import { HostClient, HostError, hostTakesEnvelope, READ_CHUNK, bytesOf } from "../src/shell/host-protocol.ts";
 
 const S = { cwd: "/w" };
@@ -666,6 +666,54 @@ test("a stream's head is text when it is text, a note when it is binary, and say
     const bin = headText(new Uint8Array([0x7f, 0x45, 0x4c, 0x46, 0, 0, 1]), 7);
     assert.equal(bin.complete, false);
     assert.match(bin.text, /^\[binary output: .*, 7 bytes\]$/);
+});
+
+test("a cut head stops before a character the cut split, and its note's N is the raw offset where its text ends", () => {
+    const enc = new TextEncoder();
+    const euro = enc.encode("ab€");   // 2 + 3 bytes
+    for (const [cut, n] of [[5, null], [4, 2], [3, 2], [2, 2]]) {
+        const t = headText(euro.subarray(0, cut), 50);
+        if (n === null) assert.equal(t.text, "ab€… [first 5 of 50 bytes]");
+        else assert.equal(t.text, `ab… [first ${n} of 50 bytes]`, `cut at ${cut}`);
+        assert.ok(!t.text.includes("\uFFFD"));
+    }
+    // A whole output keeps what it ends with, a split character included: nothing follows it to complete it.
+    assert.deepEqual(headText(euro.subarray(0, 4), 4), { text: new TextDecoder().decode(euro.subarray(0, 4)), complete: true });
+});
+
+test("utf8CutTail: the bytes of a split character at a cut, for every character width and every cut inside it", () => {
+    const enc = new TextEncoder();
+    for (const ch of ["a", "é", "€", "𝄞"]) {   // 1, 2, 3 and 4 bytes
+        const b = enc.encode(`x${ch}`);
+        for (let cut = 1; cut <= b.length; cut++) {
+            const inside = cut - 1;   // bytes of ch before the cut
+            const want = inside === 0 || inside === b.length - 1 ? 0 : inside;
+            assert.equal(utf8CutTail(b.subarray(0, cut)), want, `${ch} cut ${inside} bytes in`);
+        }
+    }
+    assert.equal(utf8CutTail(new Uint8Array()), 0);
+});
+
+test("utf8CutTail on invalid bytes at a cut: 0 to 3, and never a valid character dropped", () => {
+    const cases = [
+        [[0x61, 0x80], 0, "a lone continuation byte"],
+        [[0x80, 0x80, 0x80, 0x80], 0, "continuation bytes with no lead"],
+        [[0xc3, 0xa9, 0x80], 0, "a whole é and a stray continuation"],
+        [[0x61, 0xc0], 1, "an overlong two-byte lead at the end"],
+        [[0x61, 0xc1, 0x80], 0, "an overlong pair: complete in length, left to the decoder"],
+        [[0x61, 0xf8], 1, "a lead past 0xF4"],
+        [[0xc3, 0xa9, 0xe2], 1, "a whole é, then a three-byte lead"],
+        [[0xf0, 0x9d, 0x84, 0x9e], 0, "a whole four-byte character"],
+    ];
+    for (const [bytes, want, what] of cases) {
+        const b = new Uint8Array(bytes);
+        const n = utf8CutTail(b);
+        assert.equal(n, want, what);
+        assert.ok(n >= 0 && n <= 3, what);
+        // What is kept decodes to the same characters it held before the cut, less only an incomplete tail.
+        const kept = new TextDecoder().decode(b.subarray(0, b.length - n));
+        assert.ok(new TextDecoder().decode(b).startsWith(kept.replace(/\uFFFD+$/, "")), what);
+    }
 });
 
 test("a stream the host could not keep is an error, and a truncated one is never complete", () => {

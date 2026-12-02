@@ -148,6 +148,12 @@ export function filesLabel(count: { attached: number; agent?: number }): { n: nu
     return { n, text: count.agent == null ? `${n} attached ${noun(n)}` : `${n} ${noun(n)}` };
 }
 
+/** Whether {@link FilesButton} draws for a session: the runtime has given it a file count. The session pane reads the
+ * same test to put `has-corner-files` on `.chat-main`, so the class and the button cannot disagree. */
+export function filesButtonShown(store: ChatStore, sessionKey: SessionKey): boolean {
+    return !!store.filesCount.value.get(sessionKey);
+}
+
 /**
  * The header button: the files icon and the session's file count, opening and closing the panel. Absent where the runtime
  * has not said (it answers `files.list` as unsupported, or has not answered yet).
@@ -156,8 +162,8 @@ export function filesLabel(count: { attached: number; agent?: number }): { n: nu
  * @gallery none needs a ChatStore that has been told a count
  */
 export function FilesButton({ store, sessionKey }: { store: ChatStore; sessionKey: SessionKey }) {
-    const count = store.filesCount.value.get(sessionKey);
-    if (!count) return null;
+    if (!filesButtonShown(store, sessionKey)) return null;
+    const count = store.filesCount.value.get(sessionKey)!;
     const { n, text } = filesLabel(count);
     const on = filesOpen.value;
     return (
