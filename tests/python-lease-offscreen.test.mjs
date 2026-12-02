@@ -33,7 +33,7 @@ globalThis.chrome = {
         sendMessage: (m) => { sentToWorker.push(m); return Promise.resolve(undefined); },
     },
 };
-const { CELL_STOP_KILLED } = await import("../src/offscreen.ts");
+const { CELL_STOP_KILLED, CELL_STOP_SWALLOWED, CELL_STOP_NO_CHANNEL } = await import("../src/offscreen.ts");
 const { HELD_RESULTS_MAX, HELD_RESULT_MS } = await import("../src/python/py-held-results.ts");
 const { PY_DETACHED_MAX_MS, PY_INTERRUPT_KILL_MS, PY_TAIL_RING_CHARS } = await import("../src/python/py-lease.ts");
 
@@ -124,28 +124,44 @@ test("PY_CANCEL interrupts the cell; a cell that answers in time is not killed a
     assert.equal(w.terminated, false);
 });
 
-test("PY_CANCEL kills the sandbox when the interrupt does not land in time, and says killed", async () => {
+test("PY_CANCEL kills the sandbox when the interrupt does not land in time, and says killed, with the interpreter never having looked", async () => {
     const { cell, w, answer } = await leased();
     const cancel = send({ type: "PY_CANCEL", cell });
-    assert.deepEqual(await cancel, { how: "killed" });
+    assert.deepEqual(await cancel, { how: "killed", why: "unread" }, "the flag still held 2 at kill time: a C call held the thread");
     assert.equal(w.terminated, true);
     const a = await answer;
     assert.equal(a.error, CELL_STOP_KILLED);
+    assert.match(a.error, /inside a C function/);
     assert.equal(a.stopped, "restarted");
 });
 
-test("a cell whose script swallowed the stop still ends at the backstop, and the message does not blame a C function", { todo: "open (2026-12-01): CPython's emscripten helper zeroes the interrupt slot when it READS it, and PyErr_SetInterruptEx raises nothing while the Python SIGINT handler is SIG_IGN/default or returns without raising (signalmodule.c:1898; the python-bench-stop probe made both shapes deterministic), so a script's own `signal.signal(SIGINT, SIG_IGN)` makes every Stop cost the namespace — and CELL_STOP_KILLED tells the person and the model it was 'most likely inside a C function'. The offscreen document owns the flag and can tell the two apart at kill time (still 2: the interpreter never looked, a C call; read to 0: consumed and not raised, the script's handler); the message must say which. Owner: flaky-ci" }, async () => {
+test("a cell whose script swallowed the stop still ends at the backstop, and the message names the swallowed SIGINT, not a C function", async () => {
     const { cell, w, answer } = await leased();
     const cancel = send({ type: "PY_CANCEL", cell });
     await tick();
     assert.equal(Atomics.load(w.flag, 0), 2, "SIGINT written into the cell's worker");
     Atomics.store(w.flag, 0, 0);   // the interpreter read it at its next periodic check: the helper zeroes before it decides
-    assert.deepEqual(await cancel, { how: "killed" }, "the cell still ends, at the backstop");
+    assert.deepEqual(await cancel, { how: "killed", why: "kept-running" }, "read and nothing raised: the script's own handler");
     assert.equal(w.terminated, true);
     const a = await answer;
     assert.equal(a.stopped, "restarted");
+    assert.equal(a.error, CELL_STOP_SWALLOWED);
     assert.match(a.error, /names are lost/, "the cost stays stated");
-    assert.doesNotMatch(a.error, /inside a C function/, `the message names no cause it does not know: ${a.error}`);
+    assert.match(a.error, /own SIGINT handling did not let KeyboardInterrupt out/, `the message names the cause it read: ${a.error}`);
+    assert.doesNotMatch(a.error, /inside a C function|C call held/, `a swallowed stop is not blamed on a C call: ${a.error}`);
+});
+
+test("a cell with no interrupt channel is killed at once, and its answer says there was no channel to read", async () => {
+    // A world without SharedArrayBuffer: no interrupt buffer is created for the worker or posted to it.
+    const Real = globalThis.SharedArrayBuffer;
+    globalThis.SharedArrayBuffer = undefined;
+    let cell, w, answer;
+    try { ({ cell, w, answer } = await leased()); } finally { globalThis.SharedArrayBuffer = Real; }
+    assert.equal(w.posts.some((p) => p.interruptBuffer), false, "nothing to write an interrupt into");
+    assert.deepEqual(await send({ type: "PY_CANCEL", cell }), { how: "killed", why: "no-channel" });
+    assert.equal(w.terminated, true);
+    const a = await answer;
+    assert.equal(a.error, CELL_STOP_NO_CHANNEL);
 });
 
 test("PY_CANCEL before the cell started interrupts it as it starts", async () => {
