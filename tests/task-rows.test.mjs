@@ -94,6 +94,7 @@ test("task count: sums background.running over the feed's runtime only; another 
     assert.equal(T.anyBackground(idx, "laptop"), true);
     assert.equal(T.otherRuntimeTasks(idx, "laptop"), true);
     assert.equal(T.anyBackground(new Map([["laptop:b", idx.get("laptop:b")]]), "laptop"), false);
+    assert.equal(T.anyBackground(new Map([["lab-box:c", idx.get("lab-box:c")]]), "laptop"), false, "another runtime's work draws no button");
     assert.equal(T.runtimeOfKey("a:b:c"), "a:b", "split on the LAST ':'");
 });
 

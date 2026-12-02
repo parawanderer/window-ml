@@ -118,10 +118,16 @@ test("stop all: a row that ended after the confirm opened is skipped, and not re
     const { page, errors } = await open("#/tasks");
     await page.getByRole("button", { name: "Stop all running" }).click();
     await expect(page.locator(".chat-dialog h2")).toHaveText("Stop 4 running tasks?");
-    await page.evaluate(() => { const r = globalThis.__chatTasks.rows.find((x) => x.id === "t8"); r.status = "done"; r.end = { ms: Date.now(), code: 0 }; });
+    await page.evaluate(() => {
+        const t = globalThis.__chatTasks;
+        const r = t.rows.find((x) => x.id === "t8"); r.status = "done"; r.end = { ms: Date.now(), code: 0 };
+        t.rows.unshift({ ...t.rows.find((x) => x.id === "t1"), id: "t-new", startedMs: Date.now() });   // started after the count was shown
+    });
     await expect(rowOf(page, "t8").locator(".task-status")).toHaveText("done", { timeout: 5000 });   // the next poll
+    await expect(rowOf(page, "t-new")).toHaveCount(1);
     await page.locator(".chat-dialog").getByRole("button", { name: "Stop", exact: true }).click();
     await expect.poll(() => calls(page)).toEqual(["t1", "t2", "t5"]);
+    expect(await calls(page), "a task that started after the count was shown is not stopped").not.toContain("t-new");
     await expect(page.locator(".task-report")).toHaveCount(0);
     expect(errors).toEqual([]);
     await page.close();
@@ -138,12 +144,22 @@ test("red-team: a summary, a gone session's title, the filter's input and an exi
             { ...base, id: "h1", summary: "<img src=x onerror=\"window.__pwned=1\"><b>bold</b>" },
             { ...base, id: "h2", summary: "[open](window-ml:tasks) and window-ml:s/laptop:3f9a0c21/summary/tasks and https://evil.example" },
             { ...base, id: "h3", summary: "‮exe.txt bidi override" },
+            { ...base, id: "h6", summary: "[open](https://evil.example) **b** $x$ `code`" },
             { ...base, id: "h4", status: "failed", end: { ms: Date.now(), code: "<i>2</i>" } },
             { ...base, id: "h5", owner: { session: "laptop:0ddba115", run: "r9", step: null, gone: true, title: "<a href=\"https://evil.example\">click</a>" } },
         ];
     });
-    await expect(page.locator(".task-row")).toHaveCount(5);
+    await expect(page.locator(".task-row")).toHaveCount(6);
     const list = page.locator(".chat-tasks");
+    // THE TIPS, hovered: a summary's tip is the same text, never Markdown (a string tip would go through mdInline).
+    for (const id of ["h1", "h2", "h3", "h6"]) {
+        await rowOf(page, id).locator(".task-sum").hover();
+        const tip = page.locator(".cursor-tip");
+        await expect(tip).toBeVisible();
+        await expect(tip.locator("a, strong, em, code, img, b, .katex, .md-addr")).toHaveCount(0);
+        expect(await tip.textContent()).toBe(await rowOf(page, id).locator(".task-sum").textContent());
+        await page.mouse.move(0, 0);
+    }
     await expect(list.locator(".task-sum img, .task-sum b, .task-sum a, .task-sum .md-addr, .task-group-head a, .task-status i")).toHaveCount(0);
     await expect(rowOf(page, "h1").locator(".task-sum")).toHaveText("<img src=x onerror=\"window.__pwned=1\"><b>bold</b>");
     await expect(rowOf(page, "h4").locator(".task-status")).toHaveText("failed", { useInnerText: true });
@@ -160,7 +176,7 @@ test("links never cancel: the run link and a session header open the session, an
     const { page, errors } = await open("#/tasks");
     await rowOf(page, "t1").locator("button.task-owner").click();
     await expect(page.locator(".chat-transcript")).toBeVisible();
-    expect(new URL(page.url()).hash).toBe(`#/s/${encodeURIComponent(WAITING)}`);
+    await expect.poll(() => new URL(page.url()).hash).toBe(`#/s/${encodeURIComponent(WAITING)}`);
     expect(await calls(page)).toEqual([]);
     expect(errors).toEqual([]);
     await page.close();
@@ -172,12 +188,14 @@ test("tasks tab: its address opens the session's summary on it; switching tabs a
     const { page, errors } = await open(`#/s/${encodeURIComponent(WAITING)}/summary/tasks`);
     const dlg = page.locator(".chat-dialog");
     await expect(dlg.getByRole("tab", { name: "Tasks" })).toHaveAttribute("aria-selected", "true");
+    const depth = await page.evaluate(() => history.length);
     await expect(dlg.locator(".task-row")).toHaveCount(4);
     await expect(dlg.getByRole("button", { name: "Stop all running" })).toHaveCount(0);
     await dlg.getByRole("tab", { name: "Summary" }).click();
     await expect.poll(() => new URL(page.url()).hash).toBe(`#/s/${encodeURIComponent(WAITING)}/summary`);
     await dlg.getByRole("button", { name: "Close" }).click();
     await expect.poll(() => new URL(page.url()).hash).toBe(`#/s/${encodeURIComponent(WAITING)}`);
+    expect(await page.evaluate(() => history.length), "a tab switch and a close replace the entry; Back does not reopen it").toBe(depth);
     await page.close();
     const p2 = await open(`#/s/${encodeURIComponent(CHAT)}/summary/tasks`);
     await expect(p2.page.locator(".chat-dialog .task-row")).toHaveCount(3);
@@ -190,6 +208,9 @@ test("tasks tab: its address opens the session's summary on it; switching tabs a
 test("tasks button: drawn only while a session of the feed's runtime reports background work, counting only its running", async () => {
     const { page, errors } = await open("");
     await expect(page.locator(".chat-tasks-btn")).toHaveCount(0);
+    await page.evaluate((x) => globalThis.__chatFake.updateSummary(x, { background: { running: 5, waiting: 0 } }), WATCHED);
+    await page.waitForTimeout(300);
+    await expect(page.locator(".chat-tasks-btn"), "another runtime's work draws no button").toHaveCount(0);
     await page.evaluate(([w, x]) => {
         globalThis.__chatFake.updateSummary(w, { background: { running: 2, waiting: 1 } });
         globalThis.__chatFake.updateSummary(x, { background: { running: 5, waiting: 0 } });
@@ -200,6 +221,71 @@ test("tasks button: drawn only while a session of the feed's runtime reports bac
     await expect(page.locator(".chat-tasks")).toBeVisible();
     await expect(page.locator(".task-others")).toHaveText("Tasks on other runtimes are not listed here.");
     expect(new URL(page.url()).hash).toBe("#/tasks");
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+// --- the feed: asked only while the list is on screen, and on this client's clock ---
+
+const listed = (page) => page.evaluate(() => globalThis.__chatTasks.listed);
+
+test("feed: nothing is asked while the document is hidden, and asking resumes when it is shown", async () => {
+    const { page, errors } = await open("#/tasks");
+    await expect(page.locator(".task-row")).toHaveCount(8);
+    await page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); });
+    const before = await listed(page);
+    await page.waitForTimeout(2600);
+    expect(await listed(page), "no poll while hidden").toBe(before);
+    await page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => false }); document.dispatchEvent(new Event("visibilitychange")); });
+    await expect.poll(() => listed(page)).toBeGreaterThan(before);
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+test("feed: a request in flight when the document hides schedules no next one when it answers", async () => {
+    const { page, errors } = await open("#/tasks");
+    await expect(page.locator(".task-row")).toHaveCount(8);
+    const first = await listed(page);
+    await page.evaluate(() => { const t = globalThis.__chatTasks; t.hold = new Promise((r) => { globalThis.__releaseList = r; }); });
+    await expect.poll(() => listed(page), { timeout: 5000 }).toBeGreaterThan(first);
+    await page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")); });
+    await page.evaluate(() => { globalThis.__chatTasks.hold = null; globalThis.__releaseList(); });
+    const held = await listed(page);
+    await page.waitForTimeout(2600);
+    expect(await listed(page), "the held request answered while hidden: no poll after it").toBe(held);
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+test("feed: nothing is asked once the list is gone: the summary closed, or the page left", async () => {
+    const { page, errors } = await open(`#/s/${encodeURIComponent(WAITING)}/summary/tasks`);
+    await expect(page.locator(".chat-dialog .task-row")).toHaveCount(4);
+    await page.locator(".chat-dialog").getByRole("button", { name: "Close" }).click();
+    await expect(page.locator(".chat-dialog")).toHaveCount(0);
+    let before = await listed(page);
+    await page.waitForTimeout(2600);
+    expect(await listed(page), "the tab unmounted: no poll").toBe(before);
+    await page.evaluate(() => { location.hash = "#/tasks"; });
+    await expect(page.locator(".task-row")).toHaveCount(8);
+    await page.evaluate(() => { location.hash = ""; });
+    await expect(page.locator(".chat-tasks")).toHaveCount(0);
+    before = await listed(page);
+    await page.waitForTimeout(2600);
+    expect(await listed(page), "the page left: no poll").toBe(before);
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+test("feed: elapsed is drawn on this client's clock when the runtime's runs behind it", async () => {
+    const { page, errors } = await open("#/tasks");
+    await expect(page.locator(".task-row")).toHaveCount(8);
+    await page.evaluate(() => {
+        const t = globalThis.__chatTasks, skew = -5 * 60_000;   // the runtime's clock is five minutes behind this one
+        t.skewMs = skew;
+        t.rows = [{ ...t.rows[0], id: "sk", startedMs: Date.now() + skew - 60_000 }];   // started a minute ago, by the runtime's clock
+    });
+    await expect(page.locator(".task-row")).toHaveCount(1);
+    await expect(rowOf(page, "sk").locator(".task-elapsed")).toHaveText(/^1m( \d+s)?$/);
     expect(errors).toEqual([]);
     await page.close();
 });
@@ -273,6 +359,7 @@ test("red-team: a model-written summary is text in its tip too — no link, no m
         const t = globalThis.__chatTasks, base = t.rows[0];
         t.rows = [{ ...base, id: "h1", summary: a }];
     }, HOSTILE_MD);
+    await expect(tab.page.locator('.chat-dialog .task-row[data-task="h1"]')).toHaveCount(1, { timeout: 5000 });   // the next poll
     const tabTip = tab.page.locator(".cursor-tip");
     await tab.page.locator(".chat-dialog .task-sum").hover();
     await expect(tabTip).toHaveCount(1);
