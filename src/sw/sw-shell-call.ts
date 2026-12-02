@@ -291,11 +291,11 @@ async function peekTail(h: ShellHost, id: string, lines: number, asked: boolean)
         const p = await h.client.peek(id, asked ? peekBytesFor(lines) : PEEK_DEFAULT_BYTES);
         if (!asked) return peekDetail(p, lines).text;
         const d = peekDetail(p, lines, ASKED_TAIL_CHARS);
-        if (!d.cut) return d.text;
+        if (!d.cut) return { text: d.text };
         // Scrubbed before it is stored: a pointer's value is read back as it was kept.
         const whole = (await forModel(d.whole)).text;
         const value = await storeText(whole, `task tail ${id}`).catch(() => undefined);
-        return value ? { text: d.text, value, chars: whole.length } : d.text;
+        return value ? { text: d.text, value, chars: whole.length } : { text: d.text };
     }
     catch (e) {
         if (e instanceof HostError && e.code === "UnknownId") return "It has just ended; its result arrives on its own.";
