@@ -75,7 +75,8 @@ file-backed answer to the re-approval tax for a HELPER is `lib/`
 imports"): the model saves the helper under `/files/lib/` with no approval, and a later cell that
 imports it stays free while it is inside the dialect, since the evaluator gates it where it runs.
 An idea, not built. It does not cover heap state (`ml.state` / `state`, DOM nodes, the per-run
-Python namespace), which is what item 3 of the sequencing still means.
+Python namespace), which is what item 3 of the sequencing still means. AMENDED 2026-12-03 (Shane:
+both stay): `lib/` does NOT replace the auto-approval of pure heap writes; both are kept.
 
 ## The JS/Python asymmetry (deliberate — don't force them to match)
 

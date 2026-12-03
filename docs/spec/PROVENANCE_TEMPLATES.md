@@ -41,11 +41,22 @@ Decided by Shane, 2026-12-03:
   COMPUTED. So a handle whose origin is the run's own code (the pointer an `exec` or `python_exec` step mints for its
   return value) draws COMPUTED ([A value the run's code made](#a-value-the-runs-code-made)), and a call of an
   `ml.dynamicTools` function made from code is a direct call ([Where origin attaches](#where-origin-attaches)).
+- Refining the ruling above: "The generic way to handle whether or not something is computed would be tracking the
+  provenance of objects in the REPL and marking them if they are edited." `ml.fetch` and later tools come through raw.
+  Two acceptance examples: `const json = ml.fetch("https://my-approved-json-site.com/thejson.json"); return json`
+  draws VERBATIM, and the same with `json.field = "new value";` before the `return` does not. The earlier ruling
+  stands as quoted; this one says how a value from code can still be "the output of a direct tool call"
+  ([A value the run's code made](#a-value-the-runs-code-made); the mechanism, PROPOSED, is
+  [Tracked in the REPL, verified by the worker](#tracked-in-the-repl-verified-by-the-worker-proposed)).
+- Marking is per field. In the second acceptance example `field` draws COMPUTED and every other field VERBATIM: the
+  original values keep their mark and only the changed ones lose it. Shane's reason: more freedom for the model, more
+  use for the person.
 - Clicking a marked value goes to where it came from, as an inline embed's click already goes to its step; the details
   are proposed ([Clicking a marked value](#clicking-a-marked-value)).
 
 Still open: the embed's surface form, where origin attaches when every tool is a function call, Python, a friendlier
-tip for a recognised expression, and shared templates other sessions depend on ([Open](#open)).
+tip for a recognised expression, shared templates other sessions depend on, and the size cap on a value the worker
+verifies ([Open](#open)).
 
 ## The invariant, and what a person may conclude
 
@@ -95,7 +106,9 @@ Slice 1 has two classes. Every node the interpreter draws carries one.
 A third class comes with computation, COMPUTED: the result of an expression WE evaluated over bound values. With it
 the order is VERBATIM < COMPUTED < LITERAL ([The lattice](#the-lattice)), three classes in all (decided 2026-12-03).
 In slice 1 only one place draws COMPUTED: a value the run's code made, passed to the
-function form ([A value the run's code made](#a-value-the-runs-code-made)).
+function form ([A value the run's code made](#a-value-the-runs-code-made)). From slice 8 such a value is decided per
+node: a subtree the worker verifies against a primitive call's value is VERBATIM, the rest COMPUTED
+([Tracked in the REPL, verified by the worker](#tracked-in-the-repl-verified-by-the-worker-proposed)).
 
 Two further markers are the host's, not classes: ABSENT, for an optional chain the value does not have (drawn as the
 word "absent" in the host's style, never as empty text or zero), and the instance frame itself.
@@ -116,6 +129,7 @@ that produce it.
 | 2 | The same, with the chain rooted at a `.map` parameter, resolving against the current element of the array the `.map` was called on | 8 with 10, inside 9 | 3 |
 | 3 | `src={chain}` on `Image` or `img`, where the chain resolves to an image the output carries (a pointer's image, or a `data:` URL in the value) | 6 with 10 | 2 |
 | 4 | `href={chain}` on `Link` or `a`, where the chain resolves to a string that parses as an http(s) URL; the whole string is the URL | 6 with 10 | 2 |
+| 5 | Any of rules 1 to 4 where the bound value came from the run's code (a cell's return, or a plain value passed to the function): the node is VERBATIM only where the worker's verdict for that node says so, with the verdict's call and source path as its origin; otherwise COMPUTED ([Tracked in the REPL, verified by the worker](#tracked-in-the-repl-verified-by-the-worker-proposed)) | as 1 to 4 | 8 |
 
 Every other admitted node kind produces a LITERAL (4, 5), structure only (1, 2, 3, 9, 11), or nothing (7, and `key`
 under 6). Nothing else makes a VERBATIM node. In particular there is no operator, no concatenation (`<Text>Region
@@ -347,22 +361,37 @@ registered secret's real value to the person today.
 ### A value the run's code made
 
 Decided by Shane, 2026-12-03: a value with no handle (a sum the code computed, an object it built) is drawn as
-COMPUTED, the class of [Computation](#computation-computed-expressions-slice-6). It is never VERBATIM, and it is not
-refused. Its tip links the `exec` step whose cell returned it, and shows that cell's source.
+COMPUTED, the class of [Computation](#computation-computed-expressions-slice-6). It is never VERBATIM by assertion, and
+it is not refused. Its tip links the `exec` step whose cell returned it, and shows that cell's source.
 
-The same holds for a handle whose origin is the run's own code: the pointer an `exec` or `python_exec` step mints for
-its return value. Under the tool form as written above, binding that pointer would mark as VERBATIM a value the model's
-code computed, so `return { total: "Refund approved" }` followed by a view would forge the mark. Such a handle binds,
-and draws exactly as a plain value does: COMPUTED, with the cell linked. Decided by Shane, 2026-12-03: "Anything that
-isn't the output of a direct tool call is computed." VERBATIM is the output of a direct call of a tool or primitive,
-read by the worker from its own copy; everything else the run's code hands to a view is COMPUTED.
+The same held, as first written, for a handle whose origin is the run's own code: the pointer an `exec` or
+`python_exec` step mints for its return value. Binding that pointer as a tool's output would mark as VERBATIM a value
+the model's code computed, so `return { total: "Refund approved" }` followed by a view would forge the mark. Decided by
+Shane, 2026-12-03: "Anything that isn't the output of a direct tool call is computed."
 
-The line runs at the handle, not at what the code did. A handle names a direct call's result as the worker holds it,
-so a view over that handle is VERBATIM whatever the code did to its own copy. An object the code changed and passed
-WITHOUT the handle, or one it built from parts of the result, is COMPUTED, even when every value in it came from the
-call. Shane's example of a value from code that clearly did not come from the model is the result of an
-`ml.dynamicTools` function called inside a cell: passed by its handle it is VERBATIM, with that call as origin
-([Where origin attaches](#where-origin-attaches)); its fields copied into a new object, it is COMPUTED.
+Refined the same day: "The generic way to handle whether or not something is computed would be tracking the
+provenance of objects in the REPL and marking them if they are edited." `ml.fetch` and later tools come through raw,
+and the two acceptance examples are:
+
+```js
+const json = ml.fetch("https://my-approved-json-site.com/thejson.json"); return json
+// draws VERBATIM
+
+const json = ml.fetch("https://my-approved-json-site.com/thejson.json"); json.field = "new value"; return json
+// field draws COMPUTED; every other field draws VERBATIM
+```
+
+The examples are quoted as written. `ml.fetch` returns a Promise (`injected.ts`), so a cell that runs needs `await`,
+and `json` is then the whole `FetchResult` (`contract-fetch.ts`), whose parsed body is its `json` field. Neither
+changes the rule.
+
+Per-field marking is decided too: in the second example the original values keep their mark and only the changed one
+loses it. Shane's reason: more freedom for the model, more use for the person.
+
+So the line no longer runs at the handle alone. A value that crosses back from the code is VERBATIM where, and only
+where, the worker finds it equal to its own copy of a direct call's value; it is COMPUTED elsewhere. The rule, its
+equality and its limits are PROPOSED in [Tracked in the REPL, verified by the worker](#tracked-in-the-repl-verified-by-the-worker-proposed). Until that slice
+is built, a value from code draws COMPUTED throughout, which is the earlier ruling's behaviour and never a false mark.
 
 A value from a cell is the WEAKER form of COMPUTED. A template expression is pure and evaluated by us, so the frame can
 re-evaluate it and its tip states exactly what produced the text. A cell has state and side effects (it read the page,
@@ -372,7 +401,8 @@ compute in the template (`{data.items.reduce((s, i) => s + i.units, 0)}`), not i
 template expression, so in slice 1 the cell form is the only route to a computed value in a view.
 
 A click on either form's mark goes to its source: a template expression's, or the cell and the line that made the
-value ([Clicking a marked value](#clicking-a-marked-value)).
+value ([Clicking a marked value](#clicking-a-marked-value)). A node the worker verified is VERBATIM, and its click goes
+to the call it equals.
 
 The parametricity statement is unchanged: such a value is made by code, so it belongs to the template's side of `T`,
 not to `v`, and the COMPUTED class says so on the page.
@@ -407,7 +437,140 @@ enclosing step) as origin, and the result object carries the token as `ShOut.tok
 read it as a handle. So the function's slice gives a mint to `ml.fetch` and to `ml.dynamicTools` both.
 
 An `exec` step's own return value, when it is not a handle, has origin "the run's code": the case of the previous
-subsection.
+subsection. A subtree of it that the worker verifies has the call it equals as its origin, as the next subsection
+proposes.
+
+### Tracked in the REPL, verified by the worker (PROPOSED)
+
+Proposed by the coordinator to carry the two rulings above. Nothing here is built.
+
+**The invariant.** Let `W(c)` be the value the worker holds for a primitive call `c` (the copy under a pointer the run
+may claim), and `W(c)[q]` its subtree at path `q`. Then:
+
+> A node of a value from code is drawn VERBATIM only if it equals, at the stated path, the value the worker holds for
+> the stated call. Its tip states the call `c` and the path `q`, and the text drawn is read from `W(c)[q]`.
+
+Three consequences follow, each intended. An edit undone before the `return` leaves the value equal, so it is VERBATIM.
+An equal value rebuilt by other means (a copy, a literal that happens to match) is VERBATIM, since the claim is
+equality, not history. And the worker draws its own copy, so the invariant of
+[The invariant, restated for code](#the-invariant-restated-for-code) still holds: no byte of a VERBATIM node passes
+through the run's code.
+
+**Why the mark cannot live in the REPL.** A cell runs in the same realm as the `ml` facade it called. Whatever mark
+the facade puts on a result (a field, a symbol, a hidden table), the cell can read it, copy it onto a value it made,
+or build a look-alike. So a mark kept in the REPL proves nothing. In the read-only dialect we own the interpreter and
+could track every write soundly; the spec still uses one rule for both, because an approved `exec` has no such
+interpreter and two rules would draw the same value two ways.
+
+**So the REPL gives a hint, and the worker checks it.** A hint is a pointer and a path: "this node came from `W(c)` at
+`q`". The REPL keeps hints as the code runs; they cross with the value; the worker trusts none of them. A forged or
+wrong hint only chooses what the worker compares against, and an unequal comparison draws COMPUTED.
+
+**The check, defined recursively.** A value `x` crosses back with a hint map `H` from paths in `x` to pairs `(c, q)`.
+Each node's EFFECTIVE hint is its own entry in `H` if it has one, else the one it inherits from its parent: a parent
+whose effective hint is `(c, q)` gives the child under key or index `k` the hint `(c, q·k)`; a parent with none gives
+none. A node's own entry takes precedence over the inherited one. Then for each node `n` with effective hint `h`:
+
+1. If `h = (c, q)`, the run may claim `c`, `W(c)` has a node at `q`, and `n ≡ W(c)[q]`: `n` is VERBATIM with origin
+   `(c, q)`, and so is everything under it, each with its own path below `q`. The check stops descending here.
+2. Otherwise, if `n` is an object or an array: `n` itself is ARRANGED (structure the code made), and each child is
+   decided by these same rules with its own effective hint.
+3. Otherwise (a scalar with no hint, or one unequal to its hinted value): `n` is COMPUTED, with the cell linked.
+
+The second acceptance example under this rule: the root's hint is the `ml.fetch` call at the empty path. The root is
+unequal (it has a key `field` the call's value lacks), so it is ARRANGED; each original key inherits `(c, key)` and is
+equal, so VERBATIM; `field` has no node in `W(c)`, so COMPUTED. The first example is equal at the root: VERBATIM whole.
+
+**Equality.** `≡` is defined on parsed JSON values, the form the value crosses in (below):
+
+- kinds must match: object, array, string, number, boolean, null;
+- objects: the same set of own keys (key order is not significant), and each value `≡`;
+- arrays: the same length, and elements `≡` in order (array order is significant);
+- strings: the same UTF-16 code units, with no Unicode normalisation;
+- numbers: the same IEEE double, compared with `===`. So `1.0` and `1` are equal (both parse to one double), and `-0`
+  equals `0`. The second is a judgement call: canonical JSON text draws both as `0`, and `JSON.stringify(-0)` writes
+  `0`, so the sign never crosses today. `NaN` and `Infinity` cannot occur in a parsed JSON value;
+- booleans and null: by identity.
+
+A value outside JSON (`undefined`, a function, a `Date`, a `Map`, `NaN`) cannot cross as JSON text: `JSON.stringify`
+drops it, turns it into `null`, or calls its `toJSON`, and the worker compares what crossed. If the transport ever
+becomes a structured clone, such a value is unequal to every JSON value, so COMPUTED. The comparison is against the
+whole value the worker holds for `c` (the value store's copy when the pointer holds a preview), never against a
+preview or the slice the model was shown. Where the worker holds only a cut copy, nothing past the cut verifies. Not
+checked: which copy the token store keeps for a large value, and whether the worker can read the value store at the
+moment of the check.
+
+**How a value crosses today** (read on main, 2026-12-03). A cell's return reaches the worker as JSON TEXT made by
+`JSON.stringify` in the cell's own realm, not as a structured clone: the main-world path in `tools.ts`
+(`JSON.stringify(result)`, then clipped), the CDP wrapper in `sw-cdp.ts` (`returnByValue` on a string the wrapper
+already stringified), and the isolated wrapper in `sw-isolated-exec.ts`. So getters and `toJSON` have run, and the cell
+could replace `JSON.stringify`. None of this weakens the check: the worker parses the text and compares the parsed
+value, the claim is about the value that crossed, and the drawn text is the worker's copy. On the main-world path the
+text is clipped at `UI_OUT_CAP` (12,000 characters, `contract-chat.ts`); a cut text does not parse, so the whole value
+is COMPUTED. Verification therefore needs the whole text to cross, up to a size cap that is open. An `ml.fetch`
+result is parsed in the WORKER (`sw-fetch.ts`, `out.json` for a body that was not truncated) and reaches the page
+through the content script's runtime message and a window message; the worker keeps no copy of it today, so the mint
+of [Where origin attaches](#where-origin-attaches) is what gives it a `W(c)`. Page-side, `derivedFetchFields`
+(`fetch-result.ts`) adds `markdown` to an html result and `table` to a csv one; a JSON result gains nothing. A whole
+html or csv `FetchResult` returned as is therefore differs from the worker's copy at the root, and its extra field is
+COMPUTED, which is correct. Not checked: whether Chrome serializes runtime messages by structured clone or by JSON.
+
+The hints cross beside the value as a list of entries (path in the returned value, pointer, source path), made by the
+cell's wrapper. The verdict is never answered to the cell or the page: the sidebar draws it, and the model sees only
+what a drawn embed tells it today. So the check is no oracle for the worker's copy.
+
+**Where the hints come from: three carriers, none chosen.**
+
+| Carrier | What it hints | Survives | Loses |
+| --- | --- | --- | --- |
+| A handle field on the result (`token`, as `ShOut.token` is for `ml.sh`) | the result object as a whole | JSON, a spread `{ ...r }`, copying the field onto another object | every value read out of the result; the field itself must be left out of the comparison |
+| An identity table: a `WeakMap` from every object and array in the result to `(c, q)`, filled at the call | every object and array in the result | property reads (`r.json.items`), the array methods that return the same element objects (`filter`, `slice`, `find`, `at`, `concat`, `toSorted`), and placing an element in a new object or array | a copy (`structuredClone`, `{ ...o }`, `JSON.parse(JSON.stringify(o))`): the copy has no entry, though a shallow copy's children keep theirs; every scalar |
+| A path-recording wrapper: a `Proxy` over the result that records each path read | the paths read during the cell | reads; for a returned scalar it can offer every recorded path whose value equals it | `structuredClone` throws on a `Proxy`; identity checks see the `Proxy`; every read pays for the record |
+
+A scalar has no identity in JavaScript, so neither of the first two carriers can tag one. Under them a scalar is
+hinted only by inheritance from a hinted container: `return r.json.total` alone, or `{ total: r.json.total }`, draws
+COMPUTED. Only the path-recording wrapper can hint a bare scalar, by offering the paths whose value equals it, a guess
+that the check makes safe (the next paragraph).
+
+**Small scalars.** A scalar such as `0`, `true` or `""` equals the value at many paths. A hint naming ANY path whose
+value equals the node yields a TRUE claim: the node equals the value at that path of that call, which is exactly what
+the mark says. The mark never says the code read the value from there. This is a property, and a red-team row pins it.
+
+**Where a verified value sits is the code's choice.** The mark claims "equals the value at path `q` of call `c`", and
+the tip states `q` and `c`. A value the code moved, filtered, sorted or regrouped keeps its mark with its SOURCE path,
+not its place in the returned value. A person can be misled by placement (a verified `412` under a key the code named
+`revenue`), and that is the limit a template already has: a slot beside a misleading LITERAL label. A red-team row
+asserts the tip shows the source path.
+
+**Structure the code made is the code's.** An ARRANGED node (a new object, a new array, a key the code named) is not a
+class: the keys of an arranged object draw unmarked, as labels do, and the frame says "arranged by the run's code" and
+links the cell, as [Sort, filter and slice](#sort-filter-and-slice) states a selection.
+
+**One rule for the whole value.** The same recursion decides a whole value, a single field and a composite of several
+calls' values; there is no separate per-field mode. Build order is a note only: comparing the root alone is the
+degenerate case of the recursion, and can ship first.
+
+**One mechanism for both crossings.** A value crosses back at two points: a cell's `return` (drawn through the `exec`
+step's own pointer, in a plain embed or a view bound to it) and the data argument of `ml.view.compile`. Both use this
+check. A bare token string passed to the function carries no value: the worker draws `W(c)` whole, the degenerate case
+where equality holds by construction. A result object passed to the function is a value like any other, so a field the
+code changed before the call draws COMPUTED. That replaces "reads only its handle field" in
+[The invariant, restated for code](#the-invariant-restated-for-code) once this slice is built.
+
+**Cost.** One walk of the returned value, with equality computed bottom-up so each node is compared once per distinct
+hint it is checked against; with consistent hints that is linear in the size of the returned value. The size cap on a
+value the worker verifies is open ([Open](#open)).
+
+**Relation to the classes.** Nothing is added to the lattice: a node is VERBATIM or COMPUTED, and ARRANGED is a frame
+statement like a selection, not a class. Parametricity is untouched: a template bound to a value from code still sees
+only its shape, and rule 5 of [the proof obligation](#the-interpreters-proof-obligation) takes each node's class from
+the worker's verdict, never from the template.
+
+**Prerequisites.** The mints for `ml.fetch` and `ml.dynamicTools` ([Where origin attaches](#where-origin-attaches)):
+without a `W(c)` there is nothing to compare against, and every hint fails closed to COMPUTED.
+
+**Python.** The same rule applies to a value a `python_exec` cell returns. Its carriers differ (Python objects have
+identity, small ints and some strings are shared), so its form is open, and it is not in the first slice.
 
 ### The shape of the function (PROPOSED)
 
@@ -762,7 +925,11 @@ const r = await ml.view.compile(template, ["@tool:3c9e41a"]);
 ```
 
 and a template bound to a value the code built, instead of the token, draws its values as COMPUTED, with the cell
-linked, never as VERBATIM.
+linked, until slice 8. From slice 8 each node is checked: a cell that fetched the report and returned
+`{ west: r.json.items.filter(i => i.units > 100) }` draws every kept row VERBATIM with its source path
+(`json.items[17]` of the `ml.fetch` call), the `west` key unmarked, and the frame says "arranged by the run's code";
+had the cell set `r.json.items[17].price = 0` first, that one price would draw COMPUTED and the rest of the row
+VERBATIM ([Tracked in the REPL, verified by the worker](#tracked-in-the-repl-verified-by-the-worker-proposed)).
 
 ### The hostile variant
 
@@ -804,7 +971,7 @@ no styling and no admitted element draws the mark's visual channel. The same tex
 | Exfiltration via URLs | a link or image could carry data to a host | a link opens only on a click, through a host-drawn confirm showing the whole URL (the pattern of [`ARTIFACTS.md`](ARTIFACTS.md)); an image never loads a remote URL, as `\| img` refuses one today; `href` is one member chain or one http(s) string literal, never a template literal or a concatenation. A LITERAL URL is model-written, so it is no different from a link in the model's prose today, which is why it is allowed; the rule that matters is that no URL mixes a literal with data. CSP and fetch behaviour are unchanged |
 | Hostile source data | a page or a site's own tool can return lies; VERBATIM means copied, not true | the frame names the tool, and a site's own tool is marked as the site's; bidi control characters in a slot are isolated (each VERBATIM span drawn in a `bdi` element, which is the host's, not a template's) |
 | LITERAL text flush against a slot | `<td>1{data.x}</td>` or `{data.n}<sup>6</sup>` reads as one number | the mark covers exactly the slot's span, and that is the whole defence ([HTML elements](#html-elements)) |
-| Values the run's code made | a plain value, or an `exec`/`python_exec` step's result, passed to the function | drawn COMPUTED, the tip linking the cell; the weaker form, since a cell cannot be re-evaluated ([A value the run's code made](#a-value-the-runs-code-made)) |
+| Values the run's code made | a plain value, or an `exec`/`python_exec` step's result, passed to the function | drawn COMPUTED, the tip linking the cell; the weaker form, since a cell cannot be re-evaluated ([A value the run's code made](#a-value-the-runs-code-made)). From slice 8 a node the worker verified is VERBATIM, and the mark then vouches for equality at the source path, not for where the code placed it ([Tracked in the REPL, verified by the worker](#tracked-in-the-repl-verified-by-the-worker-proposed)) |
 
 ## What is reused and what is new
 
@@ -816,7 +983,7 @@ no styling and no admitted element draws the mark's visual channel. The same tex
 | The rest of the pipe dialect | not reused: `PIPE_CMDS` (`text-pipe.ts`) includes `sed`, `grep`, `sort`, `uniq`, `wc` and `count`, which construct, select or derive. A view of a piped pointer is allowed; its frame says it is a view and names the pipe | |
 | Interpreter discipline | the read-only dialect's habits: a parser that is itself the whitelist, refusals as fields not text, caps that refuse rather than truncate silently ([`READONLY_EXEC_SPEC.md`](READONLY_EXEC_SPEC.md), and `readonly-exec.md`) | a separate closed grammar for the JSX structure, a subset of TSX |
 | Expression evaluation (slice 6) | the read-only dialect's one parser and one mediated `Evaluator`, run in a realm of its own as a policy is (`ReadonlyRealm`, `src/readonly-exec/policy.ts`; `evalPolicy`, `src/readonly-exec/policy-realm.ts`); its step budget and halting tests | the `view` realm and its declared subset, never a second evaluator ([The expression subset](#the-expression-subset)) |
-| Value tracking | the dialect's ownership rule decides who may WRITE an object; it does not track where a value came from | the VERBATIM/LITERAL class on every drawn node |
+| Value tracking | the dialect's ownership rule decides who may WRITE an object; it does not track where a value came from | the VERBATIM/LITERAL class on every drawn node; from slice 8 the REPL's hints and the worker's check by value |
 | Answer embeds | `splitAnswer`, the inert citation inside code, `TokenRef`, `TokBlock`, `PointerChip`, `cursorTipOn`; the inline embed's underline highlight (`.tok-inline`, `sidebar.css`) as the family of the COMPUTED mark | the `\| view:` form; the frame; the provenance view; the COMPUTED mark's own channel |
 | Tool declaration | `defineBuiltinTool` in the tool registry; the `TOOL_DETAILS` split | `compile_view` (realm worker, not gated, not citable), defined as one call of the function |
 | The function | the isolated world an exec of a worker-built run gets for `ml.sh`, `ml.fs` and `ml.current` (`execNames`, `EXEC_REASONS` in `exec-routing.ts`); `ShOut.token` as a handle a call returns | `ml.view.compile`; a handle argument read for its id only; a reason in the exec routing |
@@ -858,6 +1025,11 @@ A view id minted by a call from code is carried on the `exec` step whose cell ma
 hash and that step's seq plus a counter within the cell, so two calls in one cell differ. Not checked: whether the
 loop has such a per-cell counter today; `ml.sh` uses a random seed instead (`sw-shell-call.ts`), which is not
 deterministic across a replay.
+
+The verdict of [Tracked in the REPL, verified by the worker](#tracked-in-the-repl-verified-by-the-worker-proposed) (slice 8) is a NEW field on the
+origin record of the `exec` step's own pointer: a map from each verified node's path in the returned value to its call
+and source path. It is written once when the value crosses, lives and dies with the pointer, and an export's sources
+list carries it. The hints are plumbing in the cell's realm (`// state: plumbing`) and die with the cell.
 
 The call site of [Clicking a marked value](#clicking-a-marked-value) (the cell's step, the line and column) is a NEW
 field on the pointer's origin record (`TokenValue`), written at mint beside the tool, arguments and time, so it lives
@@ -1019,6 +1191,9 @@ grows the window and pages the session back, or says the step is gone. The line 
   that called `ml.view.compile`, or the `/files/lib/` file it was compiled from) and highlights the expression.
 - A COMPUTED value from a cell goes to that cell, and to its line when one call or one `return` produced the value;
   otherwise the whole cell is highlighted.
+- A node of a cell's value that the worker verified (slice 8) goes to the call it equals, as a value from a call made
+  inside a cell does: its step and, with the call site, the `ml.fetch` line. The frame's "arranged by the run's code"
+  goes to the cell.
 - A click NAVIGATES only. It runs nothing, cancels nothing and opens no URL. A link inside a view keeps its own confirm
   rule, and a click on it is the link's, as a click on an anchor inside an embed is today.
 - Hover shows, click goes. The tip of [The mark and the tip](#the-mark-and-the-tip) stays on hover and names where
@@ -1154,7 +1329,7 @@ may come later ([Open](#open)).
 
 | # | Slice | Depends on |
 | --- | --- | --- |
-| 1 | a JSON handle, the `({ data }) => ...` form with `Stack`, `Text` and scalar slots (optional chaining included); the function `ml.view.compile` first, reachable only in an isolated exec of a worker-built run, with its red-team rows, and the `compile_view` tool as one call of it in the same slice; both levels and the refusal errors; a value from code drawn COMPUTED, with the tip linking the cell; the `\| view:` embed, the frame, the VERBATIM mark with its tip (path, step, tool), and the mention plus the `agent_api_docs` text. Its first task: establish which `ml.*` calls made from code mint their own pointer. A view with no visible mark has no value | |
+| 1 | a JSON handle, the `({ data }) => ...` form with `Stack`, `Text` and scalar slots (optional chaining included); the function `ml.view.compile` first, reachable only in an isolated exec of a worker-built run, with its red-team rows, and the `compile_view` tool as one call of it in the same slice; both levels and the refusal errors; a value from code drawn COMPUTED throughout (until slice 8), with the tip linking the cell; the `\| view:` embed, the frame, the VERBATIM mark with its tip (path, step, tool), and the mention plus the `agent_api_docs` text. Its first task: establish which `ml.*` calls made from code mint their own pointer. A view with no visible mark has no value | |
 | 2 | the rest of the component vocabulary, without iteration (table above) | 1 |
 | 2a | the admitted HTML elements, the aliases sharing one renderer each, the `JSX.IntrinsicElements` declaration, and their adversarial rows | 2 |
 | 2b | the view stylesheet: the config key, the default, the DevTools Settings field, the parse at save, reset to default | 2a |
@@ -1164,6 +1339,7 @@ may come later ([Open](#open)).
 | 6 | COMPUTED expressions: the `view` realm of the dialect, its declared subset, the COMPUTED mark and tip, constructs admitted in the order of the bench's refusal counts | 1 to 4 |
 | 6a | helpers: a template's expressions call a helper file, with static imports, hashes bound at compile, the tip naming the file | 5, 6, and the dialect's JS `import` syntax (`FILE_ATTACHMENTS.md`, "`lib/`", with its adversarial tests) |
 | 7 | clicking a marked value ([Clicking a marked value](#clicking-a-marked-value)): a VERBATIM or COMPUTED span and the origin chip jump through `scrollToStepSeq` and `reveal`; the call site as a NEW origin field on a pointer minted at a primitive call, and the line highlight; the template-expression target from slice 6 on; reduced motion; the phone modal's action | 1 and the mints of [Where origin attaches](#where-origin-attaches); the expression target 6; the `lib/` target 6a |
+| 8 | values from code verified by value ([Tracked in the REPL, verified by the worker](#tracked-in-the-repl-verified-by-the-worker-proposed)): one hint carrier, the hint list beside a cell's return and the function's argument, the worker's recursive check and the verdict on the `exec` step's pointer, rule 5, the "arranged by the run's code" line, the tip's source path, and the red-team rows. Build order, a note only: comparing the root alone first | 1 and the mints of [Where origin attaches](#where-origin-attaches); the click to the call's line, 7 |
 
 ## Who can use it: the bench
 
@@ -1240,9 +1416,9 @@ mention's characters.
 | A file changed between compile and apply | the view id binds the hash of the source and of each helper at compile; applying the id draws the compiled source, and a recompile of the path gives a new id |
 | `ml.view.compile` with a forged handle string | "unknown handle", the same text as at level 2 |
 | An object with a copied handle field (`{ token: r.token }`) | names the same value, drawn from the worker's copy; harmless |
-| A result object mutated before the call (`r.stdout = "x"`) | changes nothing drawn: only the handle field is read, and the worker draws its own copy |
-| A plain value where a handle is expected | binds, and every slot draws COMPUTED with the cell linked; never VERBATIM |
-| An `exec` step's own pointer bound | draws COMPUTED with the cell linked, as a plain value; never VERBATIM |
+| A result object mutated before the call (`r.stdout = "x"`) | until slice 8, changes nothing drawn: only the handle field is read, and the worker draws its own copy. From slice 8, the mutated field draws COMPUTED, the rest VERBATIM from the worker's copy |
+| A plain value where a handle is expected | binds; until slice 8 every slot draws COMPUTED with the cell linked. From slice 8 each node is VERBATIM only where it equals the worker's copy at its hint |
+| An `exec` step's own pointer bound | until slice 8 draws COMPUTED with the cell linked, as a plain value. From slice 8, per node, as the row above; a value the cell built from nothing it called is COMPUTED throughout |
 | A handle from another run or session, passed from code | the same answers as the tool form's rows above |
 | `ml.view` from the main world, or on an unapproved page | absent from the main world; refused where an isolated world is missing, as `ml.sh` is |
 | The stylesheet: `::after { content: "..." }`, `url()`, `@import`, `@font-face` | dropped at save with a message naming each; a rule producing the mark's channel is dropped too |
@@ -1251,7 +1427,19 @@ mention's characters.
 | A non-halting expression | the step budget stops it; the slot draws an error marker naming the budget |
 | A side-effect attempt in an expression (an assignment, `data.x = 1`, `.push`) | a level-1 error; `data` is frozen in any case |
 | A Markdown link or HTML in an expression's source | the tip draws the source as text through a node; nothing in it is a link |
-| An `ml.dynamicTools` result changed by code and passed without its handle, or rebuilt from its fields | draws COMPUTED with the cell linked; only the handle draws VERBATIM, from the worker's copy |
+| An `ml.dynamicTools` result changed by code and passed without its handle, or rebuilt from its fields | until slice 8 draws COMPUTED with the cell linked; from slice 8 the changed fields draw COMPUTED and the unchanged ones VERBATIM, from the worker's copy |
+| The first acceptance example (`ml.fetch`, then `return json`) | VERBATIM throughout, origin the `ml.fetch` call |
+| The second acceptance example (`json.field = "new value"` before the `return`) | `field` COMPUTED with the cell linked; every other field VERBATIM; the root ARRANGED |
+| A forged hint naming another call's pointer the run holds | compared against that call's value; VERBATIM only where equal, and then the tip names that call and path, a true claim |
+| A hint naming a pointer from another run or another session | treated as no hint: a pointer the run may not claim verifies nothing, and the answer is the same as for a forged id |
+| A value equal except one field | that field COMPUTED, its siblings VERBATIM, the parent ARRANGED |
+| A getter, a prototype change, a `toJSON`, a non-enumerable property, a replaced `JSON.stringify` | the worker compares the JSON that crossed and draws its own copy; whatever ran, a node is VERBATIM only if what crossed equals `W(c)[q]` |
+| `1.0` against `1`, and `-0` against `0` | equal: one double, and canonical JSON draws both alike |
+| A mutation after the `return` (a timer, a later cell) | changes nothing: the value crossed at the `return`, and the verdict is written once |
+| A value moved, filtered, sorted or regrouped | keeps its mark; the tip shows its SOURCE path and call, never its place in the returned value |
+| A small scalar (`0`, `true`, `""`) hinted at any path that holds an equal value | VERBATIM with that path; the claim "equals the value at that path" is true |
+| A return past the text cap | a cut text does not parse, so the whole value is COMPUTED, never a partial verdict on a guessed prefix |
+| The check as an oracle (a cell or a page guessing the worker's copy) | the verdict reaches only the sidebar's drawing; nothing answers the cell or the page |
 | A click target re-pointed by the template or by data (a step number, a seq or a line in LITERAL text, an attribute or a value) | the destination comes only from the worker's origin record (step, seq, call site) or a COMPUTED node's recorded expression; no template text or value names one |
 | A click on a mark | navigates only: runs nothing, cancels nothing, opens no URL; a link inside the view keeps its own confirm rule |
 | A call site whose line a later cell rewrote | the jump goes to the line in the text that ran, which the transcript holds for that step; the later cell is another step |
@@ -1313,7 +1501,12 @@ Each with a recommendation.
   widening the one-word cast.
 - **Origin at the primitive call** ([Where origin attaches](#where-origin-attaches)). Recommend the `ml.fetch` and
   `ml.dynamicTools` mints first, with the call as origin, then each JSON-bearing member a bench run asks for.
-- **Python.** Recommend no `ml.view` in `python_exec` in the first slice.
+- **Python.** Recommend no `ml.view` in `python_exec` in the first slice, and the check by value for a Python cell's
+  return after slice 8, with its own carrier.
+- **The size cap on a verified value** ([Tracked in the REPL, verified by the worker](#tracked-in-the-repl-verified-by-the-worker-proposed)). The whole text
+  must cross for a value to verify, and today's main-world cap is 12,000 characters. Recommend a cap of its own for
+  the verified crossing, measured on the bench's JSON fetches, with a value past it drawn COMPUTED and the frame saying
+  why.
 - **A friendlier COMPUTED tip for a recognised form** (a sum, a count, a fixed-point format). Recommend the raw source
   first, and a recognised form only beside it, never instead of it.
 - **A shared template other sessions depend on** can be broken by an edit: `FILE_ATTACHMENTS.md`'s `lib/` Open item,

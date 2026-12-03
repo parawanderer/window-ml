@@ -65,6 +65,8 @@ and the design has to break the loop at a point the page cannot reach.
    file, and the evaluator decides each call. A call with an effect outside the read-only dialect asks, per call, as
    any cell's does, until a policy over the skill's effects covers it. Whether the person also approves the manifest
    itself is open (below).
+   AMENDED 2026-12-03 (Shane: policy only): decided. The person does not approve the manifest itself; what they
+   decide is a policy over the skill's effects.
 2. **The body is dialect code.** A skill is written in the read-only dialect or the Python dialect, so its effects are
    what the interpreter derives, never what the body claims; a body the dialect refuses is a skill that does not exist.
    Full JavaScript skills are an approved `exec` each time, with no free tier.
@@ -113,6 +115,8 @@ and the design has to break the loop at a point the page cannot reach.
   still live in the registry.
 - Does the person still approve a skill's manifest, or only a policy over its effects? (Added 2026-12-03, after the
   `lib/` amendment above; open for Shane.)
+  AMENDED 2026-12-03 (Shane: policy only): decided, no longer open. Only a policy over the skill's effects is
+  approved; the manifest is not.
 - Does a skill's policy need anything a program's policy does not? The one candidate: a bound on how many calls a
   skill may make per run against a credential, which no program has today.
 - How is a standalone skill's secret granted to it: per skill at approval (a skill names S and the approval grants S to
