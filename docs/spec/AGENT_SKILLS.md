@@ -3,7 +3,7 @@
 **Status: idea, not started (2026-11-07, Shane).** Nothing here is built. It joins four things that each have a
 spec or a note already and ties them into one unit; the open questions are at the end.
 
-AMENDED 2026-12-03 (Shane: P2 takes priority). The `lib/` idea ([`FILE_ATTACHMENTS.md`](FILE_ATTACHMENTS.md),
+AMENDED 2026-12-03 (Shane: the `lib/` idea takes priority). The `lib/` idea ([`FILE_ATTACHMENTS.md`](FILE_ATTACHMENTS.md),
 "`lib/`: modules the model writes and a later cell imports"; [`PYTHON_DIALECT.md`](PYTHON_DIALECT.md), "Code from
 elsewhere runs under the same gate") outranks the proposal step below for a skill's BODY: the model saves a dialect
 body as a file under `/files/lib/` with no approval, and the evaluator gates it where it runs, as for any cell. What
@@ -45,7 +45,7 @@ Nothing in the proposal needs a new primitive. Each part has a home:
 | learning how the site's backend works | network inspection (the `ml.network` note: safelisted headers, bodies as shapes by default, egress as the boundary) | the skill records the request shapes it was derived from as its evidence |
 | when a skill runs without asking | a policy ([`POLICIES.md`](POLICIES.md)), proposed with evidence, decided by the person | a skill's policy is written over its manifest's facts, as any program's is |
 | where the store lives | the state registry (`defineState`, scope and audience; the 2026-10-08 note), or a skills folder on disk ([`AGENT_FILES.md`](AGENT_FILES.md), "an index read up front, the text fetched on demand") | the materialisation is a choice, not a design point; both are index-plus-body |
-| the model drafting what it then uses | `propose_policy` and `propose_manifest`: a card with evidence, enforced before believed | a skill is proposed the same way; it runs as `unknown` (asks) until approved. AMENDED 2026-12-03 (Shane: P2 takes priority): the body is not proposed; only a policy over its effects is |
+| the model drafting what it then uses | `propose_policy` and `propose_manifest`: a card with evidence, enforced before believed | a skill is proposed the same way; it runs as `unknown` (asks) until approved. AMENDED 2026-12-03 (Shane: the `lib/` idea takes priority): the body is not proposed; only a policy over its effects is |
 
 **Prerequisites are the effect signature's resources.** A skill that reads `dom(origin X)` needs to be on X; one that
 names `secret(S)` and `fetch(origin Y)` needs S granted and Y in S's scope. So "look up by domain, prerequisites and
@@ -61,7 +61,7 @@ and the design has to break the loop at a point the page cannot reach.
 1. **Writing a skill is proposing, not installing.** A skill the model writes lands as a PROPOSAL in the store, scoped to
    the origin the run was on, running as `unknown` (every call asks) until the person approves its manifest on the one
    page that lists skills. The same rule as a model-drafted program manifest: evidence before trust.
-   AMENDED 2026-12-03 (Shane: P2 takes priority): saving a dialect body is not a proposal; it is a `/files/lib/`
+   AMENDED 2026-12-03 (Shane: the `lib/` idea takes priority): saving a dialect body is not a proposal; it is a `/files/lib/`
    file, and the evaluator decides each call. A call with an effect outside the read-only dialect asks, per call, as
    any cell's does, until a policy over the skill's effects covers it. Whether the person also approves the manifest
    itself is open (below).
@@ -74,7 +74,7 @@ and the design has to break the loop at a point the page cannot reach.
 4. **A skill never runs in the main world**, by the rule that already routes `ml.current` and `ml.sh` to an isolated
    world (`execNames` in `exec-routing.ts`). An in-page skill reads the page; the page never reads the skill.
 5. **A skill is pinned by its hash.** An edit by the model is a new proposal, and the old approval does not carry.
-   AMENDED 2026-12-03 (Shane: P2 takes priority): a dialect body is not pinned, since the evaluator judges it at every
+   AMENDED 2026-12-03 (Shane: the `lib/` idea takes priority): a dialect body is not pinned, since the evaluator judges it at every
    run. The hash pin applies where `lib/` puts it: a cell outside the dialect is approved with its imports, pinned to
    their content hashes, and a module changed since the card is asked again.
 6. **Scope by origin, as policies are scoped.** A skill written on X is offered on X; it is not offered on Y unless the
@@ -90,11 +90,11 @@ and the design has to break the loop at a point the page cannot reach.
 2. The model calls a skill by name, as it calls a program through `ml.sh`: a typed call, values staying home.
 3. An approved skill with a policy runs free inside the envelope; a proposed skill asks per call; a skill whose
    prerequisite fails (no handle, wrong origin) is refused with the missing prerequisite named. AMENDED 2026-12-03
-   (Shane: P2 takes priority): a dialect skill with no effect outside the dialect runs free with no approval; one with
+   (Shane: the `lib/` idea takes priority): a dialect skill with no effect outside the dialect runs free with no approval; one with
    an effect asks per call until a policy covers it.
 4. When the model works out a site by hand (network inspection, UI actions, a secret the person supplied), it may
    write what it learned as a note or a skill; the write is a proposal the person sees on the skills page, with the
-   evidence. AMENDED 2026-12-03 (Shane: P2 takes priority): the write is a file in `/files/lib/` (a note, a file
+   evidence. AMENDED 2026-12-03 (Shane: the `lib/` idea takes priority): the write is a file in `/files/lib/` (a note, a file
    beside it), made with no approval; what the person sees and decides is a proposed policy over its effects.
 
 ## Not in this spec
@@ -108,7 +108,7 @@ and the design has to break the loop at a point the page cannot reach.
 
 - Store first in the state registry (works with no process host, inspectable, in the backup) or on disk from the start
   (readable by other tools, needs host mode)? Recommendation: the registry first, with an export to a folder later; a
-  folder convention is data under AGENT_FILES either way. AMENDED 2026-12-03 (Shane: P2 takes priority): a skill's
+  folder convention is data under AGENT_FILES either way. AMENDED 2026-12-03 (Shane: the `lib/` idea takes priority): a skill's
   body is a file under `/files/lib/` (later `/shared/lib/`), so the files side is decided for bodies; the index may
   still live in the registry.
 - Does the person still approve a skill's manifest, or only a policy over its effects? (Added 2026-12-03, after the
