@@ -365,13 +365,20 @@ test("property: over seeded outputs cut at the head, head + read is the whole ou
             for (const n = 22 + rnd(50); b.length < n;) b += rnd(5) ? `${AN}_`[rnd(63)] : ["github_pat_", "ghp_", "gh"][rnd(3)];
             return `github_pat_${b}`;
         };
+        // And reviews-1's probe, its lengths drawn: a body long enough that a nested github_pat_ reaches past the outer
+        // match's end, over a ghp_ prefix a scan from the outer match's start never sees.
+        const fresh = (n) => Array.from({ length: n }, () => AN[rnd(62)]).join("");
+        const nested = () => `github_pat_${fresh(5 + rnd(36))}github_pat_${fresh(200 + rnd(61))}ghp_${fresh(40 + rnd(81))}`;
         for (let i = 0; i < 80; i++) {
             // The config's API key (its form `sk-test-config-key`, set in `sync` above) is among the parts, and its fronts.
-            const parts = [...values.map(([, v]) => v), token(), token(), pat(), pat(), "sk-test-config-key", "sk-te", "s", "gh", "g", "]", "€", "é", "𝄞", " ", "x", "_", "word", "\n"];
+            const parts = [...values.map(([, v]) => v), token(), token(), pat(), pat(), nested(), "sk-test-config-key", "sk-te", "s", "gh", "g", "]", "€", "é", "𝄞", " ", "x", "_", "word", "\n"];
             let tail = "";
-            while (tail.length < 200) tail += parts[rnd(parts.length)];
+            while (tail.length < 700) tail += parts[rnd(parts.length)];
             // The cut lands up to 120 characters into the tail: inside a value, a token's prefix or its body, or a character.
-            const out = `${"a".repeat(SH_HEAD_BYTES - 1 - rnd(120))} ${tail}`;
+            // In every other case it lands 300 to 420 in, so the read's window (the margin, 266, before the cut) starts
+            // inside the tail's tokens, not in the padding: a scan whose matches depend on where it starts differs there.
+            const deep = i % 2 ? 300 : 0;
+            const out = `${"a".repeat(SH_HEAD_BYTES - 1 - deep - rnd(120))} ${tail}`;
             const { joined } = await headThenRest(`run-prop-${i}`, out);
             const one = (await forModel(out)).text;
             hidesAtLeast(joined, one);

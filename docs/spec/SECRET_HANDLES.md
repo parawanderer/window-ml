@@ -274,27 +274,34 @@ on real captured output in its PR.
   or model reads it. `done`'s `sha256` and `size` are over the raw bytes. A scrubbed read says so: a text range comes
   back with its matches replaced, a binary range as scrubbed bytes with `scrubbed: <n>` (registered matches and GitHub
   tokens alike), and either may be shorter or longer than `length`.
-- **A cut never lets a prefix through.** A read range is fetched with a margin of the longest registered form or
-  config field's form, and never less than the longest GitHub token (266 characters), on each side and scrubbed whole,
-  and a match that overlaps the range is replaced where it overlaps: a registered form, a config field's form, or a
-  GitHub token matched by its shape. The margin's bound: a registered form is at most 4,608 characters (a 512-character
-  value percent-encoded, 9 for each character of three UTF-8 bytes); a config field has no length bound, so a read whose
-  margin would leave under 4,096 bytes of the host's 512 KiB cap is refused, closed (`SH_READ_MIN`), naming no part of
-  the value, which takes a config value of about 29,000 characters. A cut ml.sh head is cut on its RAW text (`heldCut`):
-  before a suffix that begins a registered form, a config field's form or a GitHub token (any part of its prefix, or the
-  prefix and a body short of the shape's least), before a GitHub token that reaches its end (its body may go on), and
-  before any hit of any shape the cut would split. Its `complete` is false. A cut head also stops before a character the
-  cut split. Its note, `… [first <N> of <size> bytes]`, gives N as the raw offset where the head's text ends, so an
-  `ml.sh.read` from N returns what was held with the rest, and the head and one read from N to the end, joined, read as
-  the whole output scrubbed in one pass. That equality was stated once before and was false, so it rests on rows, not on
-  the argument: a property row over 80 seeded outputs cut at the head (`tests/secret-scrub-crossings.test.mjs`), mixing
-  registered values that overlap one another and the tokens, the config's API key and its fronts, tokens with fresh
-  36-to-55-character bodies, `gh`, `]` and one-to-four-byte characters at the cut, with no seed shape excluded, which
-  fails with the token's hold, the config's hold or the config forms in the read's scan removed; and a row for a cut
-  inside the config's API key, at five depths. The hold has no bound but the head itself: the cut moves back past every
-  hit it would split, so an output that is one merged span from its first byte (a registered `abababab` in `ab` printed
-  40,000 times) holds the whole head, N is 0, the head is empty, and reads from 0 make progress by raw bytes. Two reads
-  that meet inside a hit each write its marker.
+- **A cut never lets a prefix through.** A read range is fetched with a margin of the longest registered form or config
+  field's form, and never less than the longest GitHub token (266 characters), on each side and scrubbed whole, and a
+  match that overlaps the range is replaced where it overlaps: a registered form, a config field's form, or a GitHub
+  token matched by its shape. For the token the margin is exact: a character is masked when a match starting in the 265
+  characters before it reaches it, and the 40 after it (the longest prefix and least body) decide whether one does, so a
+  scan that sees 266 on each side masks every character of the range as the one pass does, wherever it starts
+  (`tests/secret-registry.test.mjs`, "githubTokenSpans is the union…", checks it from every seventh start of 153 texts).
+  The margin's bound: a registered form is at most 4,608 characters (a 512-character value percent-encoded, 9 for each
+  character of three UTF-8 bytes); a config field has no length bound, so a read whose margin would leave under 4,096
+  bytes of the host's 512 KiB cap is refused, closed (`SH_READ_MIN`), naming no part of the value, which takes a config
+  value of about 29,000 characters. A cut ml.sh head is cut on its RAW text (`heldCut`): before a suffix that begins a
+  registered form, a config field's form or a GitHub token (any part of its prefix, or the prefix and a body short of
+  the shape's least), before a GitHub token that reaches its end (its body may go on), and before any hit of any shape
+  the cut would split. Its `complete` is false. A cut head also stops before a character the cut split. Its note, `…
+  [first <N> of <size> bytes]`, gives N as the raw offset where the head's text ends, so an `ml.sh.read` from N returns
+  what was held with the rest, and the head and one read from N to the end, joined, read as the whole output scrubbed in
+  one pass. That equality was stated once before and was false, so it rests on rows, not on the argument: a property row
+  over 80 seeded outputs cut at the head (`tests/secret-scrub-crossings.test.mjs`), mixing registered values that
+  overlap one another and the tokens, the config's API key and its fronts, tokens with fresh 36-to-55-character bodies,
+  `github_pat_` tokens whose bodies hold other prefixes, reviews-1's nested probe with its lengths drawn, `gh`, `]` and
+  one-to-four-byte characters at the cut, with no seed shape excluded, and every other seed cut 300 to 420 characters
+  into its tail so the read's window starts among the tokens; it fails with the token's hold, the config's hold or the
+  config forms in the read's scan removed, and with the token matched by a scan from the left; a row for a cut inside
+  the config's API key, at five depths; and a row that a head is never cut strictly inside any token match of the whole
+  text, at every cut of 41 texts with nested prefixes. The hold has no bound but the head itself: the cut moves back
+  past every hit it would split, so an output that is one merged span from its first byte (a registered `abababab` in
+  `ab` printed 40,000 times) holds the whole head, N is 0, the head is empty, and reads from 0 make progress by raw
+  bytes. Two reads that meet inside a hit each write its marker.
 - **One scan of the raw text.** Every hit of every shape is found on the text as the tool wrote it, never on another
   shape's output: each registered form at every place it occurs, each config field's form, and the GitHub token by its
   shape. No character inside any hit reaches the result. Hits that overlap merge into one span, which writes the marker
@@ -317,19 +324,30 @@ on real captured output in its PR.
   front, and two registered values that overlapped showed the second's remainder; and a read's range scan matched no
   config field, so a token whose body ended in a config form's first characters left the rest of the form to a later
   scrub that no longer saw it whole. Its cost, measured on 1 MiB with 20 registered values (80 forms) and 13 config
-  forms: 7.6 ms for the scan against 10.9 ms for the sequence it replaces, and 3.9 ms against 6.0 ms for a 512 KiB
-  range. Text stored before the one scan keeps what the old scrub left (the upgrade). A resumed history's tool results
-  and the model's replies go through `forModel` again (`forModelHistory`), so a token the old word boundary let through
-  is marked on the way to the model. The stored session is not rewritten, a stored render is not scrubbed again on read,
-  and a session row (`session-row-scrub`, `scrubRegistry`) never matched tokens.
-- **The GitHub token's shape** (`GITHUB_TOKEN_SHAPES` in `src/secret-scrub.ts`, the one source for the match and the
-  cut head's hold) has no word boundary on either side: a letter, digit or `_` glued before `gh` or after the body, or a
-  registered value replaced there, no longer lets a token through. Its price, measured: on 309 MB of package text
-  (16,180 files) the shape matches nothing with or without the boundaries; on random base64url, the common text with `_`
-  and long runs of letters and digits, it matches 0.09 times a MB (none with the boundaries), each a 40 to 266 character
-  stretch of the blob read as `[a GitHub token]`. A body is matched up to 255 characters, so a longer run of body
-  characters reads as the marker and then the rest of the run. The `/files` mask uses the same shape at the same price:
-  a file's bytes read from `/files` (`maskSecretBytes`) and its name (`maskName`).
+  forms, in one run on 2026-12-03 with the token matched at every offset: 9.9 ms for the scan against 10.4 ms for the
+  sequence it replaces, and 5.4 ms against 5.8 ms for a 512 KiB range. The token's match is linear; its worst text found
+  is a MiB of `g`, every character a prefix to try, at 18.8 ms. Text stored before the one scan keeps what the old scrub
+  left (the upgrade). A resumed history's tool results and the model's replies go through `forModel` again
+  (`forModelHistory`), so a token the old word boundary let through is marked on the way to the model. The stored
+  session is not rewritten, a stored render is not scrubbed again on read, and a session row (`session-row-scrub`,
+  `scrubRegistry`) never matched tokens.
+- **The GitHub token's shape** (`GITHUB_TOKEN_SHAPES` in `src/secret-scrub.ts`, the one source for the match and the cut
+  head's hold) has no word boundary on either side: a letter, digit or `_` glued before `gh` or after the body, or a
+  registered value replaced there, no longer lets a token through. A match is a prefix and its body's run, up to 255
+  characters, starting at ANY offset, and what is masked is the union of every match (`githubTokenSpans`; touching
+  matches join, and each joined run reads as one `[a GitHub token]`). A scan from the left, resuming after each match,
+  depended on where it started: a `github_pat_` body takes `_`, so it may hold another `github_pat_` or `ghp_`, and a
+  read whose window started inside the first token matched the nested one and passed over a `ghp_` prefix, whose body
+  then showed (reviews-1's probe on #2249, 77 characters); two `gh?_` tokens glued read as one body up to the second's
+  `_`, and the one pass itself showed the second's body. The union depends only on the text within the margin of each
+  character (above), so the one pass, a cut head and any read mask the same characters. Its price, measured on
+  2026-12-03: on 309 MB of package text (16,180 files) nothing matches, as before; on random base64url, the common text
+  with `_` and long runs of letters and digits, 0.12 times a MB (8 in 67 MB; the expected rate is 0.095, from 1/64² for
+  `gh`, 5/64 and 1/64 for `[pousr]_`, and (62/64)³⁶ for the body), the same matches and characters a scan from the left
+  finds there, each a 40 to 266 character stretch of the blob read as `[a GitHub token]`. The union adds characters only
+  where a second prefix starts within a match's reach. A run of body characters longer than 255 after one prefix reads
+  as the marker and then the rest of the run. The `/files` mask uses the same match at the same price: a file's bytes
+  read from `/files` (`maskSecretBytes`) and its name (`maskName`).
 - **The registry**, by name and value, is `ml_secret_registry` in `chrome.storage.local` (never sync), declared in the
   state registry beside its store. It is class secret under [`MODEL_SETTINGS.md`](MODEL_SETTINGS.md) ("Not settings,
   never writable"): never in `GET_CONFIG`, `ml.settings()` or an answer to any page-reachable message, never written by
@@ -364,7 +382,7 @@ on real captured output in its PR.
   session stored before the one scan, where a registered value ending in the token's first letters was glued to it
   (`Secret-77gh` before `ghp_…`): the old scrub stored `[REDACTED:<NAME>]p_<body>`, which no shape matches any more, so
   a resume sends the body to the model; deleting the session clears it; anything a pattern does not know until PR 2 (the
-  one pattern applied today is the GitHub token's shape, `GITHUB_TOKEN` in `src/secret-scrub.ts`); a
+  one pattern applied today is the GitHub token's shape, `githubTokenSpans` in `src/secret-scrub.ts`); a
   script or model that already holds a guess can confirm it, by echoing the guess and seeing the marker, and attempts
   are unbounded, so any value the model can enumerate (a dictionary word, a default credential, a name plus a year, a
   known-format token) is recoverable in a single call: the 8-character floor is a dictionary bound, not a length bound
