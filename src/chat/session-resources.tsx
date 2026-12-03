@@ -229,7 +229,7 @@ export function UsageChartView({ points, view: given }: { points: ChartPoint[]; 
     const onMove = (e: PointerEvent) => {
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
         const g = r.width > 0 ? gapAt((e.clientX - r.left) / r.width) : undefined;
-        if (g) { hide(); cursorTip.value = { x: e.clientX, y: e.clientY, text: idleLabel(g.idleMs) }; gapTip.current = true; return; }
+        if (g) { hide(); cursorTip.value = { x: e.clientX, y: e.clientY, text: idleLabel(g.idleMs), plain: true }; gapTip.current = true; return; }
         clearGapTip();
         handlers.onPointerMove(e);
     };

@@ -7,12 +7,13 @@
 // on a NAMED list below with its reason. A new site that is none of these fails here until it is drawn as text or
 // named. The same holds for `mdInline` outside the tip itself: each file that calls it is named, with how many calls.
 
-import { test } from "node:test";
+import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ts = createRequire(import.meta.url)("@ts-morph/common").ts;
@@ -70,6 +71,15 @@ function scan(rel, text) {
     let mdInline = 0;
     const at = (n) => src.getLineAndCharacterOfPosition(n.getStart()).line + 1;
     const visit = (n) => {
+        // A direct write of the signal: `cursorTip.value = …` must be null, or an object whose `text`, if it has one, is
+        // marked `plain: true`. Anything else (a variable, a spread, a call) cannot be read here and is not ours.
+        if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && n.left.getText() === "cursorTip.value") {
+            const r = n.right;
+            const ok = r.kind === ts.SyntaxKind.NullKeyword || (ts.isObjectLiteralExpression(r) && r.properties.every((p) => ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))
+                && (!r.properties.some((p) => p.name?.getText() === "text")
+                    || r.properties.some((p) => ts.isPropertyAssignment(p) && p.name.getText() === "plain" && p.initializer.kind === ts.SyntaxKind.TrueKeyword)));
+            args.push({ site: "cursorTip.value =", line: at(n), arg: r.getText(), ok });
+        }
         if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
             if (n.expression.text === "cursorTipOn" && n.arguments[0]) args.push({ site: "cursorTipOn", line: at(n), arg: n.arguments[0].getText(), ok: byShape(n.arguments[0]) });
             if (n.expression.text === "mdInline") mdInline++;
@@ -89,7 +99,7 @@ function scan(rel, text) {
 
 // --- every tooltip argument in src/ is ours by its shape, or named ---
 
-test("every cursorTipOn argument and TipText md= value is a literal, a node, or named with its reason", () => {
+test("every cursorTipOn argument, TipText md= value and direct cursorTip write is a literal, a node, or named with its reason", () => {
     const used = new Set();
     const bad = [];
     let seen = 0;
@@ -112,9 +122,11 @@ test("every cursorTipOn argument and TipText md= value is a literal, a node, or 
 test("the shape rule's default: an argument it cannot read as ours is not ours", () => {
     const one = (code) => scan("x.tsx", code).args[0].ok;
     for (const code of ['cursorTipOn(label)', 'cursorTipOn(`Remove ${name}`)', 'cursorTipOn(a.why.detail)', 'cursorTipOn(on ? "ours" : label)',
-        'cursorTipOn(tips.join(", "))', 'cursorTipOn(paneTipLike("x"))', '<TipText md={desc} />']) assert.equal(one(code), false, code);
+        'cursorTipOn(tips.join(", "))', 'cursorTipOn(paneTipLike("x"))', '<TipText md={desc} />', 'cursorTip.value = { x, y, text: label }',
+        'cursorTip.value = { x, y, text: label, plain: false }', 'cursorTip.value = { ...t, plain: true }', 'cursorTip.value = next']) assert.equal(one(code), false, code);
     for (const code of ['cursorTipOn("ours")', 'cursorTipOn(`ours`)', 'cursorTipOn(on ? "a" : "b")', 'cursorTipOn(<>{label}</>)', 'cursorTipOn(paneTip(x))',
-        '<TipText md="**ours**" />']) assert.equal(one(code), true, code);
+        '<TipText md="**ours**" />', 'cursorTip.value = null', 'cursorTip.value = { x, y, node: tip(i) }', 'cursorTip.value = { x, y, text: label, plain: true }'])
+        assert.equal(one(code), true, code);
 });
 
 // --- markdown outside a tooltip: each file that draws text with mdInline is named ---
@@ -129,4 +141,43 @@ test("mdInline is called only in the named files, as many times as named", () =>
     }
     assert.deepEqual(Object.fromEntries(found), Object.fromEntries([...MDINLINE_SITES].map(([f, [n]]) => [f, n])),
         "a new mdInline site on text that is not ours is a tooltip's defect in another place: draw it as text, or name it here with why");
+});
+
+// --- what the layer draws: a plain tip is text, a string of ours is markdown ---
+
+let h, render, act, ui;
+before(async () => {
+    const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", { pretendToBeVisual: true });
+    globalThis.window = dom.window;
+    globalThis.document = dom.window.document;
+    globalThis.Node = dom.window.Node;
+    globalThis.getComputedStyle = dom.window.getComputedStyle.bind(dom.window);
+    const req = createRequire(import.meta.url);
+    ({ h, render } = req("preact"));
+    ({ act } = req("preact/test-utils"));
+    ui = await import("../src/sidebar/ui-kit.tsx");
+});
+
+/**
+ * Hover a trigger carrying the given handlers and return the tip the layer draws.
+ * @param handlers what cursorTipOn or cursorTipPlain returned
+ * @returns the .cursor-tip element
+ */
+async function hover(handlers) {
+    const host = document.getElementById("root");
+    await act(() => { render(null, host); render(h("div", null, h("span", { id: "trigger", ...handlers }, "x"), h(ui.CursorTipLayer, null)), host); });
+    await act(() => { document.getElementById("trigger").dispatchEvent(new window.MouseEvent("pointermove", { bubbles: true, clientX: 50, clientY: 50 })); });
+    const tip = document.querySelector(".cursor-tip");
+    assert.ok(tip, "the tip is drawn");
+    return tip;
+}
+
+test("a plain tip draws a link, emphasis and an image as their text; a string tip of ours still draws markdown", async () => {
+    const hostile = "[x](https://evil.example) **b** ![i](https://evil.example/p.png) <a href='https://evil.example'>y</a>";
+    const plain = await hover(ui.cursorTipPlain(hostile));
+    assert.equal(plain.textContent, hostile, "shown as it is");
+    assert.equal(plain.querySelector("a, strong, img, button, .md-link, .md-addr"), null, "no element drawn from the text");
+    const ours = await hover(ui.cursorTipOn("**b**"));
+    assert.ok(ours.querySelector("strong"), "our own words keep their markdown");
+    await act(() => { ui.cursorTip.value = null; render(null, document.getElementById("root")); });
 });
