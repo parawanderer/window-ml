@@ -36,6 +36,13 @@ Decided by Shane, 2026-12-03:
 - The "library" the model learns on demand is the element and component VOCABULARY (HTML elements, components,
   attributes), taught through `agent_api_docs` as the generic API is
   ([How the model learns of it](#how-the-model-learns-of-it)).
+- "Anything that isn't the output of a direct tool call is computed." A value drawn VERBATIM is the output of a direct
+  call of a tool or primitive, read by the worker from its own copy; everything else the run's code hands to a view is
+  COMPUTED. So a handle whose origin is the run's own code (the pointer an `exec` or `python_exec` step mints for its
+  return value) draws COMPUTED ([A value the run's code made](#a-value-the-runs-code-made)), and a call of an
+  `ml.dynamicTools` function made from code is a direct call ([Where origin attaches](#where-origin-attaches)).
+- Clicking a marked value goes to where it came from, as an inline embed's click already goes to its step; the details
+  are proposed ([Clicking a marked value](#clicking-a-marked-value)).
 
 Still open: the embed's surface form, where origin attaches when every tool is a function call, Python, a friendlier
 tip for a recognised expression, and shared templates other sessions depend on ([Open](#open)).
@@ -346,8 +353,16 @@ refused. Its tip links the `exec` step whose cell returned it, and shows that ce
 The same holds for a handle whose origin is the run's own code: the pointer an `exec` or `python_exec` step mints for
 its return value. Under the tool form as written above, binding that pointer would mark as VERBATIM a value the model's
 code computed, so `return { total: "Refund approved" }` followed by a view would forge the mark. Such a handle binds,
-and draws exactly as a plain value does: COMPUTED, with the cell linked. This is the coordinator's reading of the
-ruling, not checked with Shane separately.
+and draws exactly as a plain value does: COMPUTED, with the cell linked. Decided by Shane, 2026-12-03: "Anything that
+isn't the output of a direct tool call is computed." VERBATIM is the output of a direct call of a tool or primitive,
+read by the worker from its own copy; everything else the run's code hands to a view is COMPUTED.
+
+The line runs at the handle, not at what the code did. A handle names a direct call's result as the worker holds it,
+so a view over that handle is VERBATIM whatever the code did to its own copy. An object the code changed and passed
+WITHOUT the handle, or one it built from parts of the result, is COMPUTED, even when every value in it came from the
+call. Shane's example of a value from code that clearly did not come from the model is the result of an
+`ml.dynamicTools` function called inside a cell: passed by its handle it is VERBATIM, with that call as origin
+([Where origin attaches](#where-origin-attaches)); its fields copied into a new object, it is COMPUTED.
 
 A value from a cell is the WEAKER form of COMPUTED. A template expression is pure and evaluated by us, so the frame can
 re-evaluate it and its tip states exactly what produced the text. A cell has state and side effects (it read the page,
@@ -355,6 +370,9 @@ it called `ml.*`, it ran earlier cells' code in the same namespace), so it canno
 point at the code that ran. So the docs the model reads PREFER the template-expression form: bind the handle and
 compute in the template (`{data.items.reduce((s, i) => s + i.units, 0)}`), not in the cell. Until slice 6 there is no
 template expression, so in slice 1 the cell form is the only route to a computed value in a view.
+
+A click on either form's mark goes to its source: a template expression's, or the cell and the line that made the
+value ([Clicking a marked value](#clicking-a-marked-value)).
 
 The parametricity statement is unchanged: such a value is made by code, so it belongs to the template's side of `T`,
 not to `v`, and the COMPUTED class says so on the page.
@@ -377,6 +395,16 @@ an isolated exec reaches (`ml.fs`, `ml.dereference`, `ml.current`), beyond their
 An `ml.sh` pointer is of kind `text`, which a view never binds, so today no call made from code mints a pointer a view
 can bind. The first thing the function's slice must establish is which `ml.*` calls made from code mint their own
 pointer, and it adds the mint, with the call as origin, for the JSON-bearing one it needs first (`ml.fetch`).
+
+`ml.dynamicTools` is the second member that needs a mint. It is the server's configured tools as a callable namespace,
+`ml.dynamicTools.<bundle>.<fn>(args)` (`dynamic-tools.ts`), each function a call of `ml.execServerTool`, which runs
+one OpenWebUI tool through the forked backend's execute route ([`FORKED-BACKENDS.md`](../FORKED-BACKENDS.md)). Such a
+call made from code is a direct tool call (decided by Shane, 2026-12-03). It does not mint a pointer today: the
+worker's `SERVER_TOOL_EXEC` branch in `background.ts` answers with a `ServerToolResult` (`contract-server.ts`:
+`output`, `result`, `marks`, `events`) and writes nothing to the token store, and the result has no handle field. With
+the mint at the primitive call, its result binds as VERBATIM, with that call (bundle, function, arguments, time,
+enclosing step) as origin, and the result object carries the token as `ShOut.token` does, so the function form can
+read it as a handle. So the function's slice gives a mint to `ml.fetch` and to `ml.dynamicTools` both.
 
 An `exec` step's own return value, when it is not a handle, has origin "the run's code": the case of the previous
 subsection.
@@ -831,6 +859,10 @@ hash and that step's seq plus a counter within the cell, so two calls in one cel
 loop has such a per-cell counter today; `ml.sh` uses a random seed instead (`sw-shell-call.ts`), which is not
 deterministic across a replay.
 
+The call site of [Clicking a marked value](#clicking-a-marked-value) (the cell's step, the line and column) is a NEW
+field on the pointer's origin record (`TokenValue`), written at mint beside the tool, arguments and time, so it lives
+and dies with the pointer. The click derives its target from it and keeps no state of its own.
+
 Not checked: which copy of the value the sidebar reads when it draws an embed after the worker was evicted (the
 step's stored render, which `RENDER_TABLE_ROWS` caps for tables, or the full capture). A view that iterates past what
 that copy holds must say "n of N drawn", never draw the cap as the whole.
@@ -960,6 +992,67 @@ shows the source in full.
 - On a phone a tap opens the same content as a modal.
 - A cell's value in the function form draws the same mark; its tip links the `exec` step and shows the cell's source,
   drawn the same way ([A value the run's code made](#a-value-the-runs-code-made)).
+- A click on either mark goes to where the value came from ([Clicking a marked value](#clicking-a-marked-value)).
+
+### Clicking a marked value
+
+Decided by Shane, 2026-12-03: a click on a marked value goes to where it came from, as an inline embed's click does
+today. Everything else in this subsection is PROPOSED.
+
+**What exists today.** An embed in an answer (`answer-render.tsx`) is a `role="button"` whose click calls
+`scrollToStepSeq(step.seq, run.hash, slot)` (`step-scroll.ts`); its tip opens with "Goes to step N · tool, the
+operation that produced this". A block embed sends only its caption there. `scrollToStepSeq` stops the transcript
+following its tail, opens the step by pressing the step's own opener, waits for it to settle, scrolls it to the
+centre, pulses the row (`astep-pulse`), and, when the step is not drawn, calls `reveal` (`transcript-window.tsx`), which
+grows the window and pages the session back, or says the step is gone. The line half exists too: a traceback frame
+(`render-panel.tsx`) maps its line through the In block's line map (`inLineMap`) and scrolls to and pulses that line
+([`output-and-code.md`](../dev/output-and-code.md), the tracebacks paragraph).
+
+**Where a click goes.**
+
+- A VERBATIM span, and the frame's origin chip, go to the step that produced the value, through `scrollToStepSeq`
+  and so through `reveal` (a long session is windowed; AGENTS.md, "Transcript"). The step opens, as for an embed.
+- When the value came from a call made inside a cell (an `ml.fetch`, an `ml.dynamicTools.<bundle>.<fn>(...)`), the
+  click also highlights, with a short animation, the LINE of the cell's code that made the call, the way a traceback
+  frame does, mapped through the same line map so it lands on the row the reader sees after the reflow.
+- A COMPUTED value from a template expression goes to the template source (the compile step's arguments, or the cell
+  that called `ml.view.compile`, or the `/files/lib/` file it was compiled from) and highlights the expression.
+- A COMPUTED value from a cell goes to that cell, and to its line when one call or one `return` produced the value;
+  otherwise the whole cell is highlighted.
+- A click NAVIGATES only. It runs nothing, cancels nothing and opens no URL. A link inside a view keeps its own confirm
+  rule, and a click on it is the link's, as a click on an anchor inside an embed is today.
+- Hover shows, click goes. The tip of [The mark and the tip](#the-mark-and-the-tip) stays on hover and names where
+  the click goes, first, as an embed's tip does.
+- Reduced motion: no animation, and the line or expression keeps a static highlight until the next click.
+- On a phone a tap opens the modal of [The mark and the tip](#the-mark-and-the-tip), and the modal carries a "show where
+  this came from" action that makes the same jump. Not checked: whether the phone app draws a transcript with code
+  cells to jump to.
+
+**The call site: a NEW origin field.** To find the line, a pointer minted at a primitive call records its call site:
+the step of the cell that made the call, and the line and column of the call in the cell's source. [Handles, not
+checks](#handles-not-checks) says slice 1 adds no origin field, so the call site comes with this subsection's slice,
+after the mints of [Where origin attaches](#where-origin-attaches), not with slice 1. What could supply it:
+
+- An approved `exec`: the worker side of an `ml.*` call can take a stack at the call's boundary and map it the way a
+  failure is mapped today (`rawEvalPos` and the measured wrapper offsets in `exec-trace.ts`, which turn a V8
+  `<anonymous>:LINE:COL` frame into the model's line). Not checked: whether a stack taken in the isolated world, or in
+  the main world behind `ml.dynamicTools`'s proxy, carries the evaluated source's frame.
+- A read-only survey: the interpreter already stamps a line on what it throws (`mlLine`, `surveyWhere` in
+  `exec-trace.ts`). Not checked: whether it knows the current line at a call that does not throw.
+- `python_exec`: not checked.
+
+A call site that cannot be read is left out, and the click goes to the cell: a wrong line is worse than none, the
+reason `execErrorLine` gives.
+
+**The destination comes from the worker.** A click's target is the origin record the worker wrote at mint (step, seq,
+call site) or, for COMPUTED, the node's recorded expression and its step. No template text, attribute or value names
+a destination, so neither the template nor the data can re-point a click.
+
+**Code that changed after it ran.** The cell's source in the transcript is the text that ran, so a call site names a
+line of that text; a later cell that rewrites the code is a different step and changes nothing. A call made from a
+`lib/` module the cell imported is PROPOSED to go to the module's text by the hash the run log recorded at load
+([Scopes](#scopes-where-a-template-lives)), with the line highlighted, and to the importing cell's `import` line when
+that text is not held.
 
 ### The expression subset
 
@@ -1070,6 +1163,7 @@ may come later ([Open](#open)).
 | 5 | the pin, and a template source read from a `/files` path ([Scopes](#scopes-where-a-template-lives)) | 1 to 4 |
 | 6 | COMPUTED expressions: the `view` realm of the dialect, its declared subset, the COMPUTED mark and tip, constructs admitted in the order of the bench's refusal counts | 1 to 4 |
 | 6a | helpers: a template's expressions call a helper file, with static imports, hashes bound at compile, the tip naming the file | 5, 6, and the dialect's JS `import` syntax (`FILE_ATTACHMENTS.md`, "`lib/`", with its adversarial tests) |
+| 7 | clicking a marked value ([Clicking a marked value](#clicking-a-marked-value)): a VERBATIM or COMPUTED span and the origin chip jump through `scrollToStepSeq` and `reveal`; the call site as a NEW origin field on a pointer minted at a primitive call, and the line highlight; the template-expression target from slice 6 on; reduced motion; the phone modal's action | 1 and the mints of [Where origin attaches](#where-origin-attaches); the expression target 6; the `lib/` target 6a |
 
 ## Who can use it: the bench
 
@@ -1157,6 +1251,11 @@ mention's characters.
 | A non-halting expression | the step budget stops it; the slot draws an error marker naming the budget |
 | A side-effect attempt in an expression (an assignment, `data.x = 1`, `.push`) | a level-1 error; `data` is frozen in any case |
 | A Markdown link or HTML in an expression's source | the tip draws the source as text through a node; nothing in it is a link |
+| An `ml.dynamicTools` result changed by code and passed without its handle, or rebuilt from its fields | draws COMPUTED with the cell linked; only the handle draws VERBATIM, from the worker's copy |
+| A click target re-pointed by the template or by data (a step number, a seq or a line in LITERAL text, an attribute or a value) | the destination comes only from the worker's origin record (step, seq, call site) or a COMPUTED node's recorded expression; no template text or value names one |
+| A click on a mark | navigates only: runs nothing, cancels nothing, opens no URL; a link inside the view keeps its own confirm rule |
+| A call site whose line a later cell rewrote | the jump goes to the line in the text that ran, which the transcript holds for that step; the later cell is another step |
+| A call site in a `lib/` module | PROPOSED: the module's text by the hash recorded at load, line highlighted; the importing cell's `import` line when that text is not held; never the module's current file |
 
 ### Adversarial rows for the template grammar
 
@@ -1212,13 +1311,9 @@ Each with a recommendation.
 - **The embed's surface form** (`| view:<id>`, or a separate `@view:` reference that names its handle). Recommend
   `| view:<id>`: it keeps the handle visible in the answer and reuses the embed's existing parse, at the cost of
   widening the one-word cast.
-- **Origin at the primitive call** ([Where origin attaches](#where-origin-attaches)). Recommend the `ml.fetch` mint
-  first, with the call as origin, then each JSON-bearing member a bench run asks for.
+- **Origin at the primitive call** ([Where origin attaches](#where-origin-attaches)). Recommend the `ml.fetch` and
+  `ml.dynamicTools` mints first, with the call as origin, then each JSON-bearing member a bench run asks for.
 - **Python.** Recommend no `ml.view` in `python_exec` in the first slice.
-- **A handle whose origin is the run's own code** (the pointer an `exec` or `python_exec` step mints for its return
-  value) draws COMPUTED, not VERBATIM ([A value the run's code made](#a-value-the-runs-code-made)). The coordinator's
-  reading of the COMPUTED ruling, for Shane to confirm. Recommend yes: otherwise a cell that returns text the model
-  wrote forges the VERBATIM mark.
 - **A friendlier COMPUTED tip for a recognised form** (a sum, a count, a fixed-point format). Recommend the raw source
   first, and a recognised form only beside it, never instead of it.
 - **A shared template other sessions depend on** can be broken by an edit: `FILE_ATTACHMENTS.md`'s `lib/` Open item,
