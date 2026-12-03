@@ -470,7 +470,11 @@ function route(message: any, sender: chrome.runtime.MessageSender, sendResponse:
             const pdf = (sentFiles ?? []).find(isPdfFile);
             if (pdf) { if (typeof message.hash === "string") noteRefusedTurn(message.hash, pdfToPageRun(pdf.name)); return; }
             const files = textFiles(sentFiles);
+            // Privacy mode (gate 9): a page-hosted loop on a covered tab is not handed the person's message, which would
+            // set it reading the page again.
+            void tabCovered(message.tabId).then((covered) => { if (covered) return;
             try { void chrome.tabs.sendMessage(message.tabId, { type: "ML_SESSION_TO_PAGE", action: message.action, hash: message.hash, text: message.text, images: message.images, ...(files ? { files } : {}), ...(message.surface ? { surface: message.surface } : {}), ...(typeof message.maxSteps === "number" ? { maxSteps: message.maxSteps } : {}) }).catch(() => {}); } catch { /* tab gone */ }
+            });
         };
         const sentFiles = cleanFiles(message.files);
         // A run the worker built is driven from here: the page never carries the person's message (sw-run-start.ts).
