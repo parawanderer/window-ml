@@ -388,8 +388,8 @@ A STANDALONE page's own furniture is `Card`, a section that folds (fold-card.tsx
 around it in **page-kit.css** (src/sidebar), which such a page loads whole. Not in sidebar.css: its names (`.card`,
 `.btn`, `.badge`) are short and generic, and the panel and the chat page style their own.
 
-**RULE — use the PANEL'S tooltip, not the browser's `title`.** `cursorTipOn(text)` (ui-kit.tsx) is the
-default for anything explanatory; a native `title` needs an argument for itself. Three reasons, all of them
+**RULE — use the PANEL'S tooltip, not the browser's `title`.** `cursorTipOn(text)` (ui-kit.tsx), or
+`cursorTipPlain(text)` for text from outside, is the default for anything explanatory; a native `title` needs an argument for itself. Three reasons, all of them
 things a reader hits rather than notices: the native one waits about a second, which on something you are
 hovering to decide whether to CLICK is long enough to have given up; it renders as an OS artefact rather than
 as part of the panel, and cannot show a pointer as code or wrap a sentence sensibly; and on a wide target —
@@ -398,14 +398,33 @@ half a panel away from what summoned it. `cursorTipOn` follows the cursor and is
 floating layer (`CursorTipLayer`), which is also what makes its prose unselectable, so copying a code block
 never picks up the explanation of it.
 
-  **TWO RENDER MODES, told apart by TYPE.** `cursorTipOn` takes a `string` OR a node. A STRING is markdown
-  TEXT — escaped, then rendered inline (`code`, *emphasis*, math) — because a string is where content from
-  OUTSIDE arrives: a JSON Schema's `description`, a tool result, a model's prose. Treating one as markup
-  would be an injection. Anything else is authored JSX, passed as children rather than an HTML string, so
-  there is no way to hand it something unescaped by accident. `TipText` (ui-kit) does the same for the
-  ANCHORED `.tt-pop` tooltips whose prose comes from data — the JSON tree's key descriptions are our own
-  parameter docs, which are full of backticked identifiers, and printing the backticks reads as a renderer
-  that gave up.
+  **THREE RENDER MODES, and the caller chooses by WHOSE words they are (ruling 160).**
+  - `cursorTipPlain(text)` is for text from OUTSIDE: a page's, a model's, a tool's or a server's words, a file's or a
+    site's name, a label someone typed. The layer draws it as a text node (`cursorTip.value` keeps `text` with
+    `plain: true`), so `[x](https://…)`, `**b**` or an image in it is shown as those characters and never drawn.
+  - `cursorTipOn(string)` is for OUR OWN words. The string goes through the inline markdown renderer (`code`,
+    *emphasis*, math), because a tip explaining code says `df['total']` and *why*, and backticks printed as backticks
+    read as a renderer that gave up. `TipText md=…` does the same for the ANCHORED `.tt-pop` tooltips (the JSON tree's
+    key descriptions are our own parameter docs).
+  - `cursorTipOn(node)` draws authored JSX as itself. Outside text placed in it as children (`<>{title}</>`) is a
+    text node, so a node is also a safe way to show outside text with our own markup around it.
+
+  A tip that writes `cursorTip.value` itself (TimeChart, the session lane's idle gap) gives a `node`, or a `text`
+  with `plain: true`.
+
+  **The guard is an enumeration, not a sample** (`tests/tooltip-text.test.mjs`). It parses every file under src/
+  with the compiler and holds every `cursorTipOn` argument, every `TipText md=` value and every direct
+  `cursorTip.value =` write to a shape that is ours by construction: a literal, a ternary of literals, JSX, or a
+  helper that returns a node (`paneTip`, `memberTip`). Anything else fails until it goes through `cursorTipPlain`,
+  is put in a node, or is named in the test's `NAMED` list with why it is ours (a stale entry fails too). It also
+  lists every file that calls `mdInline`, with its count, because markdown drawn outside a tip is the same defect in
+  another place. A jsdom row shows a plain tip drawing a link, emphasis, an image and a raw `<a>` as text.
+
+  **The one exception: a code line's gloss (ruling 163).** The Explain utility model's note on a code line
+  (`code-block.tsx`, parsed by `parseNotes` (annotate.ts) in summaries.tsx from the Explain side call, whose prompt carries up to
+  600 characters of the step's output) is model text but stays markdown, because its point is code and math. It is
+  drawn with `mdInline(note, undefined, { links: false })`: a link, a bare URL, a `window-ml:` link and an image are
+  shown as text, and a formula still draws (`tests/code-tools.test.mjs`).
 
   **What inline markdown will NOT do, deliberately**: no images (unbounded pixels in a gutter or a tooltip,
   and a tool result could put them there) and no links out of a model's prose — a one-click egress in chrome
