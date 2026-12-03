@@ -542,11 +542,12 @@ test("ringAppend keeps at most `max` characters, and cuts at a line start when o
 
 // --- which runs are offered task ---
 
-test("task is offered wherever a call can detach: ml.sh turned on, or python_exec among the run's tools; otherwise not", async () => {
+test("task is offered wherever a call can detach: ml.sh turned on, python_exec or exec among the run's tools; otherwise not", async () => {
     const { offersTask } = await import("../src/tools/task-tool.ts");
-    assert.equal(offersTask(true, ["exec"]), true, "the shell on");
-    assert.equal(offersTask(false, ["exec", "python_exec"]), true, "a python-only run, whose cell can detach");
-    assert.equal(offersTask(false, ["exec", "fetch_url"]), false, "neither: nothing can detach, and the description costs tokens");
+    assert.equal(offersTask(true, ["click"]), true, "the shell on");
+    assert.equal(offersTask(false, ["click", "python_exec"]), true, "a python-only run, whose cell can detach");
+    assert.equal(offersTask(false, ["exec", "fetch_url"]), true, "an isolated exec can detach (sw-exec-task.ts)");
+    assert.equal(offersTask(false, ["click", "fetch_url"]), false, "none of them: nothing can detach, and the description costs tokens");
     assert.equal(offersTask(false, []), false);
 });
 
