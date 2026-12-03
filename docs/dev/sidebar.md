@@ -418,7 +418,10 @@ never picks up the explanation of it.
   helper that returns a node (`paneTip`, `memberTip`). Anything else fails until it goes through `cursorTipPlain`,
   is put in a node, or is named in the test's `NAMED` list with why it is ours (a stale entry fails too). It also
   lists every file that calls `mdInline`, with its count, because markdown drawn outside a tip is the same defect in
-  another place. A jsdom row shows a plain tip drawing a link, emphasis, an image and a raw `<a>` as text.
+  another place. A jsdom row shows a plain tip drawing a link, emphasis, an image and a raw `<a>` as text. And
+  `cursorTipOn` is only ever CALLED: handed on as a value (`markTip={…}`, a code block's links' `tip`), the receiver
+  calls it with text the guard cannot see, so a reference that is not a call fails, ui-kit.tsx included. What is
+  handed on is `cursorTipPlain`, which also takes a node and draws it as itself.
 
   **The one exception: a code line's gloss (ruling 163).** The Explain utility model's note on a code line
   (`code-block.tsx`, parsed by `parseNotes` (annotate.ts) in summaries.tsx from the Explain side call, whose prompt carries up to
