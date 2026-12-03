@@ -3,6 +3,7 @@
 
 import { userFocusLine, type FocusDetail, type FocusSnapshot } from "./user-focus";
 import { getConfig } from "./sw-llm";
+import { tabCovered } from "./sw-privacy";
 
 /** The browser's focus right now. Never rejects: a browser that will not say is "nothing to report". */
 export async function readFocus(): Promise<FocusSnapshot | null> {
@@ -16,7 +17,9 @@ export async function readFocus(): Promise<FocusSnapshot | null> {
         return {
             browserFocused: true,
             at,
-            ...(t?.id != null ? { tab: { tabId: t.id, url: t.url || t.pendingUrl || "", title: t.title || "", incognito: !!w.incognito } } : {}),
+            // A tab privacy mode covers is reported with no URL and no title (gate 6): the run may learn the person is
+            // elsewhere, never where.
+            ...(t?.id != null ? { tab: { tabId: t.id, ...(await tabCovered(t.id) ? { url: "", title: "" } : { url: t.url || t.pendingUrl || "", title: t.title || "" }), incognito: !!w.incognito } } : {}),
         };
     } catch { return null; }
 }

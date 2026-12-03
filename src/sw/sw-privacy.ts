@@ -146,6 +146,21 @@ const onChange = new Set<(s: PrivacyState) => void>();
  * @returns a function that removes it
  */
 export function onPrivacyChange(fn: (s: PrivacyState) => void): () => void { onChange.add(fn); return () => onChange.delete(fn); }
+/**
+ * Whether a tab is covered by the copy this worker holds now, with no wait: for a path that cannot await (a stream's
+ * chunk). Before the first read it answers covered, which fails closed.
+ * @param tabId the tab
+ * @returns true when covered, or not yet known
+ */
+export const coveredNow = (tabId: number): boolean => !copy || coveredBy(copy, tabId);
+/**
+ * A tab's URL as the MODEL may read it (gate 6): none for a covered tab, which reads as no page. With no wait, so a
+ * relative URL resolved against it fails rather than resolving against the covered page.
+ * @param tabId the tab
+ * @param url its URL as the worker knows it
+ * @returns the URL, or "" when the tab is covered (or before the first read)
+ */
+export const shownUrl = (tabId: number, url: string): string => (coveredNow(tabId) ? "" : url);
 /** Whether a tab is covered under a given value of the switch, with no read. */
 export const coveredBy = (s: PrivacyState, tabId: number): boolean => s.all || s.tabs.includes(tabId);
 

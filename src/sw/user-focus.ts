@@ -77,7 +77,8 @@ export function userFocusLine(f: FocusSnapshot | null, c: FocusContext): string 
     if (c.detail === "coarse") return `user focus: another tab ${when}`;
     if (t.incognito) return `user focus: a private window ${when}`;
     const site = siteOf(t.url);
-    if (!site) return `user focus: another tab (a browser page) ${when}`;
+    // No URL at all is a tab privacy mode covers (sw-focus.ts): another tab, and nothing more.
+    if (!site) return t.url ? `user focus: another tab (a browser page) ${when}` : `user focus: another tab ${when}`;
     // A title is text the SITE wrote, going into the model's context: one line, cut short, and with its own quotes
     // turned so it cannot close the quote it sits in and read as the tool's own words.
     const title = t.title.replace(/\s+/g, " ").replace(/"/g, "'").trim().slice(0, 80);
