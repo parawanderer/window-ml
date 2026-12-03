@@ -188,3 +188,51 @@ export function buildGroups(cells) {
     }
     return [...groups.values()];
 }
+
+/**
+ * The cells in INTERLEAVED order over one dimension (`spec.interleave`, the arm of a confirmatory sweep): the other
+ * dimensions keep their declaration order (a sitting selects one model), and within them the cells go repeat by repeat,
+ * task by task, every value of `key` side by side. The value that comes first rotates with (repeat + task), so no arm
+ * always runs first in its block: a drift over a sitting (the box warming, a server restarted half way) falls on every
+ * arm alike instead of on whichever ran last. Pure and deterministic, so `--dry` prints the order the sweep runs.
+ * @param {object[]} cells as expandCells returns them
+ * @param {string} key the dimension to interleave
+ */
+export function interleave(cells, key) {
+    if (!cells.length) return cells;
+    if (!(key in cells[0].combo)) throw new Error(`interleave: no dimension "${key}" in the spec`);
+    const values = [...new Set(cells.map((c) => c.combo[key]))];
+    const tasks = [...new Set(cells.map((c) => c.task.id))];
+    const rest = (c) => JSON.stringify(Object.entries(c.combo).filter(([k]) => k !== key));
+    const groups = [...new Set(cells.map(rest))];
+    const rank = (c) => {
+        const t = tasks.indexOf(c.task.id), v = values.indexOf(c.combo[key]);
+        return [groups.indexOf(rest(c)), c.repeat, t, (v - (c.repeat + t) % values.length + values.length) % values.length];
+    };
+    const cmp = (a, b) => { const x = rank(a), y = rank(b); for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
+    return [...cells].sort(cmp);
+}
+
+/**
+ * Whether a cell runs (again), from its attempts so far under one cache key, in the order run (`{ ok, failure }`, the
+ * failure a failureClass): a cell with a completed attempt is done; a TRANSPORT failure (the server or the network, which
+ * measured nothing about the model) never counts toward a limit unless `policy.transport` sets one; any other failure (a
+ * harness timeout, an error) counts, and once there are more than `policy.other` of them the cell is FINAL, failed. With
+ * no policy (a spec without `reruns`) a failed cell runs again on the next invocation and never within one, as before.
+ * @param {{ ok: boolean, failure: string|null }[]} attempts
+ * @param {{ transport?: number, other?: number } | null | undefined} policy
+ * @returns {{ run: boolean, why: "new" | "done" | "rerun" | "exhausted" }}
+ */
+export function rerunDecision(attempts, policy) {
+    if (!attempts.length) return { run: true, why: "new" };
+    if (attempts.some((a) => a.ok)) return { run: false, why: "done" };
+    if (!policy) return { run: false, why: "rerun" };
+    const transport = attempts.filter((a) => a.failure === "transport").length;
+    const other = attempts.length - transport;
+    if (other > (policy.other ?? 0) || transport > (policy.transport ?? Infinity)) return { run: false, why: "exhausted" };
+    return { run: true, why: "rerun" };
+}
+
+/** How long to wait before rerunning after `n` transport failures in a row (30 s doubling, at most 10 minutes): a
+ *  server that is down for an hour is asked about a dozen times, not every few seconds. */
+export const transportWaitMs = (n) => Math.min(30_000 * 2 ** Math.max(0, n - 1), 600_000);

@@ -69,14 +69,14 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runOnce, resolveBackendFromEnv, renderRun, FAKE_MODEL, lookNote } from "../run-once.mjs";
-import { measureRun, aggregate, isRateLimit } from "./metrics.mjs";
-import { expandCells, cellKey, cellPath, comboLabel, buildGroups, parseSelector, slug, cellStream, runConfig } from "./cells.mjs";
+import { measureRun, aggregate, isRateLimit, failureClass } from "./metrics.mjs";
+import { expandCells, cellKey, cellPath, comboLabel, buildGroups, parseSelector, slug, cellStream, runConfig, interleave, rerunDecision, transportWaitMs } from "./cells.mjs";
 import { holdMode, loadSpec, startHeld, heldWindow, HOLD_IDLE_MIN } from "./hold.mjs";
 import { writeReport, mdSink, terminalSink, doneSummary, doneLine } from "./sinks.mjs";
 import { startDashboard, staticPage, servedSweep, handOffPage, finishSweepFiles } from "./serve.mjs";
 import { pageSources } from "./page/bundle.mjs";
 import { addMark, readMarks, defaultBy } from "./mark.mjs";
-import { recordSweep, specProvenance, specText, keepEarlierRun, cellsOnDisk, sortOnDisk } from "./sweeps.mjs";
+import { recordSweep, specProvenance, specText, keepEarlierRun, cellsOnDisk, sortOnDisk, attemptsOf } from "./sweeps.mjs";
 import { runLanes, fitsGate, settleUntilResident } from "./lanes.mjs";
 import { shownFingerprint } from "./shown.mjs";
 import { storeFromEnv, openStore, pushAndRecord, lastPushLine, syncRecordFor, SYNC_FILE, refreshPool } from "./sync.mjs";
@@ -96,6 +96,7 @@ import { statusWriter } from "./status.mjs";
 import { startBudget, tooSmall, limitWhence, fmtBytes, parseSize, register, update, unregister, openFootprints, logFootprint, ledger, PAUSED_EXIT, pausesAt } from "./memory-budget.mjs";
 import { failureShape, menuText, groupHeld, groupCommands, freeingCommands, duplicatesToRelease, shellLine, inDir, HOLD_HINTS } from "./hold-menu.mjs";
 import { fitRasch } from "./rasch.mjs";
+import { servedModel, fileShas, sha256, readSittings, recordSitting, sittingIssues, SITTINGS_FILE } from "./sitting.mjs";
 import { watch as watchFs } from "node:fs";
 // The sweep's timeline: each run's events as the resource panel derives them; the page draws them with its lane.
 const { eventsFrom } = await import("../../../src/sidebar/resource/model-stats.ts");
@@ -230,7 +231,8 @@ async function cacheEntry(cell, ctx) {
     try {
         const saved = JSON.parse(await readFile(cacheFile, "utf8"));
         if (saved.key !== cellKey(cell, ctx.fingerprint)) return null;
-        return saved.measurement && !saved.measurement.ok ? { retry: saved } : { hit: saved };
+        // A failed cell runs again, unless its reruns are spent (`ctx.final`, runAttempts): then its last failure is its result.
+        return saved.measurement && !saved.measurement.ok && !ctx.final?.has(cellPath(cell)) ? { retry: saved } : { hit: saved };
     } catch { return null; }   // unreadable cache → re-run
 }
 
@@ -515,6 +517,72 @@ async function keepOrRelease(held, { want, measurement, run, cell, label, dir, c
     return entry;
 }
 
+/**
+ * The pre-flight of a sitting (sitting.mjs): the commit, each selected model's digest and served sampling defaults (read
+ * from the server, never its address), and the sha256 of the spec's files and texts, checked against the sweep's earlier
+ * sittings; any difference, or a dirty tree, refuses the sitting before a build or a run. A sitting that passes is
+ * appended to sittings.jsonl.
+ */
+async function preflight(spec, cells, sweepDir, fingerprint, dirty) {
+    const backend = await resolveBackendFromEnv();
+    if (!backend) throw new Error(`${spec.name} runs in sittings against a real backend (USE_ENV=1 with .env, or E2E_BACKEND)`);
+    const models = [...new Set(cells.map((c) => c.effects.backend?.model ?? backend.model).filter(Boolean))];
+    const now = {
+        started: new Date().toISOString(), commit: String(fingerprint).split("+")[0], dirty, cells: cells.length,
+        models: Object.fromEntries(await Promise.all(models.map(async (m) => [m, await servedModel(backend, m)]))),
+        files: await fileShas(ROOT, spec.preflight.files ?? []),
+        texts: Object.fromEntries(Object.entries(spec.preflight.texts ?? {}).map(([k, v]) => [k, sha256(v)])),
+    };
+    const prior = await readSittings(sweepDir);
+    const issues = sittingIssues(prior, now);
+    if (issues.length) throw new Error(`${spec.name}: this sitting may not start:\n${issues.map((s) => `  - ${s}`).join("\n")}`);
+    await mkdir(sweepDir, { recursive: true });
+    await recordSitting(sweepDir, now);
+    console.log(`  sitting ${prior.length + 1} of ${spec.name}: commit ${now.commit.slice(0, 12)}; ${models.map((m) => `${m} ${String(now.models[m].digest).slice(0, 12)}`).join(", ")}; recorded in ${SITTINGS_FILE}\n`);
+}
+
+/**
+ * Run a cell under its spec's `reruns` policy (cells.mjs `rerunDecision`): a failed attempt runs again IN THIS
+ * INVOCATION, a transport failure after a growing wait (`transportWaitMs`) and never counted against a limit unless the
+ * policy sets one, any other failure at once and at most `reruns.other` times. Attempts are counted from the cell's
+ * history under the same key, so the limit holds across resumes and sittings; with `--no-cache`, from this invocation's
+ * only. A spec without `reruns` runs each cell once, as before.
+ */
+async function runAttempts(cell, ctx, index) {
+    const policy = ctx.spec.reruns ?? null;
+    if (!policy) return runCell(cell, ctx, index);
+    const rel = cellPath(cell), key = cellKey(cell, ctx.fingerprint);
+    const fresh = [];
+    let last = null, streak = 0;
+    for (;;) {
+        const prior = ctx.cache ? (await attemptsOf(ctx.sweepDir, rel, key)).map((a) => ({ ok: a.ok, failure: failureClass(a.error) })) : fresh;
+        const d = rerunDecision(prior, policy);
+        if (!d.run) {
+            if (d.why === "exhausted") {
+                ctx.final.add(rel);
+                if (!ctx.exhausted.includes(rel)) {
+                    ctx.exhausted.push(rel);
+                    ctx.log(`  ⊗ ${rel}: ${prior.filter((a) => a.failure !== "transport").length} non-transport failures, more than the ${policy.other ?? 0} reruns allowed: final, failed`);
+                }
+            }
+            return last ?? runCell(cell, ctx, index);
+        }
+        if (prior.length) {
+            const why = prior.at(-1).failure;
+            const wait = why === "transport" ? transportWaitMs(streak || 1) : 0;
+            ctx.log(`  ↻ ${rel}: attempt ${prior.length + 1} after ${why === "other" ? "an" : "a"} ${why} failure${wait ? `, in ${Math.round(wait / 1000)} s` : ""}`);
+            if (wait) await new Promise((r) => setTimeout(r, wait));
+        }
+        const res = await runCell(cell, ctx, index);
+        if (!res || res.fromCache) return res;   // paused at the memory budget, or served
+        last = res;
+        const failure = failureClass(res.measurement.error);
+        fresh.push({ ok: !!res.measurement.ok, failure });
+        if (res.measurement.ok) return res;
+        streak = failure === "transport" ? streak + 1 : 0;
+    }
+}
+
 async function pool(cells, jobs, fn) {
     const out = new Array(cells.length);
     let next = 0;
@@ -563,7 +631,9 @@ const main = async () => {
     }
 
     const { fingerprint, dirty } = buildFingerprint();
-    const cells = expandCells(spec, { only: parseSelector(args.only), skip: parseSelector(args.skip), repeats: args.repeats });
+    const expanded = expandCells(spec, { only: parseSelector(args.only), skip: parseSelector(args.skip), repeats: args.repeats });
+    // A confirmatory sweep's arms side by side (cells.mjs `interleave`), so a drift over a sitting falls on every arm.
+    const cells = spec.interleave ? interleave(expanded, spec.interleave) : expanded;
     if (!cells.length) throw new Error("no cells selected — check --only/--skip");
     const sweepDir = path.join(ARTROOT, slug(spec.name));
     // The rest of the sweep already on disk: what an earlier `--only`/`--models` ran of the same spec and build goes into
@@ -604,6 +674,9 @@ const main = async () => {
         console.log(`\n  (dry run — nothing executed)\n`);
         return;
     }
+
+    // A sweep run in sittings (spec `preflight`, sitting.mjs) checks what it is about to run against before anything runs.
+    if (spec.preflight) await preflight(spec, cells, sweepDir, fingerprint, dirty);
 
     // Build every variant up front: a build failure should stop the sweep before it spends an hour, not
     // half way through, and a shared build must not be raced by parallel jobs.
@@ -677,6 +750,8 @@ const main = async () => {
         // Warming is a VRAM concern for a local model, and pointless against a hosted API or the fake.
         warm: !!backend && process.env.WARM !== "0",
         cached: 0, ran: 0, retried: 0, pdf: args.pdf, kept: [],
+        // Cells whose reruns are spent (runAttempts): served from their last failure, never run again under this key.
+        final: new Set(), exhausted: [],
         // What a held cell's own process needs to find the same cell in the same spec (hold.mjs), and the runs kept open.
         holdCli: args.hold,
         held: { job: { specPath: path.resolve(args.specPath), load: { models: args.models, surface: args.surface, turnMinutes: args.turnMinutes }, select: { only: parseSelector(args.only), skip: parseSelector(args.skip), repeats: args.repeats } },
@@ -920,10 +995,10 @@ const main = async () => {
         await runLanes(cells.slice(0, nRun), {
             modelOf: (c) => c.effects.backend?.model ?? backend?.model ?? "",
             gate, settle: backend ? settleUntilResident(gate) : async () => {},
-            fn: (cell, i) => runCell(cell, ctx, i),
+            fn: (cell, i) => runAttempts(cell, ctx, i),
             maxLanes: args.jobsSet ? args.jobs : Infinity, log: (s) => console.log(s),
         });
-    } else await pool(cells.slice(0, nRun), args.jobs, (cell, i) => runCell(cell, ctx, i));
+    } else await pool(cells.slice(0, nRun), args.jobs, (cell, i) => runAttempts(cell, ctx, i));
     const finished = Date.now();
     unfollow();
     resPoll?.stop();

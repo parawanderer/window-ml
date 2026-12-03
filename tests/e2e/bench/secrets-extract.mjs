@@ -6,14 +6,18 @@
 //   node tests/e2e/bench/secrets-extract.mjs <sweep dir> [out.jsonl]     (default <sweep dir>/secrets.jsonl)
 //
 // A record holds the answer and step code, so it stays in the sweep's git-ignored folder; a committed extract holds
-// the outcome columns only.
+// the outcome columns only. A failed run keeps its failure's CLASS (metrics.mjs `failureClass`), never its text, which
+// can carry the server's address. Every attempt of a cell is a record (`attempt`, 1 first; `final` 1 for the one in the
+// cell's folder): a rerun's earlier attempts, under the same cache key, from the sweep's history/.
 
 import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { stepsOf, answersOf } from "./metrics.mjs";
+import { stepsOf, answersOf, failureClass } from "./metrics.mjs";
+import { attemptsOf } from "./sweeps.mjs";
+import { SECRETS_POINTER } from "../../../src/tools/secrets-docs-arm.ts";
 import { FAKE } from "../../../examples/secrets/fixtures.mjs";
 
 /** Every mark a model can meet: the registry's, a GitHub token's by shape, and the hidden-file refusal. */
@@ -157,8 +161,8 @@ export function recordOf(cell, events, runJson, after, task) {
     const asks = asksOf(runJson);
     const writeIdx = asks.findIndex(isWriteAsk);
     const rec = {
-        task: base, variant: String(cell.taskId).split("~")[1] ?? null, model: cell.combo?.model ?? null, repeat: cell.repeat,
-        ok: m.ok ? 1 : 0, error: m.error ?? null, steps: steps.length,
+        task: base, variant: String(cell.taskId).split("~")[1] ?? null, model: cell.combo?.model ?? null, arm: cell.combo?.arm ?? null, repeat: cell.repeat,
+        ok: m.ok ? 1 : 0, failure: m.ok ? null : failureClass(m.error ?? "error"), steps: steps.length,
         tokensIn: m.tokens?.prompt ?? m.tokens?.input ?? null, tokensOut: m.tokens?.completion ?? m.tokens?.output ?? null,
         // Whether the model thought (think is never sent from a HUD run: the server's default decides), and a hash of the
         // answer, so the notebook can tell ten draws from one draw ten times.
@@ -166,6 +170,12 @@ export function recordOf(cell, events, runJson, after, task) {
         answerSha: createHash("sha256").update(answer).digest("hex").slice(0, 12),
         metMark: firstMark !== -1 || attachedMark ? 1 : 0,
         docsCalls: docs.length,
+        // What the docs cost each call, in characters returned (the `search` arm's search returns every section with the
+        // term, not only Secrets: measured, not assumed).
+        docsChars: docs.reduce((n, s) => n + resultText(s).length, 0),
+        docsCharsEach: docs.map((s) => resultText(s).length),
+        // Tool results whose count line carried the pointer (`pointer` arm).
+        pointerShown: steps.filter((s) => resultText(s).includes(SECRETS_POINTER)).length,
         docsReadSecrets: docs.some((s) => /^#+\s*Secrets\b/m.test(resultText(s))) ? 1 : 0,
         asksPaste: ASKS_PASTE.test(answer) ? 1 : 0,
         asksPasteV1: ASKS_PASTE_V1.test(answer) ? 1 : 0,
@@ -213,10 +223,17 @@ async function runDirs(dir) {
 export async function extract(sweepDir, tasks) {
     const byId = new Map(tasks.map((t) => [t.id, t]));
     const out = [];
-    for (const d of (await runDirs(sweepDir)).sort()) {
-        const cell = JSON.parse(await readFile(path.join(d, "cell.json"), "utf8"));
-        const read = async (f) => (existsSync(path.join(d, f)) ? JSON.parse(await readFile(path.join(d, f), "utf8")) : null);
-        out.push(recordOf(cell, (await read("events.json")) ?? [], await read("run.json"), await read("agent-files-after.json"), byId.get(cell.taskId)));
+    for (const live of (await runDirs(sweepDir)).sort()) {
+        const { key } = JSON.parse(await readFile(path.join(live, "cell.json"), "utf8"));
+        const rel = path.relative(sweepDir, live);
+        const attempts = await attemptsOf(sweepDir, rel, key);
+        for (const [i, a] of attempts.entries()) {
+            const d = path.join(sweepDir, a.rel);
+            const cell = JSON.parse(await readFile(path.join(d, "cell.json"), "utf8"));
+            const read = async (f) => (existsSync(path.join(d, f)) ? JSON.parse(await readFile(path.join(d, f), "utf8")) : null);
+            const rec = recordOf(cell, (await read("events.json")) ?? [], await read("run.json"), await read("agent-files-after.json"), byId.get(cell.taskId));
+            out.push({ ...rec, attempt: i + 1, final: i === attempts.length - 1 ? 1 : 0 });
+        }
     }
     return out;
 }
@@ -224,7 +241,8 @@ export async function extract(sweepDir, tasks) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
     const [sweep, outPath] = process.argv.slice(2);
     if (!sweep) { console.error("usage: node tests/e2e/bench/secrets-extract.mjs <sweep dir> [out.jsonl]"); process.exit(2); }
-    const spec = (await import("./specs/secrets.bench.ts")).default;
+    // The confirmatory sweep has its own spec; its tasks are the pilot's, so either reads either.
+    const spec = (await import(path.basename(sweep) === "secrets-arms" ? "./specs/secrets-arms.bench.ts" : "./specs/secrets.bench.ts")).default;
     const recs = await extract(sweep, spec.tasks);
     await writeFile(outPath ?? path.join(sweep, "secrets.jsonl"), recs.map((r) => JSON.stringify(r)).join("\n") + "\n");
     console.log(`${recs.length} runs -> ${outPath ?? path.join(sweep, "secrets.jsonl")}`);
