@@ -135,20 +135,40 @@ test("PY_CANCEL kills the sandbox when the interrupt does not land in time, and 
     assert.equal(a.stopped, "restarted");
 });
 
-test("a cell whose script swallowed the stop still ends at the backstop, and the message names the swallowed SIGINT, not a C function", async () => {
+test("a cell whose script handles SIGINT itself still ends at the backstop, and the message names the swallowed interrupt, not a C function", async () => {
     const { cell, w, answer } = await leased();
     const cancel = send({ type: "PY_CANCEL", cell });
     await tick();
     assert.equal(Atomics.load(w.flag, 0), 2, "SIGINT written into the cell's worker");
     Atomics.store(w.flag, 0, 0);   // the interpreter read it at its next periodic check: the helper zeroes before it decides
-    assert.deepEqual(await cancel, { how: "killed", why: "kept-running" }, "read and nothing raised: the script's own handler");
+    assert.deepEqual(await cancel, { how: "killed", why: "kept-running" }, "read and the cell still running: the flag cannot say what swallowed it");
     assert.equal(w.terminated, true);
     const a = await answer;
     assert.equal(a.stopped, "restarted");
     assert.equal(a.error, CELL_STOP_SWALLOWED);
     assert.match(a.error, /names are lost/, "the cost stays stated");
-    assert.match(a.error, /own SIGINT handling did not let KeyboardInterrupt out/, `the message names the cause it read: ${a.error}`);
+    assert.match(a.error, /caught KeyboardInterrupt, or handles SIGINT itself/, `the message names both causes the flag allows: ${a.error}`);
     assert.doesNotMatch(a.error, /inside a C function|C call held/, `a swallowed stop is not blamed on a C call: ${a.error}`);
+});
+
+// THE COMMONER SHAPE OF `kept-running`: the KeyboardInterrupt WAS raised, and the cell caught it and kept going (`except:`
+// in a loop, in model-written code). At the flag it is identical to a SIGINT handler that returned — read to 0 with the
+// cell still running — so the text names both and picks neither.
+test("a cell that caught the KeyboardInterrupt and looped is killed the same way, and the text names the catch too", async () => {
+    const { cell, post, w, answer } = await leased();
+    const cancel = send({ type: "PY_CANCEL", cell });
+    await tick();
+    assert.equal(Atomics.load(w.flag, 0), 2, "SIGINT written into the cell's worker");
+    Atomics.store(w.flag, 0, 0);   // the interpreter read it: KeyboardInterrupt raised, the cell's `except:` took it
+    w.reply({ id: post.id, partial: true, chunk: "still looping\n", ts: 1 });   // and it is still running
+    assert.deepEqual(await cancel, { how: "killed", why: "kept-running" }, "read, and the cell is alive past the bound");
+    assert.equal(w.terminated, true);
+    const a = await answer;
+    assert.equal(a.stopped, "restarted");
+    assert.equal(a.error, CELL_STOP_SWALLOWED);
+    assert.match(a.error, /caught KeyboardInterrupt/, `the message names the catch: ${a.error}`);
+    assert.match(a.error, /handles SIGINT itself/, "and the cause the flag cannot rule out");
+    assert.doesNotMatch(a.error, /inside a C function|C call held/, `a caught interrupt is not blamed on a C call: ${a.error}`);
 });
 
 test("a cell with no interrupt channel is killed at once, and its answer says there was no channel to read", async () => {

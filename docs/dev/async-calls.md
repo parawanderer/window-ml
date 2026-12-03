@@ -118,9 +118,10 @@ offscreen document:
   worker killed after `PY_INTERRUPT_KILL_MS` (1 s) if it has not answered. The cancel says which (`pyCancelText`): names
   kept, or the sandbox restarted and the names lost. A kill also carries WHY the interrupt did not end the cell
   (`CellCancelWhy`), read from the flag at kill time: `unread` (still 2 — a C call held the thread, so the
-  KeyboardInterrupt can only come when it returns), `kept-running` (read to 0 and nothing raised — the script's own
-  SIGINT handling, signalmodule.c:1898), or `no-channel` (no SharedArrayBuffer, so the kill is the only cancel there
-  is). The text names that cause and only that one; an answer without a `why` names none. A cancel that arrives before
+  KeyboardInterrupt can only come when it returns), `kept-running` (read to 0 and the cell kept running — it caught
+  KeyboardInterrupt, or handles SIGINT itself, signalmodule.c:1898; the flag cannot tell those apart), or `no-channel`
+  (no SharedArrayBuffer, so the kill is the only cancel there is). The text names what the flag showed and does not
+  guess beyond it; an answer without a `why` names none. A cancel that arrives before
   the cell started is done when it starts, since the worker clears the buffer before each cell.
 - **Stop reaches an attached cell.** The run's abort interrupts it by the same `interruptCell`. Before this, nothing on
   the Python path read the abort and a runaway cell ran to its 15 s kill. Once detached, neither a Stop nor the

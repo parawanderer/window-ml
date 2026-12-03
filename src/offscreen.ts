@@ -293,8 +293,9 @@ function killAfter(id: number, ms: number, error: string | ((why: CellCancelWhy)
 }
 
 /** Why a stopped cell's kill happened, read from its worker's interrupt flag at kill time: still 2 means the
- *  interpreter never looked at it (a C call held the thread); read to 0 means the helper read it and nothing was
- *  raised (the script's own SIGINT handling, signalmodule.c:1898); no flag means there is no channel to read. */
+ *  interpreter never looked at it (a C call held the thread); read to 0 means the helper read it and the cell kept
+ *  running — it caught KeyboardInterrupt, or its own SIGINT handling let nothing out (signalmodule.c:1898), and the
+ *  flag cannot tell those apart; no flag means there is no channel to read. */
 function stopWhyOf(entry: PendingEntry): CellCancelWhy {
     const flag = workers.get(entry.principal)?.flag;
     if (!flag) return "no-channel";
@@ -1000,10 +1001,10 @@ function interruptEntry(id: number, entry: NonNullable<ReturnType<typeof pending
  *  at kill time: a C call held the thread, and the KeyboardInterrupt can only come when it returns. */
 export const CELL_STOP_KILLED = `Cancelled by restarting the sandbox: the cell did not answer the interrupt within ${PY_INTERRUPT_KILL_MS / 1000} s (most likely inside a C function), so this run's names are lost.`;
 
-/** A cancelled cell's error when the helper READ the interrupt (the flag was 0 at kill time) and nothing was raised:
- *  the script's own SIGINT handling did not let `KeyboardInterrupt` out (signalmodule.c:1898 — SIG_IGN, the OS
- *  default, or a handler that returns), so the interpreter was running the script's code and chose not to stop. */
-export const CELL_STOP_SWALLOWED = `Cancelled by restarting the sandbox: the cell took the interrupt within ${PY_INTERRUPT_KILL_MS / 1000} s but its own SIGINT handling did not let KeyboardInterrupt out, so this run's names are lost.`;
+/** A cancelled cell's error when the helper READ the interrupt (the flag was 0 at kill time) and the cell kept
+ *  running: it caught `KeyboardInterrupt` (`except:` in a loop) or its own SIGINT handling let nothing out
+ *  (signalmodule.c:1898 — SIG_IGN, the OS default, or a handler that returns). The flag cannot tell the two apart. */
+export const CELL_STOP_SWALLOWED = `Cancelled by restarting the sandbox: it took the interrupt within ${PY_INTERRUPT_KILL_MS / 1000} s and kept running (the cell caught KeyboardInterrupt, or handles SIGINT itself), so this run's names are lost.`;
 
 /** A cancelled cell's error when there was no interrupt channel to write at all (a world without SharedArrayBuffer):
  *  the kill is the only cancel there is, and nothing about the script can be said. */

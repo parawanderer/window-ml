@@ -363,12 +363,12 @@ test("a cancel answered 'killed' with no why names no cause: the sandbox's answe
     assert.equal(pyCancelText({ how: "killed" }), pyCancelText("killed"), "a bare string is an answer with no why");
 });
 
-test("each why the sandbox reports reaches the model as its own sentence: a stop the script's own handler swallowed is not blamed on a C call", () => {
+test("each why the sandbox reports reaches the model as its own sentence: an interrupt the cell kept running past is neither a C call nor one cause", () => {
     const unread = pyCancelText({ how: "killed", why: "unread" });
     assert.match(unread, /a C call held the thread/);
     const swallowed = pyCancelText({ how: "killed", why: "kept-running" });
-    assert.match(swallowed, /own SIGINT handling did not let KeyboardInterrupt out/);
-    assert.doesNotMatch(swallowed, /inside a C function|C call held/, `a read interrupt that raised nothing is not a C call: ${swallowed}`);
+    assert.match(swallowed, /caught KeyboardInterrupt, or handles SIGINT itself/, "both causes the flag allows, the caught one first");
+    assert.doesNotMatch(swallowed, /inside a C function|C call held/, `a read interrupt is not a C call: ${swallowed}`);
     const none = pyCancelText({ how: "killed", why: "no-channel" });
     assert.match(none, /no way to interrupt/);
     assert.doesNotMatch(none, /inside a C function|C call held|SIGINT/);

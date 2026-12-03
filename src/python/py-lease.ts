@@ -81,9 +81,10 @@ export function ringAppend(ring: string, chunk: string, max = PY_TAIL_RING_CHARS
 export type CellCancel = "interrupted" | "killed" | "ended";
 
 /** Why a kill happened, as the offscreen document could read it from the interrupt channel AT KILL TIME: the
- *  interpreter never looked at the interrupt (a C call held the thread — the flag still held 2), it looked and nothing
- *  was raised (the script's own SIGINT handling is SIG_IGN/default or returns without raising, signalmodule.c:1898 —
- *  the flag had been read to 0), or there was no channel to look at (a world without SharedArrayBuffer, where the
+ *  interpreter never looked at the interrupt (a C call held the thread — the flag still held 2), it looked and the cell
+ *  KEPT RUNNING (the flag had been read to 0: the KeyboardInterrupt was raised and caught by the cell's own `except`,
+ *  or the script's SIGINT handling is SIG_IGN/default/a handler that returns without raising, signalmodule.c:1898 — the
+ *  flag cannot tell those two apart), or there was no channel to look at (a world without SharedArrayBuffer, where the
  *  kill is the only cancel there is). */
 export type CellCancelWhy = "unread" | "kept-running" | "no-channel";
 
