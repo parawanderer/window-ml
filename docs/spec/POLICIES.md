@@ -114,8 +114,9 @@ have ruled out by design, and a policy is exactly where a quiet mistake becomes 
 
 **The policy realm** (decided 2026-10-15). A policy is evaluated in a third realm of the dialect beside `page` and
 `worker` (`ReadonlyRealm` in `src/readonly-exec/policy.ts`): no `ml`, no `document`, only `c`. Two rules differ from a
-survey there (a fourth realm, `view`, modelled on this one, is PROPOSED in
-[`PROVENANCE_TEMPLATES.md`](PROVENANCE_TEMPLATES.md), "The evaluator"; not built):
+survey there. Three realms are built: `page`, `worker` and this one. Two more are PROPOSED, neither built: the artifact
+realm ([`ARTIFACTS.md`](ARTIFACTS.md)) and the view realm, modelled on this one
+([`PROVENANCE_TEMPLATES.md`](PROVENANCE_TEMPLATES.md), "The evaluator"):
 
 - **`c` is a facade that REFUSES an absent field.** In a survey an absent member reads as `undefined`, which is right for
   an existence guard. In a policy it is wrong in the dangerous direction: a typo'd `deny` (`c.arg[0]`) evaluates to no

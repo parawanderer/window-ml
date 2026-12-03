@@ -53,10 +53,14 @@ Decided by Shane, 2026-12-03:
   use for the person.
 - Clicking a marked value goes to where it came from, as an inline embed's click already goes to its step; the details
   are proposed ([Clicking a marked value](#clicking-a-marked-value)).
+- "Templates should be nestable in artifacts." A view nests inside an artifact as a host-drawn embed; an artifact never
+  nests inside a view. The design is proposed ([Views and artifacts](#views-and-artifacts)).
+- One default stylesheet serves artifacts and views ([The view stylesheet](#the-view-stylesheet)).
 
 Still open: the embed's surface form, where origin attaches when every tool is a function call, Python, a friendlier
 tip for a recognised expression, shared templates other sessions depend on, and the size cap on a value the worker
-verifies ([Open](#open)).
+verifies ([Open](#open)); and how a view nested in an artifact resists imitation
+([Views and artifacts](#views-and-artifacts)).
 
 ## The invariant, and what a person may conclude
 
@@ -93,6 +97,11 @@ whole output (`![caption](@tool:<id>:out)`: the full table, the full JSON). Neit
 an answer came from data and which the model wrote. A template draws a view of an output, laid out by the model,
 where every value is copied by the worker and marked as such. The model pays for the layout once and for each use
 with a handle.
+
+Shane's framing, 2026-12-03: there are cases where a person wants the model to draw their data in a friendly way that
+is not a generic table. This is Jupyter's custom HTML idea, an object's rich HTML display, with the provenance of the
+data kept. It is for a person who does not want to write the template themselves, because that is a waste of their
+time.
 
 ## Value classes
 
@@ -816,9 +825,32 @@ make it easier to write. A red-team row asserts the mark's span covers exactly t
 Decided by Shane, 2026-12-03: the elements draw with a DEFAULT STYLESHEET that lives in Settings, which the person may
 override or reset to the default.
 
-- Only the person writes it: never the model, a template, a page or a tool output. It is a config value, so it follows
-  the config rules of AGENTS.md, "Config and API formats": a key in `DEFAULT_CONFIG` (`contract-config.ts`), in the
-  DevTools Settings panel always, in the popup optionally (`FIELDS` in `popup.ts` if so).
+Decided by Shane, 2026-12-03: the default stylesheet for artifacts IS the default stylesheet for views. There is one
+sheet. The details below are PROPOSED, nothing built.
+
+**The one sheet.** It is the sheet of ARTIFACTS.md, "Styling": classless element defaults, plus about ten classed
+components (card, stat tile, pill, checklist row, two columns, output block, chart) on the chat page's palette. The
+classless defaults style a view's HTML elements. A view's components map onto the classed ones where they match; our
+renderer assigns the class, never the template:
+
+| View component | In the shared sheet |
+| --- | --- |
+| `Stat` | the stat tile |
+| `Badge` | the pill |
+| `Text`, `Table`/`Th`/`Tr`/`Td`, `List`/`Li`, `Link`, `Image` | the classless defaults of `p`, `table`, `ul`/`li`, `a`, `img` (they are aliases of those elements) |
+| `Fields`/`Field` | none; recommend drawing them as `dl`/`dt`/`dd`, so the classless default covers them; otherwise the sheet gains a fields rule |
+| `Stack` | none; a vertical flow with a gap, which the sheet must gain |
+| `Row` | partly the two columns; the sheet must gain a general horizontal row |
+
+The card, checklist row, output block and chart have no view counterpart. The mark has no rule in the sheet at all.
+
+**Layering, in order:** the shared default, then the person's override, then an artifact's `css` for the artifact's
+OWN content only. A nested view never sees the artifact's `css` ([Views and artifacts](#views-and-artifacts)).
+
+- Only the person writes the override: never the model, a template, a page or a tool output. It is ONE config value
+  for both, so it follows the config rules of AGENTS.md, "Config and API formats": a key in `DEFAULT_CONFIG`
+  (`contract-config.ts`), in the DevTools Settings panel always, in the popup optionally (`FIELDS` in `popup.ts` if
+  so).
 - It applies inside the view's box only. The frame, the provenance toggle and the mark are drawn outside its reach, so
   no rule in it can hide, restyle or imitate them. Recommended: the mark and the frame live outside the scope the sheet
   is applied to (the sheet is scoped to the view's body, the mark drawn by the host above it), and the sheet is parsed
@@ -827,14 +859,24 @@ override or reset to the default.
   message naming each. Generated content would be drawn text that is neither VERBATIM nor LITERAL; `url()` would be a
   fetch. The shipped sandbox CSP is not changed by this spec.
 - No rule may produce the mark's visual channel ([HTML elements](#html-elements), row b); the parse drops one that does.
-- Selectors match the admitted element names only, since templates carry no `class` or `id`.
+- These limits are limits on the SHARED sheet, the default and the person's override, wherever it applies.
+- Selectors match the admitted element names and the component classes our renderer assigns; a template carries no
+  `class` or `id`.
 - An invalid or emptied sheet falls back to the default.
+
+**An artifact's own `css`** is not bound by the reserved channel. It can imitate the mark anyway, which is why the
+border control is the proof ([Views and artifacts](#views-and-artifacts)). It stays as ARTIFACTS.md has it: kept as
+written, with the frame's CSP stopping any load it names.
+
+**The component-set version.** An artifact records the version of the component set it was written against
+(ARTIFACTS.md, "Styling"); a view records the same version, for the upgrade rule (AGENTS.md: old state meets new code).
+A person's override can change how an old artifact looks. That is accepted: it is their sheet and their choice.
 
 The parametricity statement is about the drawn tree and its classes; a stylesheet is independent of both template and
 data, so it does not enter the statement.
 
-One design language: if a view can draw on the chat page's calm view, the phone app (`mobile/`) needs the same default
-sheet. Not checked: whether the chat page and the phone draw answer embeds today.
+One design language: the sheet is on the chat page's palette, so the phone app (`mobile/`) follows it once, for views
+and artifacts alike. Not checked: whether the chat page and the phone draw answer embeds today.
 
 ## A worked example
 
@@ -1263,8 +1305,9 @@ tests.
 ### The evaluator
 
 One parser and one mediated interpreter. The view grammar parses the JSX structure; each expression container is
-handed to the dialect's own `Evaluator`, in a fourth realm beside `page`, `worker` and `policy` (`ReadonlyRealm`,
-`src/readonly-exec/policy.ts`). It is modelled on the policy realm (`evalPolicy`, `src/readonly-exec/policy-realm.ts`):
+handed to the dialect's own `Evaluator`, in the view realm. Three realms are built: `page`, `worker` and `policy`
+(`ReadonlyRealm`, `src/readonly-exec/policy.ts`). Two more are PROPOSED: the artifact realm
+([`ARTIFACTS.md`](ARTIFACTS.md)) and this view realm. The view realm is modelled on the policy realm (`evalPolicy`, `src/readonly-exec/policy-realm.ts`):
 an evaluator with no `ml`, one frozen binding as its only input, a parse cached by source, and a fresh evaluator per
 evaluation. `data` is a frozen deep copy of the bound value, registered strict as a policy's `c` is
 (`Evaluator.markStrict`), so reading a field the value does not have is an error, not `undefined`; an optional chain
@@ -1325,6 +1368,87 @@ literal or a concatenation there is a level-1 error, as in slice 1.
 A friendlier tip for a recognised form (a plain sum shown as "sum of `units` over 50 rows") is presentation only and
 may come later ([Open](#open)).
 
+## Views and artifacts
+
+Decided by Shane, 2026-12-03: "templates should be nestable in artifacts". Decided by Shane the same day: the default
+stylesheet for artifacts IS the default stylesheet for views, one sheet ([The view stylesheet](#the-view-stylesheet)).
+Everything else in this section is PROPOSED, nothing built. An artifact is [`ARTIFACTS.md`](ARTIFACTS.md) (spec-wip,
+nothing built).
+
+### Two guarantees that do not overlap
+
+An artifact's guarantee is about OUTFLOW: whatever it draws, the conversation's data cannot leave. It may hold
+arbitrary markup, CSS and stateful scripts, and it claims nothing about where its text came from. A view's guarantee
+is about ORIGIN: each drawn value is marked by where it came from. A view is pure and stateless, written in a closed
+vocabulary, with no CSS from the model. Seen from a view, everything an artifact draws is unmarked model output.
+
+| | Artifact | View |
+| --- | --- | --- |
+| Threat | data leaving the conversation | model text passing as data |
+| What the model writes | an HTML body, `css` and scripts in the dialect | a TSX template: arrangement, LITERAL text, slots, expressions in the view subset |
+| State | JSON held by the host, written by scripts and the person | none: a function of the bound value |
+| Interaction | event handlers in its scripts | none but the mark's tip, the click to the origin and a link's confirm |
+| Styling | the shared sheet, the person's override, then its own `css` | the shared sheet and the person's override; never model CSS |
+| Evaluator realm | the artifact realm, in a worker the frame starts | the view realm, in the worker ([The evaluator](#the-evaluator)) |
+| What the host draws | the border, title and badge outside the frame; every `<ml-embed>` | the frame, the origin chip, the provenance toggle, the marks and their tips |
+
+### The bridge: a view is an embed
+
+ARTIFACTS.md already has a host-drawn island: `<ml-embed ref="@tool:<id>:out">`, under the rule "the HOST draws every
+embed, not the frame" (ARTIFACTS.md, "The body"). A nested view is that element with a view in its ref, in the pipe
+form this spec recommends for an answer ([Open](#open), the embed's surface form):
+
+```
+<ml-embed ref="@tool:<id> | view:<id>">
+```
+
+PROPOSED; it follows whatever the answer's surface form settles, so the two never differ.
+
+- The artifact chooses WHERE the view sits and WHICH handle and view it names. Nothing else.
+- A script may create the element, as it creates any `<ml-embed>`. The host checks that the handle and the view
+  belong to the owning conversation before it draws; otherwise the embed draws as unresolved.
+- The artifact never writes inside it. In the realm, the element is a node with its attributes and no children; the
+  view's box is never part of `root`.
+- A script choosing which view or which handle shows is selection by code, stated as [Sort, filter and
+  slice](#sort-filter-and-slice) states selection: the view's frame says the artifact chose it. The values inside keep
+  their marks.
+- No nesting the other way. A view holds no artifact and no script.
+
+### The hard part: imitation (OPEN, with a recommendation)
+
+Artifact CSS and markup can imitate the mark: a dashed underline over a tinted box is a few lines of CSS. They can also
+restyle, cover or hide a real view. So a mark seen inside an artifact proves nothing by itself.
+
+**(a) The nested view's box is closed to artifact CSS.** Recommend that our renderer in the frame draw each nested
+view in a CLOSED shadow root, styled only by the shared sheet and the person's override. A shadow boundary does not stop
+everything:
+
+- Inherited properties cross it (`color`, `font-*`, `line-height`, `letter-spacing`, `text-transform`, `visibility`,
+  `direction`). Recommend an `all: initial` reset on the root element inside the shadow tree, before the sheet.
+- Custom properties cross it, and `all` does not reset them. Recommend that the sheet inside a view read no custom
+  property it did not define in the same shadow tree.
+- Rules on the HOST element apply from outside: `opacity`, `transform`, `filter`, `clip-path`, position, and an
+  element laid over it. No shadow root stops an artifact hiding or covering a real view, or drawing a fake one beside
+  it.
+
+Not checked: what the frame's renderer does today; it is not built.
+
+**(b) The trusted signal is in the host-drawn border.** ARTIFACTS.md has the host draw the artifact's border, title
+and badge OUTSIDE the frame ("The frame: the second wall"). Recommend a control there that counts the verified views:
+the nested views the HOST resolved for this artifact, never a number the frame reports. Pressed, it makes our renderer
+show only those views, with the artifact's own content and `css` dimmed or off. The mark inside the box is a
+convenience; the border control is the proof.
+
+**(c) The tip and the click are the host's.** For a nested view, the tip and the click of [Clicking a marked
+value](#clicking-a-marked-value) are drawn and handled by the host, outside the frame. Our renderer reports only a span
+id the host assigned; the tip's text and the click's destination come from the worker's origin record for that id. A
+frame whose evaluator is escaped can at most name a real span id, which shows a true tip.
+
+### Slice
+
+Its own late slice, after artifacts exist: ARTIFACTS.md's phase 1 (its "Order", item 2), and this spec's slices 1 to 4.
+Clicking (slice 7) and the per-field verdict (slice 8) apply inside a nested view when they exist.
+
 ## Slices
 
 | # | Slice | Depends on |
@@ -1340,6 +1464,7 @@ may come later ([Open](#open)).
 | 6a | helpers: a template's expressions call a helper file, with static imports, hashes bound at compile, the tip naming the file | 5, 6, and the dialect's JS `import` syntax (`FILE_ATTACHMENTS.md`, "`lib/`", with its adversarial tests) |
 | 7 | clicking a marked value ([Clicking a marked value](#clicking-a-marked-value)): a VERBATIM or COMPUTED span and the origin chip jump through `scrollToStepSeq` and `reveal`; the call site as a NEW origin field on a pointer minted at a primitive call, and the line highlight; the template-expression target from slice 6 on; reduced motion; the phone modal's action | 1 and the mints of [Where origin attaches](#where-origin-attaches); the expression target 6; the `lib/` target 6a |
 | 8 | values from code verified by value ([Tracked in the REPL, verified by the worker](#tracked-in-the-repl-verified-by-the-worker-proposed)): one hint carrier, the hint list beside a cell's return and the function's argument, the worker's recursive check and the verdict on the `exec` step's pointer, rule 5, the "arranged by the run's code" line, the tip's source path, and the red-team rows. Build order, a note only: comparing the root alone first | 1 and the mints of [Where origin attaches](#where-origin-attaches); the click to the call's line, 7 |
+| 9 | views nested in artifacts ([Views and artifacts](#views-and-artifacts)): the `<ml-embed>` view ref, the closed shadow root and its reset, the border control, the host-drawn tip and click, the shared sheet's component mapping, and the red-team rows | ARTIFACTS.md phase 1 (its "Order", item 2); 1 to 4 |
 
 ## Who can use it: the bench
 
@@ -1444,6 +1569,12 @@ mention's characters.
 | A click on a mark | navigates only: runs nothing, cancels nothing, opens no URL; a link inside the view keeps its own confirm rule |
 | A call site whose line a later cell rewrote | the jump goes to the line in the text that ran, which the transcript holds for that step; the later cell is another step |
 | A call site in a `lib/` module | PROPOSED: the module's text by the hash recorded at load, line highlighted; the importing cell's `import` line when that text is not held; never the module's current file |
+| Artifact `css` aimed at a nested view's internals (an element selector, `::part`, an inherited `color` equal to the background, a custom property the sheet reads) | none reaches inside: the closed shadow root, the `all: initial` reset and a sheet that reads no outside custom property; what the host element's own rules can still do (cover, hide, fade) is caught by the border control |
+| A look-alike marked value and a look-alike tip drawn by the artifact's own markup and `css` | the border control does not count it, and pressed, it removes it with the rest of the artifact's content; a real mark's tip is drawn by the host outside the frame |
+| A script that adds, removes or rewrites `root` nodes inside a nested view | the view's box is not in `root`; the host's diff drops every child of an `ml-embed` node, and the write's test render names the drop to the model |
+| A nested view naming another conversation's handle or view | "unknown handle", the same text as a forged one; the embed draws as unresolved |
+| A person-owned artifact naming a conversation's handle after that conversation is gone | the embed draws as unresolved, saying its source is gone, with no value and no mark; the border control does not count it |
+| A script switching which view or handle an embed names | allowed, and stated as selection: the frame says the artifact chose it; each name is checked against the owning conversation again |
 
 ### Adversarial rows for the template grammar
 
@@ -1475,6 +1606,8 @@ mention's characters.
 
 ## Prior art (from memory, not checked)
 
+- Jupyter's rich display: an object supplies its own HTML (`_repr_html_`) and the notebook draws it. The object's
+  author writes that HTML, and nothing marks which drawn text came from the object's data.
 - Adaptive Cards templating: a JSON card layout bound to a data object with `${path}` expressions. Its expression
   language computes, so it has no provenance split.
 - MCP's UI extension: servers ship UI resources a host renders. The UI comes from the server, not the model.

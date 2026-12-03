@@ -697,8 +697,9 @@ survey AUTO-APPROVES, so a prompt-injected one would hand it over with no human 
 | `worker` (`sw-readonly.ts`) | `ml.current`, and whatever read-only `ml` the host hands in, `fetch` included (cache-only, over the run's own `fetch_url` reads) | the page: every route to it raises `NeedsPage` |
 | `policy` (`evalPolicy`) | `c`, the call's facts, and the pure builtins | `ml`, the DOM, `console`, the clock (`Date`, `new Date()`), `Promise`; `==` and `!=`; a field `c` does not have. See [The policy realm](#the-policy-realm) |
 
-A fourth realm, `view`, is PROPOSED (2026-12-03) for a provenance template's expressions, modelled on the policy realm
-with a frozen `data` as its one binding: `docs/spec/PROVENANCE_TEMPLATES.md`, "The evaluator". Not built.
+Three realms are built (the table above). Two more are PROPOSED, neither built: the artifact realm, for an artifact's
+scripts (`docs/spec/ARTIFACTS.md`), and the view realm (2026-12-03), for a provenance template's expressions, modelled
+on the policy realm with a frozen `data` as its one binding (`docs/spec/PROVENANCE_TEMPLATES.md`, "The evaluator").
 
 The host tries the worker first and delegates to the page on `NeedsPage`. A survey needing both trips in the worker
 and is refused on the page, so it reaches the human in either order. Nothing lexical decides it: an alias
