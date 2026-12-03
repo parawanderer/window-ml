@@ -2534,9 +2534,20 @@ BUILT (`src/session/ranged-reader.ts`, `maskName` in `src/secret-mask.ts`). The 
 masked too, or a file named after a secret (an attachment's name, a file a cell wrote) would list it whole. The reader
 is the one place every front end lists and opens through, so the rule is there.
 
-1. Every name a listing returns is SHOWN: each match of a secret's form becomes its marker, `[REDACTED:<NAME>]` as the
-   person's turn writes it (the config's own markers, `[server]`, for a form the turn does not scrub), and a GitHub
-   token its marker. The forms come with their markers in `FILES_SECRET_FORMS`, asked at each call, as at each read.
+1. Every name a listing returns is SHOWN: each match of a secret's form becomes its marker, `[REDACTED:<NAME>]` as
+   the person's turn writes it (the config's own markers, `[server]`, for a form the turn does not scrub), and a GitHub
+   token its marker, found on the stored name in one scan and merged where they overlap (`scrubAll`,
+   [SECRET_HANDLES.md](SECRET_HANDLES.md), "One scan of the raw text"), so a form ending in a token's `gh` never leaves
+   the token's body. The token's shape has no word boundary, at the price that spec states. The upgrade: a name shows
+   differently from before the one scan only where the old mask showed a character inside a match (a form that took a
+   token's `gh`, two forms that overlap, a glued token, a non-ASCII letter of a case-insensitive form in another case),
+   or where a form made only of a token's body characters is glued after a token, which now reads as the token's marker
+   alone (`[a GitHub token]`, once `[a GitHub token][REDACTED:<NAME>]`). Such a file lists under its new shown name; the
+   old shown name, in a resumed session's transcript, no longer resolves: a model that opens it reads `ENOENT`, and the
+   stored name and the new one open it; the person's panel shows the stored name (rule 9). The second kind, 31 of 3,000
+   seeded names, changes with no leak either way (`tests/secret-mask.test.mjs` compares the old mask with this one over
+   seeded names; `tests/ranged-reader-names.test.mjs` opens both kinds). The forms come with their markers in
+   `FILES_SECRET_FORMS`, asked at each call, as at each read.
 2. A folder sorts by its shown names. Entries sharing one are ordered by when they were made, then by a hash of the
    stored name under a salt drawn once per reader, never by the stored name, so a cell cannot recover a secret from
    where its own files sort beside it.

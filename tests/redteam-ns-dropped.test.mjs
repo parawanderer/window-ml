@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { SessionStore, indexedDbBackend } from "../src/session/session-store.ts";
 import { parseSessionKey } from "../src/session/session-host.ts";
-import { GITHUB_TOKEN, scrubSecrets } from "../src/secret-scrub.ts";
+import { githubTokenSpans, scrubSecrets } from "../src/secret-scrub.ts";
 
 // The CommonJS build's factory and key range, together: the ESM build's database refuses the other build's range
 // (tests/helpers.js), which the delete in a history write would hit — and a write that fails this way is swallowed
@@ -124,7 +124,7 @@ test("RED TEAM: a name carrying a secret is scrubbed before it is stored", T, as
     const secret = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";
     // The scrubber itself knows this shape with no config at all, so the row measures a missing application, not a
     // missing scrubber.
-    assert.ok(GITHUB_TOKEN.test(secret), "the fixture is not a GitHub-shaped token"); GITHUB_TOKEN.lastIndex = 0;
+    assert.deepEqual(githubTokenSpans(secret), [[0, secret.length]], "the fixture is not a GitHub-shaped token");
     assert.notEqual(scrubSecrets(secret, []), secret, "scrubSecrets does not censor the shape this row is about");
     const { idb, store } = await seeded();
     await store.noteNsDropped(AGENT, { at: 1, reason: "r", names: [secret, "df"], total: 2 });

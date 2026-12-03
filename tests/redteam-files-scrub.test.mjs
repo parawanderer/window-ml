@@ -92,7 +92,7 @@ const wholeMask = (content, forms) => { const copy = new Uint8Array(content); fa
 // bytes, and a boundary inside a character has no decoder to fool — what must hold is that neither read answers any
 // fragment of the form's bytes.
 //
-// The two GitHub tokens have NO registered form: they are matched by SHAPE (secret-mask.ts, GITHUB_TOKEN), and the
+// The two GitHub tokens have NO registered form: they are matched by SHAPE (secret-mask.ts, githubTokenSpans), and the
 // reader's widening must cover the shape's longest reach (maskOverlap's 265) when no form names it. A read widened by
 // the registered forms alone answers the half of a token the window reached and the other half in the next read.
 //
