@@ -831,7 +831,8 @@ only.
 ### Drawing a value its default way (PROPOSED)
 
 Shane asked, 2026-12-03, whether a template can draw "the default rendering of some renderable object" inside it. The
-proposed answer is yes, through one component; the name is a placeholder:
+answer is yes, through one component, and Shane confirmed it the same day ("Yeah I like this"). The component is
+decided; its details below are proposed, and the name is a placeholder:
 
 ```tsx
 <Value of={data.items} />
@@ -1857,7 +1858,8 @@ adds.
 
 Each with a recommendation.
 
-- **`Value`, drawing a value its default way** (PROPOSED, for Shane to confirm). Recommend it, with slice 10
+- **`Value`, drawing a value its default way** (the component is confirmed by Shane, 2026-12-03; its details are
+  open). It comes with slice 10
   ([Drawing a value its default way](#drawing-a-value-its-default-way-proposed)); the name is a placeholder, and how a
   sub-path that is a table gets the table render is not designed.
 - **Several handles in one view.** Slice 1 keeps one. Recommend the Python slice decides it, since a report over a
