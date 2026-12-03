@@ -248,3 +248,57 @@ test("a remembered pick keeps its time through storage, and an old one loads wit
         { local: { tabId: 4, url: "http://x/", pickedAt: 12 }, b: { blank: true, pickedAt: 5 } });
     assert.deepEqual(targetsFrom({ local: { tabId: 4, url: "http://x/" } }), { local: { tabId: 4, url: "http://x/" } });
 });
+
+// --- the page chip's "No tab" row, for a run that HAS a tab (`capabilities.detachTab`) ---
+
+const { PagePick } = await import("../src/chat/page-chip.tsx");
+
+test("the picker's No tab row: drawn only with detachTab, full width, and chosen it targets detached fromTab", async () => {
+    const withTab = { url: "https://a.example/", title: "A page", tabId: 1 };
+    const ROW = "No tab: the next turn runs with no page";
+    const open = async (rt) => {
+        const pick = {};
+        function P({ store }) { const p = useTargetPick(store, rt, true, undefined, false, false, true); Object.assign(pick, p); return p.inline; }
+        const root = mount();
+        const store = fakeStore([{ ok: true, data: { tabs: [tab(1, "one")] } }]);
+        await act(async () => { render(h(P, { store }), root); });
+        await act(async () => { await store.settled(); });
+        await act(async () => { root.querySelector("button.tp-pill").click(); });
+        return { pick, root, rows: () => [...root.querySelectorAll('[role="option"]')].map((o) => o.textContent) };
+    };
+    const without = await open(runtime("local"));
+    assert.ok(!without.rows().some((t) => t.includes("No tab")), "no row without detachTab");
+    const rt = runtime("local", { capabilities: { chat: true, agent: true, tabs: true, detachTab: true } });
+    const on = await open(rt);
+    assert.ok(on.rows().includes(ROW), "the row reads exactly as designed, with no hint beside it");
+    assert.deepEqual(on.pick.target(), { kind: "tab", tabId: 1 });
+    const row = [...on.root.querySelectorAll('[role="option"]')].find((o) => o.textContent === ROW);
+    await act(async () => { row.click(); });
+    assert.deepEqual(on.pick.target(), { kind: "detached", fromTab: true });
+    assert.equal(on.pick.ready, true);
+});
+
+test("PagePick: a run with a tab opens the picker only with detachTab, and only between turns", async () => {
+    const page = { url: "https://a.example/", title: "A page", tabId: 1 };
+    const draw = async (props) => { const root = mount(); await act(async () => { render(h(PagePick, props), root); }); return root; };
+    const onPick = () => {};
+    // Without detachTab: the title, read-only, as before.
+    let root = await draw({ page, busy: false, onPick });
+    assert.equal(root.querySelector("button"), null);
+    assert.equal(root.textContent, "A page");
+    // With it: a button showing the tab's title.
+    root = await draw({ page, busy: false, onPick, detachTab: true });
+    assert.equal(root.querySelector("button.chat-pagepick-go").textContent, "A page ▾");
+    // While a turn runs: no button, the wait note says so, and keeps the full sentence as its accessible name.
+    root = await draw({ page, busy: true, onPick, detachTab: true });
+    assert.equal(root.querySelector("button"), null);
+    const wait = root.querySelector(".chat-pagepick-wait");
+    assert.match(wait.getAttribute("aria-label"), /picking a tab waits for the turn to end/);
+    assert.equal(wait.getAttribute("data-short"), "page: A page · after this turn");
+    // A device that may not resume gets no picker even with detachTab.
+    root = await draw({ page, busy: false, detachTab: true });
+    assert.equal(root.querySelector("button"), null);
+    // No tab at all: unchanged, and the narrow form reads `page: none · after this turn`.
+    root = await draw({ busy: true, onPick });
+    assert.equal(root.querySelector(".chat-pagepick-wait").getAttribute("data-short"), "page: none · after this turn");
+});

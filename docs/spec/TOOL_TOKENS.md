@@ -48,6 +48,9 @@ deterministic output instead of hallucinated re-typing.
       URL or a bare base64 blob. Deliberately STRICT — no `svg`, no `data:text/html`, no `javascript:`,
       and NO external http(s) URL (that would beacon the viewer); anything else falls back to text.
     - `raw` — force the LITERAL value as a plain text/code block (skip any table/image/latex derivation).
+    - PROPOSED, not built: `view:<view-id>`, a compiled provenance template applied to the value
+      ([`PROVENANCE_TEMPLATES.md`](PROVENANCE_TEMPLATES.md), "Applying a compiled view"). Today's regex takes one
+      lowercase word, so this is a grammar change.
     - AUTO: a python_exec that returns a sympy expression / a `sympy.latex(...)` string / an image already renders typeset (or as an image) with NO pipe — the descriptor carries a `latex:true` / an image, and a plain `:out` cite honors it. A pipe only OVERRIDES.
 - A token resolves **only within its own run**. Unknown/foreign/garbled → an "unresolved ref" chip,
   never a crash.
@@ -220,7 +223,10 @@ every run because it's only true when the flag is set, matching the `SELF_CLAUSE
 ## Data flow / touch points
 
 - **Mint + carry:** `tool-exec.ts` (or the loop's `emitStep`) mints the id (`hash(runHash:seq)`) per
-  call; it rides the `agent-step` event next to `seq`/`renderIn`/`renderOut`.
+  call; it rides the `agent-step` event next to `seq`/`renderIn`/`renderOut`. Per tool step is not the only mint
+  today: an `ml.sh` stream made inside a step mints its own (`keep`, `src/sw/sw-shell-call.ts`). Minting at every
+  primitive `ml.*` call, with the call as origin, is PROPOSED in [`PROVENANCE_TEMPLATES.md`](PROVENANCE_TEMPLATES.md),
+  "Where origin attaches".
 - **Surface:** when `toolTokens`, append the token line to the result the model sees (in the loop,
   where the tool envelope becomes the `{ role: "tool" }` message).
 - **Flag threading:** `AgentOptions.toolTokens` → `StartRunPayload.toolTokens` → agent-options log;
