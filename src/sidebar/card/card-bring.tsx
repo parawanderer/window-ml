@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { services } from "../services";
 import { fmtAge } from "../timestamps";
-import { cursorTipOn } from "../ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../ui-kit";
 
 type Bringable = { hash: string; title: string; url: string; lastTs: number; held: boolean; running?: true };
 
@@ -54,7 +54,7 @@ export function BringHereList({ onDone, onBack, rows: given, now: clock }: { onD
                     : <div class="card-bring-list" role="listbox" aria-label="Sessions to bring here">
                         {rows.map((s) => (
                             <button key={s.hash} type="button" role="option" aria-selected={false} class="cmp-model-row card-bring-row"
-                                disabled={!!busy} {...cursorTipOn(s.url)} onClick={() => void bring(s.hash)}>
+                                disabled={!!busy} {...cursorTipPlain(s.url)} onClick={() => void bring(s.hash)}>
                                 <span class="cmp-model-row-name">{s.title}</span>
                                 <span class="card-bring-meta">{s.running ? <span class="card-orb-live">running · </span> : null}{hostOf(s.url)} · {fmtAge(Math.max(0, now - s.lastTs))} ago</span>
                             </button>

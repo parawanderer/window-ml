@@ -15,7 +15,7 @@
 // (2) once it closes, a "drawing the diagram" placeholder shows, but only if drawing takes longer than PLACEHOLDER_MS,
 // and the box grows from the code's height to the diagram's; (3) the diagram fades in. A parse error leaves the code
 // with a one-line note. A reply that is not streaming (history, a reload) shows the finished diagram with no states.
-import { cursorTipOn } from "../sidebar/ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../sidebar/ui-kit";
 import { type MermaidResult, MAX_SRC, done, keyOf, mermaidBlock, pageIsDark, showingSource, undrawable } from "./mermaid-block";
 
 /** How long a closed fence may take before the placeholder shows: a quick drawing should not flash one. */
@@ -192,6 +192,6 @@ export function installMermaid(doc: Document, url?: string): void {
         const btn = (e.target as Element | null)?.closest?.<HTMLElement>(".mmd-btn") ?? null;
         if (btn !== tipOn && tipOn) cursorTipOn("").onPointerLeave();
         tipOn = btn;
-        if (btn) cursorTipOn(btn.getAttribute("aria-label") ?? "").onPointerMove({ currentTarget: btn, clientX: e.clientX, clientY: e.clientY } as unknown as PointerEvent);
+        if (btn) cursorTipPlain(btn.getAttribute("aria-label") ?? "").onPointerMove({ currentTarget: btn, clientX: e.clientX, clientY: e.clientY } as unknown as PointerEvent);
     });
 }

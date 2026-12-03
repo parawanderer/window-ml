@@ -14,7 +14,7 @@ import { visibleControls } from "../../agent/security";
 import type { Session } from "../store";
 import { rev, surface } from "../store";
 import { services } from "../services";
-import { cursorTipOn } from "../ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../ui-kit";
 import { Dialog } from "../dialog";
 import { IconInfo } from "../icons";
 import { expireStartAsk } from "../debug-reducer";
@@ -166,7 +166,7 @@ export function StartAskFoot({ ask }: { ask: StartAsk }) {
         services().answerStart?.(ask.requestId, d);
     };
     const list = <ul class="appr-why-list">{startMechanics(host, m).map((l) => <li key={l}>{l}</li>)}</ul>;
-    const tip = (t: string) => (armed ? cursorTipOn(t) : {});
+    const tip = (t: string) => (armed ? cursorTipPlain(t) : {});
     return (
         <div class="start-foot">
             <div class="start-can">It can:</div>
