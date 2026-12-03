@@ -472,10 +472,12 @@ function route(message: any, sender: chrome.runtime.MessageSender, sendResponse:
             const files = textFiles(sentFiles);
             // Privacy mode (gate 9): a page-hosted loop on a covered tab is not handed the person's message, which would
             // set it reading the page again.
-            // A cancel still goes: stopping the loop is the safe direction.
-            void (message.action === "cancel" ? Promise.resolve(false) : tabCovered(message.tabId)).then((covered) => { if (covered) return;
-            try { void chrome.tabs.sendMessage(message.tabId, { type: "ML_SESSION_TO_PAGE", action: message.action, hash: message.hash, text: message.text, images: message.images, ...(files ? { files } : {}), ...(message.surface ? { surface: message.surface } : {}), ...(typeof message.maxSteps === "number" ? { maxSteps: message.maxSteps } : {}) }).catch(() => {}); } catch { /* tab gone */ }
-            });
+            const relay = (): void => {
+                try { void chrome.tabs.sendMessage(message.tabId, { type: "ML_SESSION_TO_PAGE", action: message.action, hash: message.hash, text: message.text, images: message.images, ...(files ? { files } : {}), ...(message.surface ? { surface: message.surface } : {}), ...(typeof message.maxSteps === "number" ? { maxSteps: message.maxSteps } : {}) }).catch(() => {}); } catch { /* tab gone */ }
+            };
+            // A cancel still goes, at once: stopping the loop is the safe direction.
+            if (message.action === "cancel") relay();
+            else void tabCovered(message.tabId).then((covered) => { if (!covered) relay(); });
         };
         const sentFiles = cleanFiles(message.files);
         // A run the worker built is driven from here: the page never carries the person's message (sw-run-start.ts).

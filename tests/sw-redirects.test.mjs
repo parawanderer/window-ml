@@ -18,6 +18,7 @@ const navEvent = () => { const fns = new Set(); return { fns, addListener: (fn) 
 const dnr = { rules: new Map(), fail: false };
 let openTabs = [];
 globalThis.chrome = {
+    storage: { local: { get: async () => ({}), set: async () => {} } },   // no privacy mode stored (sw-privacy.ts reads it; absent is off)
     debugger: {}, windows: {}, scripting: {}, extension: {}, permissions: { contains: async () => true }, action: {},
     tabs: { query: async () => openTabs.map((id) => ({ id })) },
     runtime: { getURL: (p = "") => `chrome-extension://test/${p}` },
