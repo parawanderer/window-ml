@@ -871,6 +871,8 @@ extension's shadow HOSTS (their roots are closed since attack 17), and knows eve
   the worker facade on purpose.
 - **A message type.** In `PAGE_STARTED_TYPES`, or sent by the content script outside `HANDLE_MAP`, where its handler
   must bind it to the sender itself (the run's tab, frame 0, the document) and the UNGATED ratchet lists it.
+- **Privacy mode.** A new path by which a run reaches a tab's content, identity or the person's session passes a privacy
+  gate (`docs/spec/PRIVACY_MODE.md`, "The choke points"), with a row that a covered tab is refused.
 - **A blocked case.** If a safety classifier stops a test, stop on that case and hand it to the owner, whose other
   model writes the test; this side writes the defence.
 

@@ -79,8 +79,12 @@ own code, and a worker-driven loop is woken by things the person does not see.
   5. An entry whose tab id is still open at that query is kept on its id, not made pending: an extension reload or
      update also empties `chrome.storage.session` while every tab keeps its id. An entry kept on its id takes no part
      in the match of point 3, so a reload covers exactly what was covered before it: another tab on the same URL that
-     was not covered stays uncovered. It rests on tab ids not recurring across a restart (measured above); if one
-     did, the entry would stay on that id.
+     was not covered stays uncovered. It rests on tab ids not recurring across a restart (measured above). If one
+     did recur, this is the rule's one fail-open case: the entry would stay on that id and cover whatever tab now
+     holds it, and the restored page it was set for would be uncovered. Re-matching an entry whose id is open but
+     whose URL hash differs was not taken: the cover follows its tab through navigations, and one made while the
+     worker was down (during the reload) leaves the stored hash stale, so a differing hash does not mean a different
+     tab, and re-matching would move the cover off the tab the person chose.
   6. The cold-start gate waits for this query and match as it waits for the first read.
 
   The two costs, accepted by Shane (2026-12-03): every tab on the covered URL is covered, since two restored tabs on
@@ -110,7 +114,7 @@ tab; 6 to 8 close what is left (its URL and title, where a run is placed, the pe
 | 3 | `captureOwnTab` (`src/sw/sw-capture.ts`), and `CAPTURE_TAB` in `background.ts` | Pixels without the debugger. `CAPTURE_TAB` with no sender tab calls `chrome.tabs.captureVisibleTab`, which shoots whatever the window shows: it is gated too (`captureShowingTab`, the tab in front, checked before and after the shot). The check is the first line of each, before the tab's `active` is read: a refusal after it would say whether the covered tab is in front. `captureRunTab` and `workerShot` (`worker-vision.ts`) check first as well, so a refusal is never folded into "the debugger failed and the tab is not showing", and the shell of a covered tab is not sent `SHOT_RECTS` (a send of its own, outside gate 1). |
 | 4 | `runIsolatedExec` (`src/sw/sw-isolated-exec.ts`) | The userScripts world, and the CDP world. An exec already running when its tab is covered: see "In flight". |
 | 5 | `injectRunTools`, `injectForRun`, `injectPageScripts` (`src/sw/sw-presence.ts`), `restoreContentScripts` (`src/sw/sw-page-restore.ts`) | Putting a run's scripts into a tab. Nothing is read here, but it is how a run reaches a page it has not reached yet. `PAGE_PORT_ARM` is sent inside `injectPageScripts`, after the check; `showInOpenTabs`' `PRESENCE_*` sends are about the page's own `window.ml` (the router refuses a covered page's every call, gate 9), and its injection goes through `injectPageScripts`. |
-| 6 | `currentEnv` (`src/sw/sw-current-env.ts`), `workerPageContext` (`src/agent/site-instructions.ts`), `execRoute` and the `tabPageUrl` reads that reach a prompt or a result | A covered tab's URL and title, where the MODEL would read them: it reads as no page (`shownUrl`, sw-privacy.ts). That covers the turn's page context, `ml.current.env`, the URL a relative `fetch_url` resolves against (`tabUrlNow`, so neither the resolved URL in a result nor a free same-origin fetch of the covered page), the `ml` of a worker survey and of the worker's tools (`workerReadonlyMl`, `workerMl`, `buildWorkerTools`), and the arrival judge (`nav-arrival.ts`, whose text names the page). The "user focus" line (`sw-focus.ts`): with a covered tab in front, the browser's focus reads as unknown, so there is no line, as when the browser will not say, the person is on the run's own tab, or the setting is off; a covered tab cannot be told from no information. `execRoute` reads the URL to route an exec only, and a covered tab's exec is refused by gates 1, 2 and 4. A wake payload carries nothing of a covered tab, and a tab list handed to a model leaves covered tabs out. The person's own tab picker (`listTabsForPicker`) keeps them. |
+| 6 | `currentEnv` (`src/sw/sw-current-env.ts`), `workerPageContext` (`src/agent/site-instructions.ts`), `execRoute` and the `tabPageUrl` reads that reach a prompt or a result | A covered tab's URL and title, where the MODEL would read them: it reads as no page (`shownUrl`, sw-privacy.ts). That covers the turn's page context, `ml.current.env`, the URL a relative `fetch_url` resolves against (`tabUrlNow`, so neither the resolved URL in a result nor a free same-origin fetch of the covered page), the `ml` of a worker survey and of the worker's tools (`workerReadonlyMl`, `workerMl`, `buildWorkerTools`), and the arrival judge (`nav-arrival.ts`, whose text names the page). The "user focus" line (`sw-focus.ts`): with a covered tab in front, the browser's focus reads as unknown, so there is no line, as when the browser will not say, the person is on the run's own tab, or the setting is off; a covered tab cannot be told from no information. `execRoute` reads the URL to route an exec only, and a covered tab's exec is refused by gates 1, 2 and 4. A wake payload carries nothing of a tab's URL or title, and no tool, prompt or result hands a model a list of tabs (both read, below). The person's own tab picker (`listTabsForPicker`) keeps them. |
 | 7 | `startUserRun` (`src/sw/sw-run-start.ts`), moving a run (`moveRun`, `bringHere`), `navigateFromNoTab` (`src/sw/no-tab-nav.ts`) | No run is placed on a covered tab. A run the person starts on one is refused with a visible "Privacy mode is on for this tab". In "all tabs" no run opens a tab. |
 | 8 | `fetchUrlFor` (`src/sw/sw-fetch-url.ts`), `fetchSheetCsv` (`src/sw/sw-fetch.ts`), the Sheets title read in `background.ts` | "All tabs" only. A `rendered` or `credentials` fetch answers the fixed text as its error, and nothing is fetched; a plain fetch still runs. A Sheets read (`fetchSheetCsv`) fails with the fixed text. The Sheets title read (`FETCH_SHEET_TITLE`, extension pages only, for the approval card) makes no request and answers null, so the card names the sheet "Google Sheet", as it does when the title cannot be read. |
 | 9 | The router (`HANDLE_MAP`, `src/page-relay.ts`; `pageRefusal`, sw-site-access.ts) | Every page-started type from a covered tab is refused by `sender.tab.id`. The page gets the refusal an unapproved origin gets, byte for byte, never the fixed text, which is written for a model and would tell the page the switch is on. A page-hosted loop reads its own DOM without the worker; the worker can only refuse to carry anything for it. Enumerated as the origin gate is, so `tests/redteam.test.js` covers a new type without an edit. This also covers `ML_SESSION_REMOTE`: the person's message for a page-hosted loop is not handed to a covered tab, where it would set the loop reading the page again. |
@@ -160,9 +164,10 @@ that moment (no `ml.sh`, no `ml.fs`, no pointer read), its stream is dropped, an
 text, so the run learns nothing of what it did. No cheap stop exists. `chrome.userScripts.execute` has no cancel, and
 unregistering a script affects only later injections. Reloading or navigating the tab would end it, but it would also
 throw away the page the person covered (a half-filled form, the very page they are protecting), so it is not done. A
-script in the CDP world ends when gate 2 lets go of the debugger. A run that
-is on a covered tab stays there (detaching it is the person's choice, [`TABLESS_RUN.md`](TABLESS_RUN.md)); each page
-call it makes is refused.
+script in the CDP world ends when gate 2 lets go of the debugger.
+
+A run that is on a covered tab stays there (detaching it is the person's choice, [`TABLESS_RUN.md`](TABLESS_RUN.md));
+each page call it makes is refused.
 
 ## In flight when it turns on
 
@@ -217,13 +222,11 @@ URL; the transcript shows the step as refused by privacy mode.
 - The focus line with a covered tab in front: no line, the same as unknown focus.
 - `ML_SESSION_TO_PAGE` to a covered tab, from the DevTools composer and from a session command: not sent, the person
   told; a cancel is sent.
-- A woken turn on a covered tab reads no URL or title of it, and no tab list reaches a model.
+- A woken turn on a covered tab, and the wake payload that starts it, carry no URL or title of it.
 - A covered tab is not sent `SHOT_RECTS`, and a page read that expects a URL is refused before the URL is compared.
-- A relative `fetch_url` from a run on a covered tab is not resolved against the covered page, and the "user focus"
-  line names no site or title for a covered tab.
+- A relative `fetch_url` from a run on a covered tab is not resolved against the covered page.
 - Gate 9: every `HANDLE_MAP` type from a covered tab, enumerated; each answer is byte-equal to the unapproved-origin
   answer for that type.
-- A wake payload and a tab list handed to a model carry nothing of a covered tab.
 - A page cannot read or change the switch: every page-started type, through the router's enumeration in
   `tests/redteam.test.js`.
 - A cold worker: the first gated call after an eviction, with the switch on, is refused.
@@ -241,5 +244,6 @@ URL; the transcript shows the step as refused by privacy mode.
    shipped.
 
 The red-team rows are written on the build branch by a red-team session the coordinator assigns when the first build
-PR opens. Labels: `@security @ui @agent`. When it is built: a line in `docs/dev/site-access.md` and a security
-invariant in AGENTS.md.
+PR opens. Labels: `@security @ui @agent`. With step 2, since the gates exist from its merge: a line in
+`docs/dev/site-access.md` ("Adding a tool, a member or a message") and a security invariant in AGENTS.md, so a path to
+a tab added before step 3 does not land without a gate.
