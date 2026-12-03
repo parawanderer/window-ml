@@ -52,8 +52,9 @@ const paneTip = (text: string) => <span class="rstate-tip">{text}</span>;
 function memberTip(m: RunStateMember) {
     const reader = m.audience === "human" ? "only you" : m.exposedAs ? "the model" : "meant for the model, not yet";
     return <span class="rstate-tip">
-        {/* A declaration's sentence is written in markdown (backticked names), so it is drawn as markdown. */}
-        <span class="rstate-tip-desc"><TipText md={m.describe} /></span>
+        {/* A declaration's sentence is ours, written in markdown (backticked names), so it is drawn as markdown. A page-realm
+            member's is the page's own words (pageStateFrom, state-registry.ts): drawn as text (ruling 160). */}
+        <span class="rstate-tip-desc">{m.realm === "page" ? <span>{m.describe}</span> : <TipText md={m.describe} />}</span>
         <span class="rstate-tip-sect">
             <span class="rc-tip-line"><span class="rstate-tip-k">read by</span><span>{reader}</span></span>
             <span class="rc-tip-line"><span class="rstate-tip-k">lives for</span><span>{SCOPE[m.scope]}</span></span>

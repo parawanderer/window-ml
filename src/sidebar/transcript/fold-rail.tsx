@@ -1,6 +1,6 @@
 // fold-rail.tsx — the line down the left of something open in the reading view, which closes it when clicked.
 
-import { cursorTipOn } from "../ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../ui-kit";
 
 /**
  * The FOLD RAIL: the hairline that says where an open thing (a group of calls, one call, an output embedded in an
@@ -17,5 +17,5 @@ import { cursorTipOn } from "../ui-kit";
  */
 export function FoldRail({ onFold, tip, cls }: { onFold: () => void; tip: string; /** a modifier: `fold-rail-cite` for an embed */ cls?: string }) {
     return <button class={`fold-rail${cls ? ` ${cls}` : ""}`} aria-hidden="true" tabIndex={-1} type="button"
-        onClick={(e) => { e.stopPropagation(); onFold(); }} {...cursorTipOn(tip)} />;
+        onClick={(e) => { e.stopPropagation(); onFold(); }} {...cursorTipPlain(tip)} />;
 }

@@ -161,8 +161,9 @@ docs/dev/*.md`.
 args or result (a `@tool:<id>` token line included), add the raw view too, in the sidebar AND both exports.
 `docs/dev/export.md`.
 
-**RULE — use the PANEL'S tooltip, not the browser's `title`.** `cursorTipOn(text)` (ui-kit.tsx); an icon-only
-control's accessible name is `aria-label` (+ the tip). `docs/dev/sidebar.md`.
+**RULE — use the PANEL'S tooltip, not the browser's `title`.** `cursorTipOn(text)` (ui-kit.tsx) renders markdown, for
+our own words; text from OUTSIDE (a page, a model, a tool, a name) goes through `cursorTipPlain` or in a node
+(`tests/tooltip-text.test.mjs`). An icon-only control's accessible name is `aria-label` (+ the tip). `docs/dev/sidebar.md`.
 
 ## Conventions
 

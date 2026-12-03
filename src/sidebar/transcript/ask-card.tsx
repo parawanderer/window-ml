@@ -9,7 +9,7 @@ import type { AgentStep } from "../store";
 import { rev, focusMode } from "../store";
 import { ARRIVAL_ASK, ARRIVAL_DENIED, type StepAsk } from "../../contract";
 import { ASK_ID } from "../../approval-key";
-import { decidedSteps, sendApproval, askKey, cursorTipOn } from "../ui-kit";
+import { decidedSteps, sendApproval, askKey, cursorTipOn, cursorTipPlain } from "../ui-kit";
 import { services } from "../services";
 import { CopyableCode } from "../code-block";
 import { ApprovalRow } from "./approval-row";
@@ -65,7 +65,7 @@ export function FactList({ lines, cls = "ask-facts", skipCommand }: { lines: ShC
                 {lines.filter((l) => !l.command).map((l, i) => (
                     <div key={i} class={l.warn ? "warn" : undefined}>
                         <dt>{l.warn ? <IconWarn /> : null}{l.label}</dt>
-                        <dd class={l.tip ? "has-tip" : undefined} {...(l.tip ? { tabIndex: 0, ...cursorTipOn(l.tip) } : {})}>{l.value}</dd>
+                        <dd class={l.tip ? "has-tip" : undefined} {...(l.tip ? { tabIndex: 0, ...cursorTipPlain(l.tip) } : {})}>{l.value}</dd>
                     </div>
                 ))}
             </dl>
@@ -142,7 +142,7 @@ export function AskList({ st, hash, live }: { st: AgentStep; hash?: string; live
                             ? <span class="appr-ask">{a.why?.line ?? String(a.facts?.url ?? "")}</span>
                             : <>
                                 <span class="appr-ask">{Object.hasOwn(ASK_TITLE, a.kind) ? ASK_TITLE[a.kind] : <>While it runs, this step asks for <b>{String(a.kind)}</b>:</>}</span>
-                                {a.why ? <div class="appr-note" {...cursorTipOn(a.why.detail)}><IconWarn /><span>{a.why.line}</span></div> : null}
+                                {a.why ? <div class="appr-note" {...cursorTipPlain(a.why.detail)}><IconWarn /><span>{a.why.line}</span></div> : null}
                                 <FactList lines={askLines(a)} />
                             </>}
                         {!live
