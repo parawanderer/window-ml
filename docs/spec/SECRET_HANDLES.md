@@ -278,8 +278,9 @@ on real captured output in its PR.
   field's form, and never less than the longest GitHub token (266 characters), on each side and scrubbed whole, and a
   match that overlaps the range is replaced where it overlaps: a registered form, a config field's form, or a GitHub
   token matched by its shape. For the token the margin is exact: a character is masked when a match starting in the 265
-  characters before it reaches it, and the 40 after it (the longest prefix and least body) decide whether one does, so a
-  scan that sees 266 on each side masks every character of the range as the one pass does, wherever it starts
+  characters before it reaches it, and the 39 after it decide whether one does (a `gh?_` prefix starting at it and its
+  body's least, 4 + 36 − 1; `github_pat_` needs 32; 38 leave a match undecided, a row shows both), so a scan that sees
+  266 on each side masks every character of the range as the one pass does, wherever it starts
   (`tests/secret-registry.test.mjs`, "githubTokenSpans is the union…", checks it from every seventh start of 153 texts).
   The margin's bound: a registered form is at most 4,608 characters (a 512-character value percent-encoded, 9 for each
   character of three UTF-8 bytes); a config field has no length bound, so a read whose margin would leave under 4,096

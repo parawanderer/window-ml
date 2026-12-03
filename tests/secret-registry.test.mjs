@@ -488,6 +488,19 @@ test("the token's two copies agree: a text ending in any front of a match is hel
 /** reviews-1's probe (#2249): a `github_pat_` body holding a second `github_pat_`, then a `ghp_` token in its reach. */
 const NESTED = `github_pat_${"a".repeat(20)}github_pat_${"a".repeat(228)}ghp_${"c".repeat(100)} end`;
 
+/** The characters after a character that decide whether it is masked: a `gh?_` prefix starting at it and the body's
+ *  least, 4 + 36 - 1 (`github_pat_` needs 11 + 22 - 1 = 32). */
+const LOOKAHEAD = 39;
+
+test("the lookahead is exact: 39 characters after a token's first decide it, and 38 do not", () => {
+    const t = `ghp_${"a".repeat(36)} tail`;
+    assert.deepEqual(SCRUB.githubTokenSpans(t.slice(0, 1 + LOOKAHEAD)), [[0, 40]], "39 after the first character: a match");
+    assert.deepEqual(SCRUB.githubTokenSpans(t.slice(0, LOOKAHEAD)), [], "38 after it: no match, so 38 cannot decide it");
+    const pat = `github_pat_${"a".repeat(22)} tail`;
+    assert.deepEqual(SCRUB.githubTokenSpans(pat.slice(0, 33)), [[0, 33]], "github_pat_ needs 32 after its first character");
+    assert.deepEqual(SCRUB.githubTokenSpans(pat.slice(0, 32)), []);
+});
+
 test("githubTokenSpans is the union of a match at every offset, and the same from wherever a scan starts", () => {
     const rnd = seeded(0x2249);
     const token = () => `gh${"pousr"[rnd(5)]}_${Array.from({ length: 30 + rnd(30) }, () => ALNUM[rnd(62)]).join("")}`;
@@ -501,14 +514,14 @@ test("githubTokenSpans is the union of a match at every offset, and the same fro
     for (const raw of texts) {
         const want = unionOf(tokenSpansRef(raw));
         assert.deepEqual(SCRUB.githubTokenSpans(raw), want, JSON.stringify(raw.slice(0, 80)));
-        // The bound: whether a character is masked depends on the M - 1 characters before it and 40 after (the most a
-        // prefix and a body's least reach), so a scan that starts M before a range masks every character in it alike.
+        // The bound: whether a character is masked depends on the M - 1 characters before it and the LOOKAHEAD after it,
+        // so a scan that sees that much on each side of a character masks it as the one pass does, wherever it starts.
         const covered = new Uint8Array(raw.length);
         for (const [a, b] of want) covered.fill(1, a, b);
         for (let s = 0; s < raw.length; s += 7) {
-            const part = new Uint8Array(raw.length);
-            for (const [a, b] of SCRUB.githubTokenSpans(raw.slice(s, s + M + 40 + 50))) part.fill(1, s + a, s + b);
-            for (let i = s + M - 1; i < Math.min(raw.length, s + M + 50); i++) assert.equal(part[i], covered[i], `start ${s}, char ${i}`);
+            const end = s + M + 90, part = new Uint8Array(raw.length);
+            for (const [a, b] of SCRUB.githubTokenSpans(raw.slice(s, end))) part.fill(1, s + a, s + b);
+            for (let i = s + M - 1; i < Math.min(raw.length, end - LOOKAHEAD); i++) assert.equal(part[i], covered[i], `start ${s}, char ${i}`);
         }
     }
 });
@@ -560,4 +573,32 @@ test("scrubRange writes the markers of hits that overlap the range, not of the o
     assert.equal(scrubRange(text, 13, 20, subs).text, "[REDACTED:B]9999");
     assert.equal(scrubRange(text, 0, 6, subs).text, "0123[REDACTED:A]");
     assert.equal(scrubRange(text, 0, 20, subs).text, "0123[REDACTED:A][REDACTED:B]9999");
+});
+
+// --- every other site that masks a token by shape takes the union: a scan from the left at any one of them shows a body ---
+
+/** Two gh?_ tokens glued: a scan from the left reads the first body through the second's "ghp" and shows its body. */
+const GLUED = `x ghp_${"A1b2".repeat(9)}ghp_${"C3d4".repeat(10)} y`;
+
+test("scrubSecrets masks glued and nested tokens whole", () => {
+    assert.equal(SCRUB.scrubSecrets(GLUED, []), "x [a GitHub token] y");
+    assert.equal(SCRUB.scrubSecrets(NESTED, []), "[a GitHub token] end");
+});
+
+/** Each of the two byte masks on glued and nested tokens: every byte of the tokens masked, the text beside them kept. */
+function masksTokensWhole(name, mask) {
+    for (const [text, keep] of [[GLUED, 2], [NESTED, 0]]) {
+        const tail = text.endsWith(" y") ? 2 : 4;
+        const bytes = new TextEncoder().encode(text);
+        mask(bytes, []);
+        assert.equal(new TextDecoder().decode(bytes), text.slice(0, keep) + "*".repeat(text.length - keep - tail) + text.slice(text.length - tail), `${name}: ${text.slice(0, 24)}`);
+    }
+}
+
+test("maskSecretBytes (a file's bytes under /files) masks every byte of glued and nested tokens", async () => {
+    masksTokensWhole("maskSecretBytes", (await import("../src/secret-mask.ts")).maskSecretBytes);
+});
+
+test("fakeSecretBytes (a worker-served input's bytes) masks every byte of glued and nested tokens", async () => {
+    masksTokensWhole("fakeSecretBytes", (await import("../src/secret-fake.ts")).fakeSecretBytes);
 });

@@ -48,8 +48,9 @@ const TOKEN_PARTS = GITHUB_TOKEN_SHAPES.map((t) => {
  * Every offset, because a body can hold another prefix: `github_pat_` takes `_`, so its body may hold `github_pat_` or
  * `ghp_`, and two `gh?_` tokens glued read as one body up to the second's `_`. A scan from the left matches the first
  * and resumes after it, so where it starts changes what it masks (reviews-1, #2249). The union does not: a character is
- * masked when a match starting in the 265 characters before it reaches it, which the 40 after it decide (the longest
- * prefix and least body), so any scan that sees that much on each side masks it alike (`margin`).
+ * masked when a match starting in the 265 characters before it reaches it, which the 39 after it decide (a `gh?_`
+ * prefix starting at it and its body's least, 4 + 36 - 1), so any scan that sees that much on each side masks it alike
+ * (`margin`).
  *
  * Linear: each shape's body run, read from the right, is counted at most once per character.
  * @param text the text (a byte string is read alike: no byte past 127 is a body's)
