@@ -54,11 +54,12 @@ own code, and a worker-driven loop is woken by things the person does not see.
 
 ### Lifetime
 
-- **A browser restart.** Tab ids do not survive one (measured: the same profile's ids rise past the old ones after a
-  clean restart and after a crash, and none recurs), so a "this tab" entry would cover nothing afterwards, and dropping
-  it would uncover the page it was set for when session restore reopens it under a new id. Turning every entry into
-  "all tabs" was considered and rejected by Shane (2026-12-03): it covers far more than the person chose. The rule,
-  measured and confirmed by Shane (2026-12-03), matches the restored tab by its URL:
+- **A browser restart.** Tab ids do not survive one (measured in 14 restarts, clean and crash: no id after a restart
+  equalled one from before; each browser session's ids start from a new base, not from the last one), so a "this tab"
+  entry would cover nothing afterwards, and dropping it would uncover the page it was set for when session restore
+  reopens it under a new id. Turning every entry into "all tabs" was considered and rejected by Shane (2026-12-03): it
+  covers far more than the person chose. The rule, measured and confirmed by Shane (2026-12-03), matches the restored
+  tab by its URL:
   1. Each "this tab" entry keeps a salted SHA-256 hash of the tab's LAST COMMITTED URL, refreshed on every URL change
      of that tab (`tabs.onUpdated` with `url`), not only when the cover is set: session restore brings a tab back at
      the URL it last committed, not the one it was opened on (measured: a tab opened on a redirecting page came back
