@@ -306,7 +306,7 @@ admits first.
 
 Decided by Shane, 2026-12-03: the capability is a `window.ml.*` function first, and the `compile_view` tool is one call
 of it. Shane's general direction: an `ml.*` function is the core primitive, and a tool the model calls is one call of
-a function in a REPL. The exception he named is what relates to security and policies. He is not pushing this across
+a function in a REPL. The exception they named is what relates to security and policies. They are not pushing this across
 all tools now, because small models write REPL code poorly. Also decided the same day: a value code computed draws as
 COMPUTED, and the function is reachable from the run's own code only at first. Everything else in this section is
 PROPOSED.
@@ -1203,7 +1203,6 @@ adds.
   unchanged above.
 - Templates written by a page or a userscript through `window.ml`: deferred (decided 2026-12-03). A page-started path
   needs its own red-team pass.
-- Any change to CSP, the view stylesheet included: the shipped sandbox CSP is unchanged.
 - Editing a view by hand in the panel.
 
 ## Open
@@ -1216,6 +1215,10 @@ Each with a recommendation.
 - **Origin at the primitive call** ([Where origin attaches](#where-origin-attaches)). Recommend the `ml.fetch` mint
   first, with the call as origin, then each JSON-bearing member a bench run asks for.
 - **Python.** Recommend no `ml.view` in `python_exec` in the first slice.
+- **A handle whose origin is the run's own code** (the pointer an `exec` or `python_exec` step mints for its return
+  value) draws COMPUTED, not VERBATIM ([A value the run's code made](#a-value-the-runs-code-made)). The coordinator's
+  reading of the COMPUTED ruling, for Shane to confirm. Recommend yes: otherwise a cell that returns text the model
+  wrote forges the VERBATIM mark.
 - **A friendlier COMPUTED tip for a recognised form** (a sum, a count, a fixed-point format). Recommend the raw source
   first, and a recognised form only beside it, never instead of it.
 - **A shared template other sessions depend on** can be broken by an edit: `FILE_ATTACHMENTS.md`'s `lib/` Open item,
