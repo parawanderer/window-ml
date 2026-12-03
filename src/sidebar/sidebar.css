@@ -3013,7 +3013,7 @@ html[data-surface="card"] ::-webkit-scrollbar-thumb:hover { background: var(--pa
 /* The bring view scrolls in ONE place: the list. The body does not scroll (so "Back to a new task" stays in view when the
    shell caps the card), and the list takes the room that is left; card-fit.ts counts what it clips (data-fit-scroller). */
 .card-body-bring { display: flex; flex-direction: column; overflow-y: hidden; }
-.card-bring { display: flex; flex-direction: column; gap: 6px; flex: 1 1 auto; min-height: 0; }
+.card-bring { display: flex; flex-direction: column; gap: 6px; flex: 0 1 auto; min-height: 0; }   /* 0 1: never grown to the body, or the card measures its own stretch as content and climbs (card-fit.ts) */
 .card-bring-list { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .card-bring-back { flex: 0 0 auto; }
 .card-bring-search { flex: 0 0 auto; margin-bottom: 0; }

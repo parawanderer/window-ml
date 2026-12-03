@@ -159,10 +159,12 @@ test("Enter brings the first match; Escape clears the query", async () => {
     s.box.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await tick();
     assert.equal(s.titles().length, 6, "Escape cleared it");
-    await s.type("release");
+    // Two match (s3, then s6): Enter brings the FIRST, which a single match could not tell from the last.
+    await s.type("docs");
+    assert.deepEqual(s.titles(), ["Extract the changelog", "Read the release notes"]);
     s.box.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     await tick();
-    assert.deepEqual(brought, ["s6"]);
+    assert.deepEqual(brought, ["s3"]);
 });
 
 test("a title with markup stays text: a match inside it is bolded without parsing it", async () => {
