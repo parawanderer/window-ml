@@ -44,7 +44,7 @@ export function parsePrivacy(v: unknown): PrivacyState {
     const o = v as { all?: unknown; tabs?: unknown; urls?: unknown; pending?: unknown };
     if (typeof o.all !== "boolean" || !Array.isArray(o.tabs) || !o.tabs.every((t) => Number.isInteger(t))) return CLOSED;
     // The restart's fields are optional (a value written before them has neither), but present they must be readable.
-    const urls = o.urls ?? {}, pending = o.pending ?? [];
+    const urls = o.urls === undefined ? {} : o.urls, pending = o.pending === undefined ? [] : o.pending;
     if (!urls || typeof urls !== "object" || Array.isArray(urls) || !Object.values(urls).every((h) => typeof h === "string" && HASH.test(h))) return CLOSED;
     if (!Array.isArray(pending) || !pending.every((h) => typeof h === "string" && HASH.test(h))) return CLOSED;
     const tabs = [...new Set(o.tabs as number[])];

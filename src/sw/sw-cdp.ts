@@ -54,6 +54,7 @@ export async function ensureDebuggerAttached(tabId: number): Promise<{ ok: true 
     }
     if (attachedDebuggees.has(tabId)) return { ok: true };   // reusing a live attachment: the attach below is what is worth a line
     try {
+        releaseOnPrivacy();
         await chrome.debugger.attach({ tabId }, "1.3");
         attachedDebuggees.add(tabId);
         noteRunMechanic(tabId, { subsystem: "cdp", kind: "attached", detail: { tab: tabId } });
@@ -61,6 +62,7 @@ export async function ensureDebuggerAttached(tabId: number): Promise<{ ok: true 
     } catch (e) {
         const msg = (e as Error)?.message || String(e);
         if (/already attached/i.test(msg)) {   // a prior attach we didn't track / a race
+            releaseOnPrivacy();
             attachedDebuggees.add(tabId);
             noteRunMechanic(tabId, { subsystem: "cdp", kind: "attached", reason: "already", detail: { tab: tabId } });
             return { ok: true };
@@ -84,8 +86,14 @@ export function releaseDebugger(tabId: number): void {
     try { void chrome.debugger.detach({ tabId }).catch(() => {}); } catch { /* already gone / tab closed */ }
 }
 // Turning privacy mode on lets go of every covered tab the debugger is on (gate 2): a command already queued on it fails,
-// and the next one is refused at the attach above.
-onPrivacyChange((s) => { for (const tabId of [...attachedDebuggees]) if (coveredBy(s, tabId)) releaseDebugger(tabId); });
+// and the next one is refused at the attach above. Registered at the first attach, not at module load: sw-privacy.ts
+// reaches this module through sw-runs.ts, so a call at load could run before sw-privacy.ts has its listener set.
+let releasesOnPrivacy = false;   // state: plumbing — whether the listener below is registered
+const releaseOnPrivacy = (): void => {
+    if (releasesOnPrivacy) return;
+    releasesOnPrivacy = true;
+    onPrivacyChange((s) => { for (const tabId of [...attachedDebuggees]) if (coveredBy(s, tabId)) releaseDebugger(tabId); });
+};
 
 /** Reset the idle-detach timer after a CDP op — a run detaches eagerly in its finally, but a standalone
  *  CDP_CLICK (no run) relies on this so the debugger doesn't stay attached forever. */
