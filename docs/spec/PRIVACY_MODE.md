@@ -1,9 +1,9 @@
 # Spec: privacy mode, a switch that keeps every run off the person's pages
 
-**Status: proposed (2026-12-03), nothing built.** Asked for by Shane on 2026-12-03. Its three rulings are RELAYED: the
-coordinator is confirming them with Shane, and no build starts before that. Two points are PROPOSED and go to Shane with
-a recommendation ("Lifetime"), and a third with them: what a covered page reads (gate 9). Written from an inventory of
-every path a run takes to a tab, read at main 8726ded0c and re-checked by name at a6005a17.
+**Status: confirmed (2026-12-03), nothing built.** Asked for by Shane on 2026-12-03. The three rulings, the opener
+rule and what a covered page reads (gate 9) were confirmed by Shane in the coordinator's session on 2026-12-03. One point
+is PROPOSED, pending a measurement: how a "this tab" entry survives a browser restart ("Lifetime"). Written from an
+inventory of every path a run takes to a tab, read at main 8726ded0c and re-checked by name at a6005a17.
 
 ## The problem
 
@@ -24,7 +24,7 @@ Three positions, set by the person:
 It is enforced in the WORKER, at the choke points below, never in the agent loop: a page-hosted loop is the page's
 own code, and a worker-driven loop is woken by things the person does not see.
 
-## Rulings (Shane, 2026-12-03; RELAYED until the coordinator reports the confirmation)
+## Rulings (Shane, 2026-12-03, confirmed)
 
 1. A covered call is **refused at once**. The model reads one fixed text ("The fixed text") with no URL, title or tab
    id. The run goes on with what needs no page, or ends. The call does not wait for the switch, and the run is not
@@ -36,7 +36,7 @@ own code, and a worker-driven loop is woken by things the person does not see.
 ## State
 
 - One `chrome.storage.local` key, `privacyMode: { all: boolean, tabs: number[] }`, declared with `defineState`. No
-  key means off.
+  key means off. The restart point below adds a salted URL hash to each entry, if the measurement holds it up.
 - The gate reads a copy kept current by `storage.onChanged`. On a cold worker it waits for the first read before it
   answers any gated call. A gate that answers "open" while the copy loads is the bug this switch exists to prevent.
 - `tabs.onRemoved` drops a closed tab's id.
@@ -45,13 +45,27 @@ own code, and a worker-driven loop is woken by things the person does not see.
   the same tab to the person.
 - Only extension surfaces write it (`sender.tab` null, our own origin). No page-started type reads or writes it.
 
-### Lifetime: two PROPOSED points, to Shane with the coordinator's recommendation
+### Lifetime
 
-- **A browser restart.** Tab ids do not survive one, so a "this tab" entry would cover nothing afterwards. PROPOSED:
-  on `runtime.onStartup` a non-empty `tabs` becomes `all: true`, with the badge on. Session restore reopens the same
-  page under a new id; dropping the entry would uncover the page it was set for. The person turns it off on purpose.
-- **A tab opened from a covered tab** (`openerTabId`). PROPOSED: it inherits the cover. A link opened from the bank's
-  page is the bank's page.
+- **A browser restart.** Tab ids do not survive one, so a "this tab" entry would cover nothing afterwards, and dropping
+  it would uncover the page it was set for when session restore reopens it under a new id. Turning every entry into
+  "all tabs" was considered and rejected by Shane (2026-12-03): it covers far more than the person chose. PROPOSED,
+  pending the measurement below: the restored tab is matched by its URL.
+  1. Each "this tab" entry also keeps a salted hash of the tab's current URL, updated on each navigation. The salt is
+     in `chrome.storage.local`; the URL is never stored in the clear.
+  2. After a restart, a tab whose URL hashes to a kept entry's is covered under its new id, and the entry is bound to
+     that id as before. Two tabs with the same URL are both covered.
+  3. An entry with no match stays PENDING for that browser session, so a late restore (the crash bubble, "restore
+     window", a lazily loaded tab) is still caught. A pending entry is dropped at the next startup. The match is taken
+     on the restored URL before the page navigates, so a page that redirects to its sign-in page after a restore is
+     still caught.
+  4. The cold-start gate waits for this matching as it waits for the first read.
+
+  To measure before this is written as fact: whether any Chrome API ties a restored tab to its old identity
+  (`chrome.sessions` included); when restored tabs appear relative to `runtime.onStartup`, and whether `tab.url` or
+  `pendingUrl` holds the restored URL on a lazy tab; and what a marker the page could read would cost.
+- **A tab opened from a covered tab** (`openerTabId`): it inherits the cover. A link opened from the bank's page is the
+  bank's page.
 
 ## The choke points
 
@@ -68,7 +82,7 @@ tab; 6 to 8 close what is left (its URL and title, where a run is placed, the pe
 | 6 | `currentEnv` (`src/sw/sw-current-env.ts`), `workerPageContext` (`src/agent/site-instructions.ts`), `execRoute` and the `tabPageUrl` reads that reach a prompt or a result | A covered tab's URL and title, where the MODEL would read them: it reads as no page. A wake payload carries nothing of a covered tab, and a tab list handed to a model leaves covered tabs out. The person's own tab picker (`listTabsForPicker`) keeps them. |
 | 7 | `startUserRun` (`src/sw/sw-run-start.ts`), moving a run (`moveRun`, `bringHere`), `navigateFromNoTab` (`src/sw/no-tab-nav.ts`) | No run is placed on a covered tab. A run the person starts on one is refused with a visible "Privacy mode is on for this tab". In "all tabs" no run opens a tab. |
 | 8 | `fetchUrlFor` (`src/sw/sw-fetch-url.ts`), `fetchSheetCsv` (`src/sw/sw-fetch.ts`), the Sheets title read in `background.ts` | "All tabs" only: `rendered` and `credentials` are refused, and so are both Sheets reads. |
-| 9 | The router (`HANDLE_MAP`, `src/page-relay.ts`) | Every page-started type from a covered tab is refused by `sender.tab.id`. PROPOSED (to Shane with the Lifetime points): the page gets the refusal an unapproved origin gets, byte for byte, never the fixed text, which is written for a model and would tell the page the switch is on. A page-hosted loop reads its own DOM without the worker; the worker can only refuse to carry anything for it. Enumerated as the origin gate is, so `tests/redteam.test.js` covers a new type without an edit. This also covers `ML_SESSION_REMOTE`. |
+| 9 | The router (`HANDLE_MAP`, `src/page-relay.ts`) | Every page-started type from a covered tab is refused by `sender.tab.id`. The page gets the refusal an unapproved origin gets, byte for byte, never the fixed text, which is written for a model and would tell the page the switch is on. A page-hosted loop reads its own DOM without the worker; the worker can only refuse to carry anything for it. Enumerated as the origin gate is, so `tests/redteam.test.js` covers a new type without an edit. This also covers `ML_SESSION_REMOTE`. |
 
 Two paths are not yet classified and are read before the gates are built: how python_exec's image media
 (`worker-media.ts`) reaches a capture, and what the isolated world's `serve` callbacks reach. Each ends as a gate or as
@@ -132,7 +146,10 @@ URL; the transcript shows the step as refused by privacy mode.
 - A page cannot read or change the switch: every page-started type, through the router's enumeration in
   `tests/redteam.test.js`.
 - A cold worker: the first gated call after an eviction, with the switch on, is refused.
-- The upgrade: a profile with no key reads as off, and nothing changes for it. A restart: per the PROPOSED point.
+- The upgrade: a profile with no key reads as off, and nothing changes for it.
+- A restart (per the PROPOSED point): a restored tab is covered under its new id; two restored tabs with the same URL
+  are both covered; a pending entry is caught by a late restore; an entry still unmatched is gone after the next
+  startup; `chrome.storage.local` holds no covered URL in the clear.
 
 ## Build order (the coordinator, 2026-12-03)
 
