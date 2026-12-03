@@ -1,9 +1,10 @@
 # Spec: privacy mode, a switch that keeps every run off the person's pages
 
-**Status: confirmed (2026-12-03); the state and gates 1 to 9 built, no control or badge yet.** Asked for by Shane on 2026-12-03. The three rulings, the opener
-rule and what a covered page reads (gate 9) were confirmed by Shane in the coordinator's session on 2026-12-03. The restart
-rule ("Lifetime") was measured and confirmed by Shane on 2026-12-03. Written from an
-inventory of every path a run takes to a tab, read at main 8726ded0c and re-checked by name at a6005a17.
+**Status: confirmed (2026-12-03); the state and gates 1 to 9 built, no control or badge yet.** Asked for by Shane on
+2026-12-03. The three rulings, the opener rule and what a covered page reads (gate 9) were confirmed by Shane in the
+coordinator's session on 2026-12-03. The restart rule ("Lifetime") was measured and confirmed by Shane on 2026-12-03.
+Written from an inventory of every path a run takes to a tab, read at main 8726ded0c and re-checked by name at
+a6005a17.
 
 ## The problem
 
