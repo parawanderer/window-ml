@@ -397,6 +397,11 @@ export function configureSessionCommands(run: RunDeps): void {
                 const mine = await run.userRunAction(String((body as { hash?: unknown }).hash ?? ""), action, body as Record<string, unknown>, tabId, origin);
                 if (mine) return mine;
             }
+            // Privacy mode (gate 9): a page-hosted loop on a covered tab is not handed a message, from any surface (the
+            // chat page, the phone, the hub): it would set the loop reading the page again. The person is told why.
+            // A cancel still goes: stopping the loop is the safe direction.
+            const covered = action === "cancel" ? null : await placementRefusal(tabId);
+            if (covered) throw new Error(covered);
             // A page frames text files only: a PDF's bytes never go to one, and a message carrying one is refused, not
             // sent without it.
             const sent = (body as { files?: SentFile[] }).files;

@@ -14,12 +14,13 @@ export async function readFocus(): Promise<FocusSnapshot | null> {
         // is what says whether the user is in the browser at all.
         if (!w?.focused) return { browserFocused: false, at };
         const t = w.tabs?.find((x) => x.active);
+        // A tab privacy mode covers (gate 6): the browser "would not answer", so the line reads as it does when focus is
+        // unknown (none at all), and a covered tab cannot be told from no information.
+        if (t?.id != null && await tabCovered(t.id)) return null;
         return {
             browserFocused: true,
             at,
-            // A tab privacy mode covers is reported with no URL and no title (gate 6): the run may learn the person is
-            // elsewhere, never where.
-            ...(t?.id != null ? { tab: { tabId: t.id, ...(await tabCovered(t.id) ? { url: "", title: "" } : { url: t.url || t.pendingUrl || "", title: t.title || "" }), incognito: !!w.incognito } } : {}),
+            ...(t?.id != null ? { tab: { tabId: t.id, url: t.url || t.pendingUrl || "", title: t.title || "", incognito: !!w.incognito } } : {}),
         };
     } catch { return null; }
 }
