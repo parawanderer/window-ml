@@ -4,7 +4,7 @@
 // line, that only `search` and `pointer` name the section and return it, and that `none` is agent_api_docs as it ships.
 //
 //   node --import tsx tests/e2e/bench/run.mjs tests/e2e/bench/specs/secrets-arms-check.bench.ts --no-cache
-//   node tests/e2e/bench/check-sweep-harness.mjs
+//   node --import tsx tests/e2e/bench/check-sweep-harness.mjs
 
 import { defineBench } from "../spec";
 import secrets from "./secrets.bench";

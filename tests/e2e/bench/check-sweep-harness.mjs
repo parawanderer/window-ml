@@ -3,7 +3,7 @@
 // in-invocation reruns (specs/sweep-reruns-check.bench.ts), and the three arm builds (specs/secrets-arms-check.bench.ts).
 // Run the three sweeps first (each spec's header), then:
 //
-//   node tests/e2e/bench/check-sweep-harness.mjs
+//   node --import tsx tests/e2e/bench/check-sweep-harness.mjs
 //
 // Exits 1 and says which expectation failed.
 

@@ -39,11 +39,12 @@ export const secretsSectionInBuild = (): string => (SECRETS_DOCS_ARM === "none" 
 
 /**
  * A tool result's count line (`redactedNote`), with the pointer inside its bracket in the `pointer` arm when the run's
- * toolset has agent_api_docs; unchanged otherwise, and empty stays empty.
+ * toolset has agent_api_docs; unchanged otherwise, and empty stays empty. The toolset is the run's own (the tools the
+ * model is offered), so a run without agent_api_docs is never pointed at a tool it cannot call.
  * @param note `\n[1 secret redacted (NAME)]`, or empty
- * @param hasDocs whether agent_api_docs is in the run's toolset
+ * @param toolset the tools the run offers the model
  */
-export function withSecretsPointer(note: string, hasDocs: boolean, arm: string = SECRETS_DOCS_ARM): string {
-    if (arm !== "pointer" || !hasDocs || !note.endsWith("]")) return note;
+export function withSecretsPointer(note: string, toolset: readonly { name: string }[], arm: string = SECRETS_DOCS_ARM): string {
+    if (arm !== "pointer" || !toolset.some((t) => t.name === "agent_api_docs") || !note.endsWith("]")) return note;
     return `${note.slice(0, -1)}${SECRETS_POINTER}]`;
 }

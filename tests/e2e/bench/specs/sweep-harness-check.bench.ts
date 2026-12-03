@@ -3,8 +3,8 @@
 // stream that goes quiet past the cell's timeout, and a run that ends normally. check-sweep-harness.mjs asserts the class
 // failureClass (metrics.mjs) gives each, and how the in-invocation reruns (spec `reruns`) treat it. Fake LLM only.
 //
-//   node --import tsx tests/e2e/bench/run.mjs tests/e2e/bench/specs/sweep-harness-check.bench.ts --no-cache
-//   node tests/e2e/bench/check-sweep-harness.mjs
+//   node --import tsx tests/e2e/bench/run.mjs tests/e2e/bench/specs/sweep-harness-check.bench.ts   (no --no-cache: the spec sets `reruns`)
+//   node --import tsx tests/e2e/bench/check-sweep-harness.mjs
 //
 // The runs start from the HUD, as the secrets sweep's do, so every model turn is STREAMED: a drop is a cut stream.
 

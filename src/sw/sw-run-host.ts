@@ -1389,7 +1389,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                     // A scrub inside the tool cut first (`inner`, SECRET_HANDLES.md "Cuts made inside a tool"): this one steps
                     // over its markers, and its cuts are carried into this text beside this scrub's own.
                     // A bench variant's count line names the Secrets section (secrets-docs-arm.ts); unchanged in what ships.
-                    return { text: r.text + withSecretsPointer(redactedNote(r.counts), modelTools.some((t) => t.name === "agent_api_docs")), redactions: carryCuts(inner, result, r.text, r.cuts) };
+                    return { text: r.text + withSecretsPointer(redactedNote(r.counts), modelTools), redactions: carryCuts(inner, result, r.text, r.cuts) };
                 },
                 scrubText: (text, live) => live ? forLive(text) : forPerson(text),
                 scrubStored: forStored,

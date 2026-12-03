@@ -4,6 +4,7 @@
 // which keeps every attempt and a failure's class, never its text.
 
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -47,6 +48,18 @@ test("the notebook classes failures by the same patterns as the harness (make-se
     assert.equal(raw("TRANSPORT"), TRANSPORT.source);
     assert.equal(raw("HARNESS_TIMEOUT"), HARNESS_TIMEOUT.source);
     assert.ok(TRANSPORT.flags.includes("i") && HARNESS_TIMEOUT.flags.includes("i"), "both case-insensitive, as re.I");
+});
+
+test("a spec with `reruns` refuses --no-cache before it runs anything; without --no-cache it plans its cells", () => {
+    const spec = "tests/e2e/bench/specs/sweep-reruns-check.bench.ts";
+    const run = (...extra) => spawnSync(process.execPath, ["--import", "tsx", "tests/e2e/bench/run.mjs", spec, "--dry", ...extra], { cwd: ROOT, encoding: "utf8", env: { ...process.env, USE_ENV: "" } });
+    const refused = run("--no-cache");
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /sweep-reruns-check sets `reruns`: --no-cache would run cells already completed again/);
+    assert.doesNotMatch(refused.stdout, /dry run/);
+    const planned = run();
+    assert.equal(planned.status, 0, planned.stderr);
+    assert.match(planned.stdout, /dry run/);
 });
 
 // --- the arms interleaved ---
@@ -122,7 +135,7 @@ async function sweepWith(attempts, { key = "k1", rel = "hidden-env/model-m_arm-n
         const f = path.join(dir, rel, "cell.json");
         fs.writeFileSync(f, JSON.stringify({ key: a.key ?? key, taskId: "hidden-env", combo: { model: "m", arm: "none" }, repeat: 0,
             measurement: { ok: a.ok, error: a.error ?? null, steps: 0 } }));
-        fs.writeFileSync(path.join(dir, rel, "events.json"), "[]");
+        fs.writeFileSync(path.join(dir, rel, "events.json"), JSON.stringify(a.events ?? []));
         const t = new Date(Date.UTC(2026, 11, 3, 10, i));   // the history's names are the time each finished
         fs.utimesSync(f, t, t);
     }
@@ -154,6 +167,21 @@ test("the extract writes every attempt of a cell with its class, never an error'
     assert.deepEqual(recs.map((r) => [r.attempt, r.final, r.ok, r.failure, r.arm]), [[1, 0, 0, "transport", "none"], [2, 0, 0, "other", "none"], [3, 1, 1, null, "none"]]);
     assert.ok(recs.every((r) => !("error" in r)), "no error text");
     assert.doesNotMatch(JSON.stringify(recs), /10\.1\.2\.3|https?:\/\//, "no address anywhere in the records");
+});
+
+test("the docs characters are what the model was sent: a step's `modelResult` (the budget, cut and embed lines) when it has one", async () => {
+    const view = "agent_api_docs: sections …", budget = "\n[2 steps left: answer from what you have]";
+    const { dir } = await sweepWith([{ ok: true, events: [
+        { kind: "agent-step", seq: 1, tool: "agent_api_docs", args: {} },
+        { kind: "agent-step", seq: 1, tool: "agent_api_docs", result: view },
+        { kind: "agent-step", seq: 2, tool: "agent_api_docs", args: { search: "Secrets" } },
+        { kind: "agent-step", seq: 2, tool: "agent_api_docs", result: "## Secrets", modelResult: `## Secrets${budget}` },
+    ] }]);
+    const tasks = (await import("../tests/e2e/bench/specs/secrets-arms.bench.ts")).default.tasks;
+    const [r] = await extract(dir, tasks);
+    assert.deepEqual(r.docsCharsEach, [view.length, "## Secrets".length + budget.length], "the second call counts the budget line it was sent");
+    assert.equal(r.docsChars, view.length + "## Secrets".length + budget.length);
+    assert.equal(r.docsReadSecrets, 1);
 });
 
 // --- the sitting's pre-flight ---

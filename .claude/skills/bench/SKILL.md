@@ -311,7 +311,7 @@ something the next run is held to. For a model reading results, `panel.mjs` is t
 | `--skip k=v` | The inverse. |
 | `--repeats N` | Override the spec's repeat count — use `--repeats 1` while iterating on a spec. |
 | `--dry` | Print the matrix and its cell keys, and against a real backend (`USE_ENV=1`) the spend estimate, run nothing. Do this before any long sweep. |
-| `--no-cache` | Re-run cells that are already measured. |
+| `--no-cache` | Re-run cells that are already measured. Refused for a spec with `reruns`. |
 | `--serve` | Serve the live page and print its URL. Costs nothing when nobody opens it; SSE, and the page is bundled from source in memory (no dist to rebuild). |
 | `--open` | `--serve` plus launch a browser. |
 | `--port N` | Serve on a specific port. The default (7331) is STABLE on purpose, so a browser tab can just reload between sweeps instead of needing a new URL. Falls back to any free port if taken. |
@@ -478,7 +478,9 @@ A sweep a decision rests on (`specs/secrets-arms.bench.ts`) sets three spec fiel
   retry) after a wait of 30 s doubling to 10 minutes, unlimited unless `transport` is set; anything else (a harness
   timeout, an HTTP error) at once, at most `other` times, after which the cell is FINAL and failed and later
   invocations serve it as it is. Attempts are counted over the cell's history under its cache key, so the limit holds
-  across resumes. Every attempt stays in `history/`.
+  across resumes. Every attempt stays in `history/`. Such a spec REFUSES `--no-cache`: it would run a completed cell
+  again and score the later attempt, where the sweep is scored from the first completed one. A new commit gives every
+  cell a new key, so a check spec runs afresh at each commit without it.
 - **`interleave: "<dimension>"`** runs that dimension's values side by side, repeat by repeat and task by task, the
   first value rotating (`interleave`, cells.mjs), so a drift over a sitting falls on every arm. `--dry` prints the order.
 - **`preflight: { files?, texts? }`** runs the sweep in SITTINGS. Before a sitting builds or runs anything it reads the
@@ -491,7 +493,7 @@ Run each sitting awake and on AC power, one model each: `USE_ENV=1 caffeinate -i
 tests/e2e/bench/run.mjs <spec> --only model=<id>`. `caffeinate -i -s` keeps the laptop from sleeping (`-s` holds only on
 AC power) for exactly the life of the command; a sleep mid-run is a transport failure at best and a harness timeout at
 worst. What each class does is checked against the fake LLM by three scripted specs and one script: `sweep-harness-check`,
-`sweep-reruns-check`, `secrets-arms-check`, then `node tests/e2e/bench/check-sweep-harness.mjs` (each spec's header).
+`sweep-reruns-check`, `secrets-arms-check`, then `node --import tsx tests/e2e/bench/check-sweep-harness.mjs` (each spec's header).
 
 ## Things that will bite you
 

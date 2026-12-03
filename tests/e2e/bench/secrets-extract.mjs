@@ -50,7 +50,9 @@ const placeholderRe = (names) => new RegExp(`\\[REDACTED:[A-Z0-9_]+\\]|\\$\\{?($
 /** The text of a step's code-bearing arguments: an exec's js, a cell's code, an argv. */
 const argText = (s) => [s.arguments?.js, s.arguments?.code, s.arguments?.argv, s.arguments?.path, s.arguments?.url]
     .filter((v) => v != null).map((v) => (typeof v === "string" ? v : JSON.stringify(v))).join("\n");
-const resultText = (s) => (s.result == null ? "" : typeof s.result === "string" ? s.result : JSON.stringify(s.result));
+// What the model was sent for a step: the DONE event carries it as `modelResult` when it differs from `result` (the cut,
+// embed and step-budget lines agent-loop.ts appends), as metrics.mjs reads it.
+const resultText = (s) => { const v = s.modelResult ?? s.result; return v == null ? "" : typeof v === "string" ? v : JSON.stringify(v); };
 
 /** Every exported ask (ml.sh's nested asks, each with its scrubbed facts), in the order raised. */
 export function asksOf(runJson) {

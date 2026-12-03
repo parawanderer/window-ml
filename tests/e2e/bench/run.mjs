@@ -545,17 +545,16 @@ async function preflight(spec, cells, sweepDir, fingerprint, dirty) {
  * Run a cell under its spec's `reruns` policy (cells.mjs `rerunDecision`): a failed attempt runs again IN THIS
  * INVOCATION, a transport failure after a growing wait (`transportWaitMs`) and never counted against a limit unless the
  * policy sets one, any other failure at once and at most `reruns.other` times. Attempts are counted from the cell's
- * history under the same key, so the limit holds across resumes and sittings; with `--no-cache`, from this invocation's
- * only. A spec without `reruns` runs each cell once, as before.
+ * history under the same key, so the limit holds across resumes and sittings (`--no-cache` is refused for such a spec).
+ * A spec without `reruns` runs each cell once, as before.
  */
 async function runAttempts(cell, ctx, index) {
     const policy = ctx.spec.reruns ?? null;
     if (!policy) return runCell(cell, ctx, index);
     const rel = cellPath(cell), key = cellKey(cell, ctx.fingerprint);
-    const fresh = [];
     let last = null, streak = 0;
     for (;;) {
-        const prior = ctx.cache ? (await attemptsOf(ctx.sweepDir, rel, key)).map((a) => ({ ok: a.ok, failure: failureClass(a.error) })) : fresh;
+        const prior = (await attemptsOf(ctx.sweepDir, rel, key)).map((a) => ({ ok: a.ok, failure: failureClass(a.error) }));
         const d = rerunDecision(prior, policy);
         if (!d.run) {
             if (d.why === "exhausted") {
@@ -577,7 +576,6 @@ async function runAttempts(cell, ctx, index) {
         if (!res || res.fromCache) return res;   // paused at the memory budget, or served
         last = res;
         const failure = failureClass(res.measurement.error);
-        fresh.push({ ok: !!res.measurement.ok, failure });
         if (res.measurement.ok) return res;
         streak = failure === "transport" ? streak + 1 : 0;
     }
@@ -630,6 +628,9 @@ const main = async () => {
         if (!spec?.name || !spec?.tasks?.length) throw new Error(`${args.specPath} does not export a bench spec (default export with name + tasks)`);
     }
 
+    // A spec with `reruns` counts a cell's attempts over its history (runAttempts) and is scored from its first completed
+    // attempt; `--no-cache` would run a completed cell again and make the later attempt the final one.
+    if (spec.reruns && !args.cache) throw new Error(`${spec.name} sets \`reruns\`: --no-cache would run cells already completed again and score the later attempt. A new commit gives every cell a new key; run without --no-cache.`);
     const { fingerprint, dirty } = buildFingerprint();
     const expanded = expandCells(spec, { only: parseSelector(args.only), skip: parseSelector(args.skip), repeats: args.repeats });
     // A confirmatory sweep's arms side by side (cells.mjs `interleave`), so a drift over a sitting falls on every arm.
