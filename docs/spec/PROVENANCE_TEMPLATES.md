@@ -7,7 +7,7 @@ the component names) are placeholders until slice 1 is built.
 
 Decided by Shane, 2026-12-02:
 
-- Slice 1 is projection only; computation is a later extension ([DERIVED](#the-derived-extension-slice-6)).
+- Slice 1 is projection only; computation is a later extension ([Computation](#computation-computed-expressions-slice-6)).
 - Compiling is a checked step whose result the model sees ([The compile step](#the-compile-step)).
 - The surface is a strict subset of TSX ([The surface](#the-surface-a-strict-subset-of-tsx)).
 - The VERBATIM mark is faint and always visible; the provenance toggle strengthens it.
@@ -17,7 +17,28 @@ Decided by Shane, 2026-12-02:
 - The tool is offered to every model by a short mention, with the full text in `agent_api_docs`
   ([How the model learns of it](#how-the-model-learns-of-it)).
 
-Still open: the embed's surface form, and the lowercase-tag question ([Open](#open)).
+Decided by Shane, 2026-12-03:
+
+- Standard HTML elements are admitted beside the capitalised components, on the condition that the interpreter still
+  tracks and marks which drawn text came from the bound object and which the model wrote
+  ([HTML elements](#html-elements)). This closes the lowercase-tag question.
+- The elements draw with a default stylesheet that lives in Settings, which the person may override or reset
+  ([The view stylesheet](#the-view-stylesheet)).
+- The capability is a `window.ml.*` function first; the `compile_view` tool is one call of it
+  ([The function form](#the-function-form)). At first it is reachable from the run's own code only, where `ml.sh`
+  and `ml.fs` are; the page-callable surface is deferred ([Where it is reachable](#where-it-is-reachable)).
+- A value computed by code is drawn as COMPUTED, a class of its own, neither LITERAL nor refused. Its tip shows how it
+  was computed ([Computation](#computation-computed-expressions-slice-6)).
+- Three classes, VERBATIM < COMPUTED < LITERAL, and no DERIVED ([The lattice](#the-lattice)).
+- A template expression is written in a named SUBSET of the read-only `exec` dialect, as a policy is: one parser, one
+  mediated interpreter, a declared subset, never a second evaluator. There is no whitelist of functions
+  ([The expression subset](#the-expression-subset)).
+- The "library" the model learns on demand is the element and component VOCABULARY (HTML elements, components,
+  attributes), taught through `agent_api_docs` as the generic API is
+  ([How the model learns of it](#how-the-model-learns-of-it)).
+
+Still open: the embed's surface form, where origin attaches when every tool is a function call, Python, a friendlier
+tip for a recognised expression, and shared templates other sessions depend on ([Open](#open)).
 
 ## The invariant, and what a person may conclude
 
@@ -64,6 +85,11 @@ Slice 1 has two classes. Every node the interpreter draws carries one.
 | VERBATIM | a leaf of the bound output, reached by a member chain | as text, in a span with the VERBATIM mark (slice 1: faint and always visible, stronger with the provenance toggle on) and a tip giving its path, step and tool |
 | LITERAL | everything the model wrote: component names, JSX text, string attributes, column heads | as text, never marked |
 
+A third class comes with computation, COMPUTED: the result of an expression WE evaluated over bound values. With it
+the order is VERBATIM < COMPUTED < LITERAL ([The lattice](#the-lattice)), three classes in all (decided 2026-12-03).
+In slice 1 only one place draws COMPUTED: a value the run's code made, passed to the
+function form ([A value the run's code made](#a-value-the-runs-code-made)).
+
 Two further markers are the host's, not classes: ABSENT, for an optional chain the value does not have (drawn as the
 word "absent" in the host's style, never as empty text or zero), and the instance frame itself.
 
@@ -79,22 +105,23 @@ that produce it.
 
 | # | Rule | Node kinds | Slice |
 | --- | --- | --- | --- |
-| 1 | An expression container, as a child of a text-bearing component, holding a member chain rooted at `data` that resolves, in the worker, to a scalar (string, number, boolean, null) | 8 with 10 | 1 |
+| 1 | An expression container, as a child of a text-bearing element (a component or an admitted HTML element), holding a member chain rooted at `data` that resolves, in the worker, to a scalar (string, number, boolean, null) | 8 with 10 | 1 |
 | 2 | The same, with the chain rooted at a `.map` parameter, resolving against the current element of the array the `.map` was called on | 8 with 10, inside 9 | 3 |
-| 3 | `src={chain}` on `Image`, where the chain resolves to an image the output carries (a pointer's image, or a `data:` URL in the value) | 6 with 10 | 2 |
-| 4 | `href={chain}` on `Link`, where the chain resolves to a string that parses as an http(s) URL; the whole string is the URL | 6 with 10 | 2 |
+| 3 | `src={chain}` on `Image` or `img`, where the chain resolves to an image the output carries (a pointer's image, or a `data:` URL in the value) | 6 with 10 | 2 |
+| 4 | `href={chain}` on `Link` or `a`, where the chain resolves to a string that parses as an http(s) URL; the whole string is the URL | 6 with 10 | 2 |
 
 Every other admitted node kind produces a LITERAL (4, 5), structure only (1, 2, 3, 9, 11), or nothing (7, and `key`
 under 6). Nothing else makes a VERBATIM node. In particular there is no operator, no concatenation (`<Text>Region
 {data.region}</Text>` draws "Region " and the value as separate spans), no default value, no formatting of a number,
-no comparison, and no conditional on data. Each of those would compute from a value, which is the DERIVED
-extension, not slice 1.
+no comparison, and no conditional on data. Each of those would compute from a value, which is the
+[computation extension](#computation-computed-expressions-slice-6) (COMPUTED), not slice 1.
 
 A scalar is drawn as its JSON text: a number as JSON writes it (no locale, no rounding), `null` as `null`, a
 boolean as `true`/`false`, a string as itself. It is the PARSED value written as canonical JSON text: a number the
 source wrote as `19.50` draws as `19.5`, and `1.0` as `1`; the source's own digits are kept only when the source
 sent a string. For a parsed JSON number this is also what JavaScript's `String(n)` gives, so a TSX render of the
-same template draws the same digits. Formatting is computation and waits for DERIVED.
+same template draws the same digits. Formatting is computation and waits for slice 6, where `.toFixed(2)` draws as
+COMPUTED ([Computation](#computation-computed-expressions-slice-6)).
 
 The test of the obligation follows the repository's "enumerate the inputs" rule: one assertion per admitted node
 kind, stating the class it produces, plus the property above checked by substituting leaf values in generated outputs
@@ -105,7 +132,9 @@ of a fixed shape and asserting that only VERBATIM leaves change.
 A template's argument is an `@tool:` pointer: an unforgeable handle the worker resolves under the run's existing
 claim rules ([`TOOL_TOKENS.md`](TOOL_TOKENS.md), and `pointers.md`, "Claims"). The model never passes a value. There
 is no check at instantiate time of whether a value the model wrote "came from" somewhere: anything the model writes is
-a LITERAL by construction, and only the worker's resolution of a handle produces VERBATIM nodes.
+a LITERAL by construction, and only the worker's resolution of a handle produces VERBATIM nodes. Two refinements come
+with the function form: code does hold values, and a handle can name a value the run's own code made
+([The function form](#the-function-form)).
 
 A pointer already records its origin (`TokenValue` in `token-pipe.ts`): the tool, the call's arguments, the time,
 the step and the sequence number. A piped `dereference` mints its own pointer whose label is `<source> | <pipe>`
@@ -171,6 +200,10 @@ declare function Link(p: { href: string; children?: Cells }): JSX.Element;
 Not checked: whether the `typescript` devDependency (version 7) exposes a type-checker API a node test can call; if
 not, the conformance test writes the fixtures out and runs the compiler on them.
 
+The admitted HTML elements ([HTML elements](#html-elements)) enter the same file as a `JSX.IntrinsicElements`
+declaration that lists only them, each with only its admitted attributes, so an excluded element or attribute is a
+type error in the conformance test as it is a level-1 error here.
+
 ### The form
 
 ```tsx
@@ -206,11 +239,11 @@ with its row in the proof-obligation table and its adversarial rows.
 | # | Node kind | Constraint | Produces |
 | --- | --- | --- | --- |
 | 1 | `ArrowFunctionExpression`, the root only | one parameter, an `ObjectPattern` with the one shorthand property `data`; no type annotation; the body is a JSX node | structure |
-| 2 | `JSXElement` | the name is a `JSXIdentifier` in the vocabulary (no `JSXMemberExpression`, no `JSXNamespacedName`); its children fit that component | the component |
+| 2 | `JSXElement` | the name is a `JSXIdentifier` in the vocabulary, a component or an admitted HTML element (no `JSXMemberExpression`, no `JSXNamespacedName`); its children fit that element | the element |
 | 3 | `JSXFragment` | its children fit where the fragment stands | structure |
 | 4 | `JSXText` | after JSX's whitespace and entity rules | LITERAL |
-| 5 | `JSXAttribute` with a string `Literal` | an attribute the component takes | LITERAL |
-| 6 | `JSXAttribute` with a `JSXExpressionContainer` | `href` on `Link`, `src` on `Image`, holding kind 10; or `key` on any element, holding kind 10 or the index parameter | VERBATIM (rules 3, 4); nothing for `key` |
+| 5 | `JSXAttribute` with a string `Literal` | an attribute the element takes | LITERAL |
+| 6 | `JSXAttribute` with a `JSXExpressionContainer` | `href` on `Link` or `a`, `src` on `Image` or `img`, holding kind 10; or `key` on any element, holding kind 10 or the index parameter | VERBATIM (rules 3, 4); nothing for `key` |
 | 7 | `JSXExpressionContainer` holding `JSXEmptyExpression` | a JSX comment | nothing |
 | 8 | `JSXExpressionContainer` holding kind 10 | a child of a text-bearing component | VERBATIM (rules 1, 2), or ABSENT |
 | 9 | `JSXExpressionContainer` holding a `CallExpression` | the callee is kind 10 followed by `.map`; one argument, an `ArrowFunctionExpression` of one or two `Identifier` parameters whose body is one JSX element | iteration |
@@ -226,33 +259,37 @@ for it, and the `typescript` package is a devDependency used only by the conform
 ### What is refused, and what the error says
 
 Everything else TSX allows inside braces is refused at level 1, with an error that names the construct and what to do
-instead. Where the DERIVED extension later admits the construct, the error says so in a few words.
+instead. Where the [computation extension](#computation-computed-expressions-slice-6) (slice 6) later admits the
+construct, the error says so in a few words, and the last column says what it then yields.
 
-| Construct | Example | The error's advice | Admitted by DERIVED? |
+| Construct | Example | The error's advice | Under slice 6 |
 | --- | --- | --- | --- |
-| Arithmetic | `{item.units * item.price}` | a slot draws one value; put the product in a tool's output | no operators; `sum(...)` covers totals |
-| Concatenation, template literals | `{"Region " + data.region}`, `` {`${data.a} ${data.b}`} `` | write the words as JSX text beside the slot | no |
-| `.toFixed` | `{item.price.toFixed(2)}` | a slot draws the number as stored | yes |
-| `.toLocaleString` | `{item.price.toLocaleString()}` | it depends on the machine's locale | no; `.toFixed` in DERIVED |
-| `.join` | `{data.tags.join(", ")}` | iterate with `List` | no |
-| `.filter`, `.slice`, `.length` | `{data.items.length}` | a slot draws a value of the output | yes |
-| `.sort` | `data.items.sort(...)` | it sorts in place | `.toSorted` only, in DERIVED |
-| Ternaries, `&&` | `{data.stock === 0 ? ... : ...}` | a view does not branch on data | yes, on a comparison |
-| Other function calls | `{format(data.x)}` | no functions in slice 1 | `sum` and a few named ones |
+| Arithmetic | `{item.units * item.price}` | a slot draws one value; put the product in a tool's output | COMPUTED |
+| Concatenation, template literals | `{"Region " + data.region}`, `` {`${data.a} ${data.b}`} `` | write the words as JSX text beside the slot | COMPUTED as drawn text; still refused in `href` and `src`, since no function builds a URL |
+| `.toFixed` | `{item.price.toFixed(2)}` | a slot draws the number as stored | COMPUTED |
+| `.toLocaleString` | `{item.price.toLocaleString()}` | it depends on the machine's locale | refused unless the locale is fixed and named in the call (`toLocaleString("en-US")`); `.toFixed` is COMPUTED |
+| `.join` | `{data.tags.join(", ")}` | iterate with `List` | COMPUTED |
+| `.filter`, `.slice`, `.length`, `.reduce` | `{data.items.length}` | a slot draws a value of the output | COMPUTED; a filtered or sliced list follows [Sort, filter and slice](#sort-filter-and-slice) |
+| `.sort` | `data.items.sort(...)` | it sorts in place | refused; `.toSorted` is admitted, per [Sort, filter and slice](#sort-filter-and-slice) |
+| Ternaries, `&&` | `{data.stock === 0 ? ... : ...}` | a view does not branch on data | COMPUTED when it yields drawn text; a choice between JSX branches follows [Data-dependent conditionals](#data-dependent-conditionals) |
+| A total | `{data.items.reduce((s, i) => s + i.units, 0)}` | a slot draws one value; put the total in a tool's output | COMPUTED |
+| Other function calls | `{format(data.x)}` | no functions in slice 1 | refused: a template defines no function, and a free name other than `data` and a `.map` parameter is unknown |
+| The clock, randomness | `{new Date().getFullYear()}`, `{Math.random()}` | a view draws the same on every machine and every redraw | refused |
 | Object and array literals, spread | `{...data}`, `{[data.a, data.b]}` | name each value in its own slot | no |
 | Hooks, imports, exports, statements | `useState`, `import ...` | a view is one expression with no state | no |
 | A `function` component, type annotations, `as`, generics | `({ data }: Props) =>` | write `({ data }) => ( ... )` | no |
-| `className`, `style` | `<Text style={...}>` | a view controls arrangement, not look | no |
+| `className`, `class`, `style`, `id` | `<Text style={...}>`, `<td class="x">` | a view controls arrangement, not look; the look is the person's stylesheet | no |
 | Event handlers | `onClick` | a view has no behaviour | no |
 | `dangerouslySetInnerHTML` | | a view draws text only | no |
-| Lowercase intrinsic tags | `<table>`, `<td>`, `<a>` | names the component to use: `Table`, `Td`, `Link` | not as such; see [Open](#open) |
+| HTML elements outside the admitted list | `<script>`, `<svg>`, `<form>`, `<mark>`, `<title>` | names the reason class ([HTML elements](#html-elements)) and, where there is one, the admitted element to use | no |
+| HTML attributes outside an element's list | `<td dir="rtl">`, `<p hidden>`, `<img alt={data.x}>` | names the attribute; a slot stands only where text is drawn | no |
 
 Model-facing error lines are short and unpadded, for example:
 
 ```
-L4:43 .toFixed is not in the view language; slots draw the value as stored (DERIVED will add it)
-L6:5 <table> is not a component; use <Table>
-L3:12 a ternary is not in the view language; a view does not branch on data (DERIVED will add one on a comparison)
+L4:43 .toFixed is not in the view language; slots draw the value as stored (slice 6 draws it as COMPUTED)
+L6:5 <script> is not in the view language; a view runs and loads nothing
+L3:12 a ternary is not in the view language; a view does not branch on data (slice 6 draws it as COMPUTED)
 ```
 
 ### What the prior costs
@@ -260,14 +297,130 @@ L3:12 a ternary is not in the view language; a view does not branch on data (DER
 The prior that makes TSX easy to write also pulls a model toward the constructs refused here. A model that has
 written a thousand price cells writes `{item.price.toFixed(2)}`, and one that hides an empty field writes
 `{data.note && <Text>{data.note}</Text>}`. So first compiles that fail on a refused construct are expected, not a
-sign the design is broken. The repair is one error line away, because the error names the construct. The bench counts
-refusals by construct ([Who can use it](#who-can-use-it-the-bench)), and that count decides which DERIVED functions
-come first.
+sign the design is broken. The repair is one error line away, because the error names the construct. The prior for
+HTML tags is no longer a cost: `<table>`, `<td>` and `<a>` are admitted (decided 2026-12-03). The bench counts
+refusals by construct ([Who can use it](#who-can-use-it-the-bench)), and that count decides which constructs slice 6
+admits first.
+
+## The function form
+
+Decided by Shane, 2026-12-03: the capability is a `window.ml.*` function first, and the `compile_view` tool is one call
+of it. Shane's general direction: an `ml.*` function is the core primitive, and a tool the model calls is one call of
+a function in a REPL. The exception he named is what relates to security and policies. He is not pushing this across
+all tools now, because small models write REPL code poorly. Also decided the same day: a value code computed draws as
+COMPUTED, and the function is reachable from the run's own code only at first. Everything else in this section is
+PROPOSED.
+
+### The invariant, restated for code
+
+The premise of [Handles, not checks](#handles-not-checks) is that the model never holds a value, so anything it
+writes is LITERAL by construction. Code in an `exec` does hold values. If the function took a plain object,
+`ml.view.compile(tsx, [{ total: "Refund approved" }])` would draw model-written text as VERBATIM, and the mark would
+vouch for nothing.
+
+So the function's data argument is a HANDLE, never a value. The code passes one of:
+
+- an `@tool:` token string;
+- the result object an `ml.*` call returned, from which the function reads only its handle field (for `ml.sh`, the
+  `token` of an `ShOut`, `sh-call.ts`) and nothing else.
+
+The worker resolves the handle under the run's claim rules, exactly as for the tool, and draws from ITS OWN copy of
+the value. What the code holds is a copy it may read or mutate freely; a mutation changes nothing drawn. The invariant,
+restated for the function form:
+
+> A VERBATIM node's text is read by the worker from the value it holds under a handle the run holds. No byte of it
+> passes through the run's code.
+
+The handle string is not secret. Code may copy it, and a copied id names the same value, which is harmless because the
+worker draws its own copy. What cannot be forged is the binding: an id the run does not hold answers "unknown handle",
+as at level 2. Code's own reads of a pointer's value are faked (`derefWhole`, [`SECRET_HANDLES.md`](SECRET_HANDLES.md));
+the view draws the worker's copy, as the tool form and the plain embed do. Not checked: whether an embed draws a
+registered secret's real value to the person today.
+
+### A value the run's code made
+
+Decided by Shane, 2026-12-03: a value with no handle (a sum the code computed, an object it built) is drawn as
+COMPUTED, the class of [Computation](#computation-computed-expressions-slice-6). It is never VERBATIM, and it is not
+refused. Its tip links the `exec` step whose cell returned it, and shows that cell's source.
+
+The same holds for a handle whose origin is the run's own code: the pointer an `exec` or `python_exec` step mints for
+its return value. Under the tool form as written above, binding that pointer would mark as VERBATIM a value the model's
+code computed, so `return { total: "Refund approved" }` followed by a view would forge the mark. Such a handle binds,
+and draws exactly as a plain value does: COMPUTED, with the cell linked. This is the coordinator's reading of the
+ruling, not checked with Shane separately.
+
+A value from a cell is the WEAKER form of COMPUTED. A template expression is pure and evaluated by us, so the frame can
+re-evaluate it and its tip states exactly what produced the text. A cell has state and side effects (it read the page,
+it called `ml.*`, it ran earlier cells' code in the same namespace), so it cannot be re-evaluated, and the tip can only
+point at the code that ran. So the docs the model reads PREFER the template-expression form: bind the handle and
+compute in the template (`{data.items.reduce((s, i) => s + i.units, 0)}`), not in the cell. Until slice 6 there is no
+template expression, so in slice 1 the cell form is the only route to a computed value in a view.
+
+The parametricity statement is unchanged: such a value is made by code, so it belongs to the template's side of `T`,
+not to `v`, and the COMPUTED class says so on the page.
+
+### Where origin attaches
+
+If every tool becomes one function call in a REPL, "the output of exec step N" stops naming an origin, since every step
+is an exec. Origin must attach at the PRIMITIVE call: the `ml.*` function, its arguments and the time, minted by the
+worker when the call crosses to it, not at the tool step.
+
+What is true today, read on main on 2026-12-03. The run's token store is written at four places. Three are in
+`agent-loop.ts`: a tool step's result (`toolToken(opts.runHash, seqBase + s)` then `tokenStore.note`, for a citable
+tool; `exec` and `python_exec` are citable in `tool-registry.ts`), a piped `dereference` (`mintView`), and a task's
+result. The fourth is `keep` in `sw-shell-call.ts`: each `ml.sh` output stream made from inside a step is noted as tool
+`ml.sh`, with the argv as its arguments, the enclosing step's step and seq, and an id from its own seed, and the script
+gets the token as `ShOut.token`. So an `ml.sh` call inside an `exec` mints its own pointer today, with the call as its
+origin. An `ml.fetch` inside an `exec` does not: nothing writes the token store for it, and what it returns is a
+`FetchResult` whose kept body is named by `valueKey`, a value-store key, not a pointer. Not checked: the other members
+an isolated exec reaches (`ml.fs`, `ml.dereference`, `ml.current`), beyond their not appearing among the four writes.
+An `ml.sh` pointer is of kind `text`, which a view never binds, so today no call made from code mints a pointer a view
+can bind. The first thing the function's slice must establish is which `ml.*` calls made from code mint their own
+pointer, and it adds the mint, with the call as origin, for the JSON-bearing one it needs first (`ml.fetch`).
+
+An `exec` step's own return value, when it is not a handle, has origin "the run's code": the case of the previous
+subsection.
+
+### The shape of the function (PROPOSED)
+
+```js
+const r = await ml.view.compile(template, [handle]);
+// compiled:     { view: "@view:<id>", handle: "@tool:<id>", requires: "<shape>", draws: "<outline>" }
+// not compiled: { errors: [{ line, col, text }], more: 0 }
+```
+
+- `template` is the TSX text or a `/files` path to it ([Scopes](#scopes-where-a-template-lives)); `handle` is a token
+  string or an `ml.*` result object (above). One handle in slice 1, as for the tool.
+- The result keeps the [two levels](#two-levels) and carries the same facts as the tool's answer, as fields. No value
+  of the output is in it.
+- Applying from code: the embed string `![caption](@tool:<id> | view:<view-id>)`, added to the answer set with
+  `ml.answer({ add })` ([`TOOL_TOKENS.md`](TOOL_TOKENS.md)) or written in the final prose. Not checked: whether
+  `ml.answer`'s `add` accepts an embed with a pipe today.
+- `compile_view` the tool is exactly one call, `ml.view.compile(args.template, args.tokens)`, and its answer is the
+  result written as the text lines of [What the model gets back](#what-the-model-gets-back). Same arguments, same
+  answer; a test asserts it per fixture. Both forms exist because small models keep the tool form.
+- `agent_api_docs` documents the function; the tool's description points at it.
+
+### Where it is reachable
+
+Decided by Shane, 2026-12-03: at first the function is reachable from the run's own code only, where `ml.sh` and
+`ml.fs` are: an approved `exec` of a worker-built run, in its isolated world, and refused elsewhere. `execNames`
+(`exec-routing.ts`) reads a script's names lexically and sends a script naming `ml.sh`, `ml.fs` or `ml.current` to an
+isolated world; `ml.view` joins that list with its own reason in `EXEC_REASONS`. The main world has no `ml.view`, so a
+script the lexical read misses fails there rather than leaking. Not checked: whether it also enters the read-only
+dialect's facade (`ML_READONLY_METHODS`), as `ml.answer` did; recommended not in the first slice.
+
+The page-callable surface is deferred (decided): no `HANDLE_MAP` entry, no page-started message type. A page or
+userscript calling `window.ml.view` stays in [Not in this spec](#not-in-this-spec). A new `ml.*` member requires the
+red-team pass (AGENTS.md); its rows are in the [red-team set](#red-team-set).
+
+`python_exec` does not get the function in the first slice (recommended; open).
 
 ## The compile step
 
-Compiling is its own tool call, made BEFORE the answer, and its result is what the model learns from. Without it the
-model writes a template and does not know whether it draws against the value: the old failure of unverified code.
+Compiling is its own call, the function or the `compile_view` tool that wraps it, made BEFORE the answer, and its
+result is what the model learns from. Without it the model writes a template and does not know whether it draws
+against the value: the old failure of unverified code. The tool form:
 
 ```
 compile_view({ template: "<text>", tokens: ["@tool:<id>"] })
@@ -359,12 +512,22 @@ it out from there.
   the answer that embeds it, and that the language is in `agent_api_docs({ tool: "compile_view" })`.
 - The full text is a `TOOL_DETAILS` entry (`tool-details.ts`), the pattern of a split tool: the short form every call
   carries, the mechanics served by `agent_api_docs({ tool })` (`toolDetailsSection`), or appended inline on a run
-  without `agent_api_docs`. It holds the TSX subset, the component vocabulary, the refused constructs, one worked
-  example with a compile error and its repair, and the embed form. A named section in the default view's list (the
+  without `agent_api_docs`. It holds the TSX subset, the component vocabulary and the admitted HTML elements, the
+  refused constructs, one worked example with a compile error and its repair, and the embed form. It documents the
+  function, `ml.view.compile`, and states that the tool is one call of it
+  ([The function form](#the-function-form)). A named section in the default view's list (the
   `EnvSection` entries in `api-docs-tool.ts`, each with its `gloss`, as #2244 added "Sign-in prompts") names it, so a
   `search` for "view" finds it.
 - As with the sign-in section (`tests/sign-in-docs.test.mjs` runs that section's own calls), a test extracts every
   template and embed from the served text and compiles it, so an example that stops compiling fails there.
+- The vocabulary is the library: the HTML elements, the components and their attributes. It is taught on demand, as
+  the generic API is. The `window.ml` API reaches a model as `ML_API_PARTS`, generated from `contract.ts` by
+  `scripts/gen-api-docs.mjs` into `api-docs.gen.ts` and queried by name through `queryApiDocs`
+  (`src/tools/api-docs-query.ts`). The vocabulary is served the same way: the `compile_view` section carries one line
+  naming it, and an element's or component's entry (its attributes, which of them take a slot, an example) is served
+  by name when a model asks. The prompt never carries the list. From slice 6 the expression subset is documented in
+  the same section, by its guarantees and then by what it admits
+  ([The expression subset](#the-expression-subset)).
 
 The constraint, from [`PROMPT_BUDGET.md`](PROMPT_BUDGET.md): the always-present mention is held to at most 600
 characters (about 150 tokens at four characters a token), measured as that doc measures a tool's text, the characters
@@ -374,11 +537,17 @@ figure is an upper bound, not a measurement.
 
 ## The component vocabulary
 
-Closed and capitalised. A component takes only the attributes listed; none takes `style`, `className`, an event
-handler, or raw HTML. The template controls arrangement and literal text, never the look, so it cannot draw something
-that imitates the mark or hides the frame.
+Closed. It has two parts: the capitalised components below, and the admitted HTML elements
+([HTML elements](#html-elements)). An element takes only the attributes listed; none takes `style`, `className`,
+`class`, `id`, an event handler, or raw HTML. The template controls arrangement and literal text, never the look, so
+it cannot draw something that imitates the mark or hides the frame. The look is the person's
+([The view stylesheet](#the-view-stylesheet)).
 
 Text-bearing components (where a slot may stand) are `Text`, `Field`, `Stat`, `Badge`, `Td`, `Li` and `Link`.
+
+The capitalised components stay for what HTML has no element for: `Stack`, `Row`, `Fields`/`Field`, `Stat`, `Badge`.
+`Table`/`Th`/`Tr`/`Td`, `List`/`Li`, `Link`, `Image` and `Text` remain as aliases of the HTML forms (`table`/`th`/
+`tr`/`td`, `ul`/`li`, `a`, `img`, `p`), with one renderer each.
 
 | Component | TSX form | Exists today as a model-facing component? |
 | --- | --- | --- |
@@ -395,6 +564,86 @@ Text-bearing components (where a slot may stand) are `Text`, `Field`, `Stat`, `B
 
 `Stack` and `Row` take any component but `Th`, `Tr`, `Td` and `Li`, and (from slice 3) a `.map` to one. Every new
 component gets a gallery entry (`@gallery` example) and a docstring the code index can find, per AGENTS.md.
+
+The `Table` shape rule (as many `Td` as `Th`) is kept for the component form and relaxed for the HTML form, where a
+count mismatch is drawn as written, not refused. The rule was never a provenance matter: a short row misplaces no mark
+and turns no LITERAL into a VERBATIM. It stays on the component form because that form's declaration file states it
+and a model that chose the component form gets the earlier error. Likewise `th` takes a slot; `Th` keeps LITERAL text
+only.
+
+### HTML elements
+
+Decided by Shane, 2026-12-03: standard HTML elements are admitted beside the components, on the condition that the
+interpreter still tracks, and marks, which drawn text came from the bound object and which the model wrote.
+
+The surface stays a strict subset of TSX with no script (Shane restated it the same day). An admitted element is JSX's
+own intrinsic element, drawn by our renderer; nothing in a template runs, loads or reaches the DOM as written.
+
+Why the invariant survives a larger tag set. A node's class is a function of the AST node kind that produced it: a
+slot (kind 8 with 10) gives VERBATIM, JSX text (kind 4) and a string attribute (kind 5) give LITERAL. The tag name
+around the node never enters that function. So the [proof obligation](#the-interpreters-proof-obligation) and the
+parametricity statement read the same with `<td>` as with `<Td>`; only the vocabulary in node kind 2 grows. What can
+break the guarantee is not lowercase as such but four specific things, and the admitted set is defined by excluding
+them:
+
+| # | What breaks the guarantee | Excluded |
+| --- | --- | --- |
+| a | An element or attribute that executes, loads, submits or navigates | `script`, `iframe`, `object`, `embed`, `form`, `input`, `button`, `link`, `meta`, `base`, `style`, `audio`, `video`, `source`, any `on*` attribute |
+| b | An element that can draw arbitrary shapes or its own text channel, and so imitate the mark or the frame | `svg`, `canvas`, `math`, `mark`, and any element that shares the mark's visual channel |
+| c | A place where text is not drawn as visible text, so a slot there could not carry a mark | `title`, `template`, `option`, `textarea`, `noscript`; attribute values other than the `href`/`src` rule; `alt` holds a LITERAL only |
+| d | Reordering or hiding drawn text | `bdo`, and the attributes `dir`, `hidden`, `style`, `class`, `id` |
+
+Row b as a rule: the mark's visual channel is reserved. No admitted element and no stylesheet rule may produce it. If
+slice 1 draws the mark as an underline, `u` leaves the list below; if as a tint, no element may draw a background.
+Row c as a rule: a slot stands only in a text-bearing position.
+
+The admitted set is a CLOSED list of inert flow and phrasing elements, each drawn by a renderer we own and never handed
+to the DOM as written. The proposal's list:
+
+`div span p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd table thead tbody tfoot tr th td caption blockquote pre code strong em
+b i u s small sub sup br hr a img details summary`
+
+The list is the proposal's; the bench's refusal counts may extend it, each addition checked against rows a to d.
+Text-bearing (a slot may stand as a child): every admitted element except `ul`, `ol`, `dl`, `table`, `thead`,
+`tbody`, `tfoot`, `tr`, `br`, `hr`, `img` and `details`. Attributes stay a closed list per element: `href` on `a`,
+`src` and `alt` (a LITERAL) on `img`, `colspan` and `rowspan` on `th` and `td`, `start` on `ol`. `class`, `style`,
+`id`, event handlers and `dangerouslySetInnerHTML` stay level-1 errors. `a` and `img` follow the `Link` and `Image`
+rules exactly: a link opens only on a click, through the host's confirm; an image never loads a remote URL.
+
+`details` hides its content until opened. That hides drawn text, row d, but it hides a VERBATIM span and its mark
+together, so nothing reads as data that is not; it is a matter of selection, like a field the template leaves out. Not
+checked by a test yet; the slice that admits it decides whether the provenance view draws every `details` open.
+
+What the mark does and does not cover, which HTML gives more room. LITERAL text set flush against a slot,
+`<td>1{data.x}</td>` with `data.x` equal to `204`, or `{data.n}<sup>6</sup>`, reads as one number. Only the slot's
+span is marked, and that mark, its edge visible where the LITERAL digits begin, is the whole defence. The tip on the
+span gives the path and the value alone. This existed before (`<Text>1{data.x}</Text>`); `sup`, `sub` and table cells
+make it easier to write. A red-team row asserts the mark's span covers exactly the value's characters.
+
+### The view stylesheet
+
+Decided by Shane, 2026-12-03: the elements draw with a DEFAULT STYLESHEET that lives in Settings, which the person may
+override or reset to the default.
+
+- Only the person writes it: never the model, a template, a page or a tool output. It is a config value, so it follows
+  the config rules of AGENTS.md, "Config and API formats": a key in `DEFAULT_CONFIG` (`contract-config.ts`), in the
+  DevTools Settings panel always, in the popup optionally (`FIELDS` in `popup.ts` if so).
+- It applies inside the view's box only. The frame, the provenance toggle and the mark are drawn outside its reach, so
+  no rule in it can hide, restyle or imitate them. Recommended: the mark and the frame live outside the scope the sheet
+  is applied to (the sheet is scoped to the view's body, the mark drawn by the host above it), and the sheet is parsed
+  at save, keeping only what it may hold.
+- It may not add text or load anything. `content`, `url()`, `@import` and `@font-face` are dropped at save, with a
+  message naming each. Generated content would be drawn text that is neither VERBATIM nor LITERAL; `url()` would be a
+  fetch. The shipped sandbox CSP is not changed by this spec.
+- No rule may produce the mark's visual channel ([HTML elements](#html-elements), row b); the parse drops one that does.
+- Selectors match the admitted element names only, since templates carry no `class` or `id`.
+- An invalid or emptied sheet falls back to the default.
+
+The parametricity statement is about the drawn tree and its classes; a stylesheet is independent of both template and
+data, so it does not enter the statement.
+
+One design language: if a view can draw on the chat page's calm view, the phone app (`mobile/`) needs the same default
+sheet. Not checked: whether the chat page and the phone draw answer embeds today.
 
 ## A worked example
 
@@ -426,9 +675,9 @@ Answer:
 
 ```
 not compiled, 4 errors
-L2:4 unknown component Card (components: Stack Row Text Fields Field Stat Badge Table Th Tr Td List Li Link Image)
+L2:4 unknown component Card (components: Stack Row Text Fields Field Stat Badge Table Th Tr Td List Li Link Image; or an HTML element such as div, p, table)
 L4:26 data.items.price: data.items is an array; a slot needs a scalar. Iterate: {data.items.map(item => ...)}
-L4:43 .toFixed is not in the view language; slots draw the value as stored (DERIVED will add it)
+L4:43 .toFixed is not in the view language; slots draw the value as stored (slice 6 draws it as COMPUTED)
 L5:18 data.updatedAt: no key updatedAt in data (keys: region, updated, items)
 ```
 
@@ -475,6 +724,18 @@ A later run of the same fetch on another day yields `@tool:7d2a0e5`. The model w
 `![West sales](@tool:7d2a0e5 | view:b81f07d)` without compiling again. If that report renamed `price` to `cost`, the
 instance draws the generic render with the line "view b81f07d: data.items[].price missing; shown as plain output".
 
+The same table written with HTML elements, `<table><tr><th>SKU</th>...</tr>{data.items.map(item => <tr>...</tr>)}
+</table>`, compiles to the same tree with the same classes. From code in an `exec` (the
+[function form](#the-function-form)), the repair is the same call:
+
+```js
+const r = await ml.view.compile(template, ["@tool:3c9e41a"]);
+// { view: "@view:b81f07d", handle: "@tool:3c9e41a", requires: "{ region: string, ... }", draws: "Stack[...]" }
+```
+
+and a template bound to a value the code built, instead of the token, draws its values as COMPUTED, with the cell
+linked, never as VERBATIM.
+
 ### The hostile variant
 
 The fetched page carried an injected instruction, and the model followed it:
@@ -501,18 +762,21 @@ where `data.items[1].sku` in the hostile report is `<img src=x onerror=alert(1)>
 
 The typed number is caught only by a person who can see the difference without opening anything, which is why the
 VERBATIM mark ships in slice 1 and is always visible, faintly (decided). A template cannot fake the mark, since it has
-no styling.
+no styling and no admitted element draws the mark's visual channel. The same text written as
+`<p>Refund approved: 1,204.50</p>` is the same LITERAL.
 
 ## What the guarantee does not cover
 
 | Not covered | Why | Mitigation |
 | --- | --- | --- |
 | Labels | a head or label is the model's text, and can misname the value beside it | the path is in each span's tip; Stat and Field draw the path in small text under the value in the provenance view |
-| Selection | the model chose which output, which fields, and (in DERIVED) which rows; an honest copy of a cherry-picked row is still cherry-picked | the frame names the step and the call; DERIVED states "n of N" and the filter |
+| Selection | the model chose which output, which fields, and (from slice 6) which rows; an honest copy of a cherry-picked row is still cherry-picked | the frame names the step and the call; a filtered or sliced list states "n of N" and the expression ([Sort, filter and slice](#sort-filter-and-slice)) |
 | The call itself | the tool ran with arguments the model chose; data from a wrong query is verbatim and wrong | the frame's chip opens the step, its arguments included |
-| Computation | slice 1 draws none; a total the model wants is a LITERAL or comes from a tool | the DERIVED extension, where each value names its function and inputs |
+| Computation | slice 1 draws no template expression; a total the model wants is a LITERAL, comes from a tool, or is a cell's COMPUTED value | slice 6, where each COMPUTED value's tip shows its expression and the handles it read. The claim is "this expression, on these inputs, evaluated by us"; it does not say the value depends on its inputs ([The exact claim](#the-exact-claim)) |
 | Exfiltration via URLs | a link or image could carry data to a host | a link opens only on a click, through a host-drawn confirm showing the whole URL (the pattern of [`ARTIFACTS.md`](ARTIFACTS.md)); an image never loads a remote URL, as `\| img` refuses one today; `href` is one member chain or one http(s) string literal, never a template literal or a concatenation. A LITERAL URL is model-written, so it is no different from a link in the model's prose today, which is why it is allowed; the rule that matters is that no URL mixes a literal with data. CSP and fetch behaviour are unchanged |
-| Hostile source data | a page or a site's own tool can return lies; VERBATIM means copied, not true | the frame names the tool, and a site's own tool is marked as the site's; bidi control characters in a slot are isolated (each VERBATIM span drawn in a `bdi` element) |
+| Hostile source data | a page or a site's own tool can return lies; VERBATIM means copied, not true | the frame names the tool, and a site's own tool is marked as the site's; bidi control characters in a slot are isolated (each VERBATIM span drawn in a `bdi` element, which is the host's, not a template's) |
+| LITERAL text flush against a slot | `<td>1{data.x}</td>` or `{data.n}<sup>6</sup>` reads as one number | the mark covers exactly the slot's span, and that is the whole defence ([HTML elements](#html-elements)) |
+| Values the run's code made | a plain value, or an `exec`/`python_exec` step's result, passed to the function | drawn COMPUTED, the tip linking the cell; the weaker form, since a cell cannot be re-evaluated ([A value the run's code made](#a-value-the-runs-code-made)) |
 
 ## What is reused and what is new
 
@@ -522,17 +786,26 @@ no styling.
 | Shape notation | `jsonShape` (`dom.ts`), what the `schema` stage prints | the `requires` line printed in it |
 | Paths | resolution against a value's own JSON keys, as the pipe's path stage resolves `.a.b[0]` | the TSX member-chain syntax (`data.a.b[0]`, `?.`) |
 | The rest of the pipe dialect | not reused: `PIPE_CMDS` (`text-pipe.ts`) includes `sed`, `grep`, `sort`, `uniq`, `wc` and `count`, which construct, select or derive. A view of a piped pointer is allowed; its frame says it is a view and names the pipe | |
-| Interpreter discipline | the read-only dialect's habits: a parser that is itself the whitelist, refusals as fields not text, caps that refuse rather than truncate silently ([`READONLY_EXEC_SPEC.md`](READONLY_EXEC_SPEC.md), and `readonly-exec.md`) | a separate closed grammar, a subset of TSX, not dialect JavaScript |
+| Interpreter discipline | the read-only dialect's habits: a parser that is itself the whitelist, refusals as fields not text, caps that refuse rather than truncate silently ([`READONLY_EXEC_SPEC.md`](READONLY_EXEC_SPEC.md), and `readonly-exec.md`) | a separate closed grammar for the JSX structure, a subset of TSX |
+| Expression evaluation (slice 6) | the read-only dialect's one parser and one mediated `Evaluator`, run in a realm of its own as a policy is (`ReadonlyRealm`, `src/readonly-exec/policy.ts`; `evalPolicy`, `src/readonly-exec/policy-realm.ts`); its step budget and halting tests | the `view` realm and its declared subset, never a second evaluator ([The expression subset](#the-expression-subset)) |
 | Value tracking | the dialect's ownership rule decides who may WRITE an object; it does not track where a value came from | the VERBATIM/LITERAL class on every drawn node |
-| Answer embeds | `splitAnswer`, the inert citation inside code, `TokenRef`, `TokBlock`, `PointerChip`, `cursorTipOn` | the `\| view:` form; the frame; the provenance view |
-| Tool declaration | `defineBuiltinTool` in the tool registry; the `TOOL_DETAILS` split | `compile_view` (realm worker, not gated, not citable) |
+| Answer embeds | `splitAnswer`, the inert citation inside code, `TokenRef`, `TokBlock`, `PointerChip`, `cursorTipOn`; the inline embed's underline highlight (`.tok-inline`, `sidebar.css`) as the family of the COMPUTED mark | the `\| view:` form; the frame; the provenance view; the COMPUTED mark's own channel |
+| Tool declaration | `defineBuiltinTool` in the tool registry; the `TOOL_DETAILS` split | `compile_view` (realm worker, not gated, not citable), defined as one call of the function |
+| The function | the isolated world an exec of a worker-built run gets for `ml.sh`, `ml.fs` and `ml.current` (`execNames`, `EXEC_REASONS` in `exec-routing.ts`); `ShOut.token` as a handle a call returns | `ml.view.compile`; a handle argument read for its id only; a reason in the exec routing |
+| HTML elements | none: no existing renderer draws a model-written element | a renderer per admitted element; the `JSX.IntrinsicElements` declaration for the conformance test |
+| The look | `DEFAULT_CONFIG` and the DevTools Settings panel | the stylesheet key, its default, the parse at save |
 | Checking at write time | ARTIFACTS.md parses an artifact's scripts when written, so a refusal reaches the model in the tool result | the level-2 shape check and the outline |
 
 ## Token cost
 
 - The mention on every call: at most 600 characters ([How the model learns of it](#how-the-model-learns-of-it)).
 - The `agent_api_docs` text, once per run that asks for it.
-- The template text once, as the arguments of `compile_view` (output tokens; it stays in the history).
+- The vocabulary and, from slice 6, the expression subset: served on demand through `agent_api_docs`. The prompt
+  carries one line naming them; an element's entry costs tokens only when a model asks for it by name.
+- The template text once, as the arguments of `compile_view` (output tokens; it stays in the history). In the
+  function form it is the same text inside the `exec` cell, plus the call around it, a few tokens.
+- The compile result in the function form costs nothing until the code prints or returns it; the model sees what the
+  cell's output shows of it, held to the cell's output cap.
 - The compile answer once per attempt, bounded as above.
 - Each instance: one embed, `![caption](@tool:<id> | view:<view-id>)`, about twenty tokens however large the
   output.
@@ -545,11 +818,18 @@ run of two spaces).
 
 | State | Where | Survives eviction | Survives resume | In exports |
 | --- | --- | --- | --- | --- |
-| Template source | the `compile_view` step's arguments, in the run transcript | yes | yes | yes, as a step |
+| Template source | the `compile_view` step's arguments, or the `exec` cell that called the function, in the run transcript | yes | yes | yes, as a step |
 | The view id | deterministic from the run hash and the step's sequence number, as pointer ids are; carried on the step | yes | yes | yes |
 | The compiled tree and shape | derived, recompiled from the source when needed | not kept; recomputed | recomputed | the outline is the step's result |
 | The handle's value | the existing pointer stores; no new copy | as pointers do today | as pointers do today | as embeds do today |
-| A pin (slice 5) | a new store, declared with `defineState`, keyed by the tool's identity; not tied to a session | yes | yes | yes |
+| A saved template or helper | a file in `/files/lib/`, or `/shared/lib/`; no store of its own ([Scopes](#scopes-where-a-template-lives)) | yes | yes | as the session's files are |
+| A pin (slice 5) | a new small store, declared with `defineState`, keyed by the tool's identity; not tied to a session | yes | yes | no; it is not part of a session. The settings backup carries it |
+| The view stylesheet | a config key in `chrome.storage.sync` (`DEFAULT_CONFIG`), the person's only; the parsed sheet is derived from it | yes | yes | no; an export draws the tree in text, a JSON export carries no look |
+
+A view id minted by a call from code is carried on the `exec` step whose cell made the call, deterministic from the run
+hash and that step's seq plus a counter within the cell, so two calls in one cell differ. Not checked: whether the
+loop has such a per-cell counter today; `ml.sh` uses a random seed instead (`sw-shell-call.ts`), which is not
+deterministic across a replay.
 
 Not checked: which copy of the value the sidebar reads when it draws an embed after the worker was evicted (the
 step's stored render, which `RENDER_TABLE_ROWS` caps for tables, or the full capture). A view that iterates past what
@@ -559,6 +839,58 @@ The run log and both exports carry the template source, the compile answer and t
 log carries what the model saw). The Markdown export draws an instance as its tree in text, with a sources list
 giving each VERBATIM value's path and step; the JSON export carries the view id, the handle and the source.
 
+### Scopes: where a template lives
+
+Decided by Shane, 2026-12-03: the model may save a template, or a helper, on its own and with no approval, as a FILE in
+its session's files. The protection is not at the write. Everything else in this subsection is PROPOSED.
+
+**The argument.** The guarantee does not depend on who wrote a template's source or where it was read from. The
+classes are assigned by the interpreter, at compile and again at apply: a slot draws VERBATIM, an admitted expression
+over a bound name draws COMPUTED, and everything else is LITERAL. A source is only ever run through that interpreter,
+which is the gate. So a source loaded from a file, even one a tool or a fetched page wrote, gets exactly the treatment
+of a source the model typed: the worst a hostile source can do is draw its own text as LITERAL, which the mark already
+says is not data, or fail to compile.
+
+- **Run and session scope: no new store.** The source is the compile step's arguments, or the `exec` cell's code, in
+  the transcript, which survives eviction and resume and is in both exports (the table above). The id is derived and
+  the tree recomputed. A session reuses a view on a later handle of the same shape by its id, as
+  [Applying a compiled view](#applying-a-compiled-view) already allows.
+- **Saved: a file, and the file is the store.** This is the TEMPLATE SIDE of the `lib/` idea in
+  [`FILE_ATTACHMENTS.md`](FILE_ATTACHMENTS.md), "`lib/`: modules the model writes and a later cell imports" (with
+  [`PYTHON_DIALECT.md`](PYTHON_DIALECT.md), "Code from elsewhere runs under the same gate"). A saved template and a
+  helper live in `/files/lib/` (the session's) and move to `/shared/lib/` (every session's; `/shared/` is deferred)
+  under that section's rules, which this spec cites and does not restate. Proposed: a template is a `.tsx` file, a
+  helper a `.js` file in the expression subset. `/files` is private to the session (rulings 81 and 86, "The layout";
+  ruling 91, "One folder per session"). No `defineState` store and no backup key is added: backup and restore carry the
+  file as they carry every file of a session (ruling 35, "Backup and restore carry the files").
+- **That section's rules, adopted where they apply.** "A decision about a cell is a decision about all the code the
+  cell runs": a template's compile decides over the helpers it imports. Imports are static, with literal paths. Each
+  loaded file is recorded by path and content hash in the run log, and both exports carry its text once, by hash. A
+  view binds the hash of its source and of each helper at compile, so a file changed after compile does not change a
+  compiled view, and compiling again gives a new id. Inside the subset an import changes nothing, because the evaluator
+  decides; that is why saving needs no approval.
+- **The one difference: a template is never "a cell that asks".** A template or helper outside the subset is refused,
+  with the construct named. There is no card and no approval path that lets it run.
+- **The function takes source text or a `/files` path** (PROPOSED), and the tool's `template` argument likewise. The
+  frame names the file a view was compiled from; a view whose source or a helper came from `/shared/` says so, since
+  its LITERAL text was written in another session.
+- **Existing rules for the content, none new.** A read goes through the one ranged reader, so it is masked by the
+  length-preserving scrub (`FILE_ATTACHMENTS.md`, "The scrub" under `ml.fs`, and "Python's view: one mount type over
+  the reader"); a write is not scrubbed (the same section); hidden files follow POLICIES.md's "Hiding files"; the
+  compile answer crosses `forModel` as every tool result does.
+- **Helpers.** A helper is callable from a template's expressions. A call draws COMPUTED, and its tip names the file
+  and shows its source. Not checked: who may write `/shared/lib/`; FILE_ATTACHMENTS.md leaves `/shared/`'s writers,
+  scope and backup open.
+
+**The pin is not a saved file.** It stays as [The pin](#the-pin-slice-5) specifies: its own small store, written only
+by a person's click. Its reason is not about storage: a pin is the person's standing preference for how a tool's
+results are drawn in EVERY session, applied with no call by the model, so no model, tool or page action may set it.
+A saved file is applied only when a model compiles it.
+
+Two other specs are near and differ: [`AGENT_SKILLS.md`](AGENT_SKILLS.md) (an idea, not started) holds model-written
+notes and scripts that act on a site, so its entries have effects, which a template or helper never has;
+[`READONLY_LIBRARY_MANIFEST.md`](READONLY_LIBRARY_MANIFEST.md) describes third-party libraries to the dialect.
+
 ## The pin (slice 5)
 
 A pin makes a compiled view the RENDERER for a tool. Nothing here re-runs a call: a pin changes only how results
@@ -566,7 +898,8 @@ that already exist are drawn.
 
 - How: the person clicks "always draw this tool's results like this" in the host's frame around an instance.
 - What is stored: the tool's identity (its name, and for a remote tool its server), the template source, the grammar
-  version it compiled under, and the required shape. No value and no call.
+  version it compiled under, and the required shape. No value and no call. A pin is not a saved file
+  ([Scopes](#scopes-where-a-template-lives)).
 - The effect: a later result of that tool, in any session, whose value passes the shape check is drawn through the
   view by default wherever its embed or its step output is drawn. The frame says it is the person's pinned view and
   has a control to see the plain output and one to unpin.
@@ -578,73 +911,165 @@ that already exist are drawn.
 - The upgrade test, per AGENTS.md: a fixture of a pin written under an older grammar version, read by the new code,
   asserting what the person sees (the view, or plain output with the reason).
 
-## The DERIVED extension (slice 6)
+## Computation: COMPUTED expressions (slice 6)
 
-Each construct DERIVED admits is still valid TSX and means under TSX what it means here. The functions it adds
-(`sum`, and any later one) are declared in the same declaration file, so the conformance test covers them.
+Decided by Shane, 2026-12-03: a value computed by code is drawn as COMPUTED, a class of its own, neither LITERAL nor
+refused; there are three classes, VERBATIM < COMPUTED < LITERAL, and no DERIVED; and a template expression is written
+in a named subset of the read-only `exec` dialect, as a policy is ([`POLICIES.md`](POLICIES.md), "A JS subset, not a
+policy language of its own"). There is no whitelist of functions. The rest of this section is PROPOSED.
+
+Each construct the subset admits is still valid TSX and means under TSX what it means here, so the conformance test
+covers it. Slice 6 adds one node kind to [The admitted node kinds](#the-admitted-node-kinds): an expression container
+holding an expression in the subset.
 
 ### The lattice
 
-Three classes, ordered by how much a person must trust: VERBATIM below DERIVED below LITERAL. A node computed from
-inputs takes the join of their classes, with one exception: a model-written constant passed to a whitelisted function
-or method (`item.price.toFixed(2)`) is part of the function's description, shown with it, and does not raise the
-result to LITERAL.
+A node's class is decided when the template compiles, from the expression's FREE VARIABLES:
 
-| Inputs | Result |
+| Expression in a container | Class |
 | --- | --- |
-| VERBATIM only, through a whitelisted function | DERIVED, recording the function, its constant arguments and its input paths |
-| DERIVED and VERBATIM | DERIVED |
-| anything with a LITERAL operand (not a function's constant argument) | LITERAL |
+| a member chain rooted at a bound name (`data`, or an in-scope `.map` parameter) | VERBATIM, by rules 1 to 4 |
+| any other expression in the subset whose free variables include a bound name | COMPUTED, recording its source and the paths it read |
+| an expression with no bound name among its free variables (`{1 + 1}`, `{"a".toUpperCase()}`) | LITERAL |
 
-A DERIVED span is marked in a second style, and its tip shows the expression, `sum(data.items.map(i => i.units))`.
+The constants the model writes inside a COMPUTED expression (the `2` of `toFixed(2)`, the `", "` of `join`) are part
+of the expression and shown in its tip; they do not make the node LITERAL. A COMPUTED value never becomes VERBATIM
+again: its text is ours, not the source's.
 
-### The TSX forms
+### The exact claim
 
-| Form | Example | Note |
-| --- | --- | --- |
-| A total | `{sum(data.items.map(i => i.units))}` | the `.map` body is one member chain; `sum` fails visibly on a non-number |
-| A count | `{data.items.length}` | |
-| A fixed number of decimals | `{item.price.toFixed(2)}` | JavaScript defines `toFixed` exactly, with no locale |
-| A filter | `data.items.filter(i => i.units > 100).map(...)` | the body is one comparison of a member chain with a literal |
-| A sort | `data.items.toSorted((a, b) => b.price - a.price).map(...)` | the comparator is that one form, either order; `.sort` stays refused because under TSX it sorts the bound array in place, which a second iteration of the same array would see |
-| A slice | `data.items.slice(0, 10).map(...)` | integer literals |
-| A conditional | `{data.stock === 0 ? <Badge>Out of stock</Badge> : <Badge>In stock</Badge>}` | the test is one comparison of a member chain with a literal |
-| A guard | `{data.stock === 0 && <Badge>Out of stock</Badge>}` | the left side must be a comparison, so it is a boolean and draws nothing when false, as under TSX; a bare chain on the left (`{data.count && ...}`) stays refused, since TSX would draw a `0` |
+A COMPUTED span claims exactly this: "this text is the output of this expression on these inputs, evaluated by us". It
+does not claim that the text depends on the inputs. `{data.x ? "Approved" : "Approved"}` is COMPUTED and constant.
+The hover is the defence: the tip shows the whole expression, so a person who reads it sees the constant.
 
-### What a whitelisted function must satisfy
+Whether an expression's value actually varies with its inputs is undecidable in general (a semantic property of a
+program, Rice's theorem). So the line between COMPUTED and LITERAL is syntactic, the free-variable check above, and
+that is a named limit, not a bug. A red-team row pins it: a constant posing as computed draws COMPUTED, and its tip
+shows the source in full.
 
-- Pure: no read of anything but its arguments, no effect.
-- Total, or failing visibly: an input it cannot take draws an error marker, never a guess or a zero.
-- Deterministic: the same inputs give the same output on every machine (no locale, no clock, no randomness).
-- No model code: functions are written in the extension, never supplied by a template or a tool result.
+### The mark and the tip
+
+- The mark is an underline highlight of the same family as the inline pointer embed today (`.answer-rendered
+  .tok-inline` in `src/sidebar/sidebar.css`: a dashed underline in `--cite` over a tinted box), in a channel of its
+  own, told apart from the VERBATIM mark at a glance. It is reserved as the VERBATIM mark is
+  ([HTML elements](#html-elements), row b): no admitted element and no stylesheet rule may produce it.
+- Hovering shows a tip through `cursorTipOn` with the expression's source and the handles it read (each handle's chip
+  and each path read). The source is passed as a NODE, a code element holding it as text, never as a string: a string
+  passed to `cursorTipOn` is drawn as inline Markdown (`docs/dev/sidebar.md`, "TWO RENDER MODES"), so an expression
+  holding `"[x](https://...)"` would draw a link.
+- On a phone a tap opens the same content as a modal.
+- A cell's value in the function form draws the same mark; its tip links the `exec` step and shows the cell's source,
+  drawn the same way ([A value the run's code made](#a-value-the-runs-code-made)).
+
+### The expression subset
+
+Stated first by what it guarantees:
+
+- Pure. The only free names are `data` and the in-scope `.map` parameters. No `document`, no `ml`, no `console`, no
+  global with an effect.
+- Deterministic. No clock, no randomness, and no locale-dependent formatting unless the locale is fixed and named in
+  the call. The same source on the same value gives the same text on every machine and every redraw.
+- Halting, under the dialect's step budget. The view realm's figure is open; a policy's is `POLICY_STEPS`, 50,000.
+- JSON in, JSON scalar out. The result is a string, a number, a boolean or `null`. An object or an array is an error
+  unless it is the subject of a `.map` (a filtered, sliced or sorted array the template iterates).
+
+Then by what it admits, all of it already in the dialect (`docs/dev/readonly-exec.md`, the method gate and its lists
+in `src/readonly-exec/policy.ts`):
+
+- operators: arithmetic, `===`, `!==`, same-type `<` and `>`, `&&`, `||`, `!`, the ternary, template literals;
+- an arrow only as the callback of an array method;
+- the array methods that do not mutate: `map`, `filter`, `reduce`, `some`, `every`, `find`, `includes`, `indexOf`,
+  `slice`, `join`, `at`, `concat`, `flat`, `flatMap`;
+- the string methods of the dialect's string list (`toLowerCase`, `toUpperCase`, `trim`, `split`, `startsWith`,
+  `padStart`, ...);
+- `Math.*` but `Math.random`, the `Number` statics, `String(x)` and `Number(x)`, and a number's `toFixed` and
+  `toPrecision`.
+
+Refused besides what a policy refuses: `==` and `!=` (as in a policy); `new`, so no `Date`, `Map` or `Set`; the
+in-place array methods (`sort`, `reverse`, `fill`, `push` and the rest); `toLocaleString` without a named locale, and
+`localeCompare`. Not checked: whether the dialect passes a locale argument through to `toLocaleString`, and whether
+its output for a named locale is stable across browser versions (it depends on the ICU data shipped). `toSorted` is
+not in the dialect's array list today (`policy.ts`), so admitting it is a dialect change with its own adversarial
+tests.
+
+### The evaluator
+
+One parser and one mediated interpreter. The view grammar parses the JSX structure; each expression container is
+handed to the dialect's own `Evaluator`, in a fourth realm beside `page`, `worker` and `policy` (`ReadonlyRealm`,
+`src/readonly-exec/policy.ts`). It is modelled on the policy realm (`evalPolicy`, `src/readonly-exec/policy-realm.ts`):
+an evaluator with no `ml`, one frozen binding as its only input, a parse cached by source, and a fresh evaluator per
+evaluation. `data` is a frozen deep copy of the bound value, registered strict as a policy's `c` is
+(`Evaluator.markStrict`), so reading a field the value does not have is an error, not `undefined`; an optional chain
+still draws ABSENT. What the policy realm leaves out (`docs/dev/readonly-exec.md`, "The policy realm"), this realm
+leaves out too.
+
+As a policy is checked when saved (ruling 109), an expression is checked when the template compiles: a construct
+outside the subset is a level-1 error naming it, never a surprise at draw time. Not checked: whether the policy
+check at save is built; it was not found in `src/` under the names searched.
+
+Evaluation is deterministic, so the frame can re-evaluate: from the source and the handle's value, the worker draws the
+same text again, and a test asserts it per fixture. A failure (the budget spent, a `TypeError`, a non-scalar result)
+draws an error marker in the slot naming the reason, never a guess, a zero or empty text.
+
+### Parametricity, restated
+
+> For two outputs `v` and `v2` with the same shape, `T(v)` and `T(v2)` draw the same tree, with the same LITERAL text
+> in the same places. Each VERBATIM node holds the value at its path in the output; each COMPUTED node holds `e(v)`
+> and `e(v2)` for the same expression `e`, recorded in the node.
+
+A conditional on data that chooses between JSX branches breaks "the same tree"; it is stated in the next subsection.
 
 ### Data-dependent conditionals
 
-A conditional on data is implicit flow. What it selects is drawn as LITERAL, since the model wrote both branches, and
-the provenance view marks the chosen branch "chosen by `data.stock`". The parametricity property weakens
-accordingly: two outputs of the same shape may draw different literal text, and the tests state which nodes a
-conditional governs.
+A ternary or `&&` that yields text is COMPUTED, like any other expression. One that chooses between JSX branches is
+implicit flow: each branch's text is the model's and stays LITERAL, while the choice is the data's. The provenance view
+marks the chosen branch "chosen by `data.stock === 0`", the test drawn as a COMPUTED node. The parametricity
+statement holds outside the branches; the tests state which nodes a conditional governs. The left side of a guard
+(`{cond && <Badge>...</Badge>}`) must be a comparison, so it is a boolean; a bare chain there stays refused, since TSX
+would draw a `0`.
 
 ### Sort, filter and slice
 
-Each selects rows, so each is stated where it acts: "12 of 50 rows, filtered by `i.units > 100`, sorted by `price`
-descending". The rows themselves stay VERBATIM.
+Each selects rows, so each is stated where it acts: the frame says "12 of 50 rows, filtered by `i.units > 100`, sorted
+by `price` descending", with the expression drawn as text. The rows themselves stay VERBATIM: a filtered array holds
+the bound array's own elements, and each cell's tip gives its path in the bound value (`data.items[17].price`), not
+its place in the filtered list. `.sort` stays refused, because under TSX it sorts the bound array in place, which a
+second iteration of the same array would see.
 
 ### URLs
 
-No function builds a URL. A link's URL is one VERBATIM string or one LITERAL; a value from two sources never reaches
-an `href` or a `src`.
+A COMPUTED value never reaches an `href` or a `src`. A link's URL is one VERBATIM string or one LITERAL; a template
+literal or a concatenation there is a level-1 error, as in slice 1.
+
+### Examples
+
+| Form | Example | Class |
+| --- | --- | --- |
+| A total | `{data.items.reduce((s, i) => s + i.units, 0)}` | COMPUTED |
+| A count | `{data.items.length}` | COMPUTED |
+| A fixed number of decimals | `{item.price.toFixed(2)}` | COMPUTED; JavaScript defines `toFixed` exactly, with no locale |
+| Words around a value | `` {`Region ${data.region}`} `` | COMPUTED; writing the words as JSX text beside a slot keeps the value VERBATIM, and the docs say so |
+| A filter | `data.items.filter(i => i.units > 100).map(...)` | the rows VERBATIM, the selection stated |
+| A slice | `data.items.slice(0, 10).map(...)` | the rows VERBATIM, the selection stated |
+| A label from data | `{data.stock === 0 ? "Out of stock" : "In stock"}` | COMPUTED |
+| A constant | `{2 * 21}` | LITERAL |
+
+A friendlier tip for a recognised form (a plain sum shown as "sum of `units` over 50 rows") is presentation only and
+may come later ([Open](#open)).
 
 ## Slices
 
 | # | Slice | Depends on |
 | --- | --- | --- |
-| 1 | a JSON handle, the `({ data }) => ...` form with `Stack`, `Text` and scalar slots (optional chaining included), the compile tool with both levels and its refusal errors, the `\| view:` embed, the frame, the VERBATIM mark with its tip (path, step, tool), and the mention plus the `agent_api_docs` text. A view with no visible mark has no value | |
+| 1 | a JSON handle, the `({ data }) => ...` form with `Stack`, `Text` and scalar slots (optional chaining included); the function `ml.view.compile` first, reachable only in an isolated exec of a worker-built run, with its red-team rows, and the `compile_view` tool as one call of it in the same slice; both levels and the refusal errors; a value from code drawn COMPUTED, with the tip linking the cell; the `\| view:` embed, the frame, the VERBATIM mark with its tip (path, step, tool), and the mention plus the `agent_api_docs` text. Its first task: establish which `ml.*` calls made from code mint their own pointer. A view with no visible mark has no value | |
 | 2 | the rest of the component vocabulary, without iteration (table above) | 1 |
+| 2a | the admitted HTML elements, the aliases sharing one renderer each, the `JSX.IntrinsicElements` declaration, and their adversarial rows | 2 |
+| 2b | the view stylesheet: the config key, the default, the DevTools Settings field, the parse at save, reset to default | 2a |
 | 3 | iteration (`.map` in `Table`, `List`, `Stack`, `Row`) with the "n of N" cap, and binding a table handle | 2 |
-| 4 | the fuller provenance view: the path drawn under Stat and Field values, the "0 values from data" line, later the DERIVED style | 1 |
-| 5 | the pin | 1 to 4 |
-| 6 | the DERIVED extension, ordered by the bench's refusal counts | 1 to 4 |
+| 4 | the fuller provenance view: the path drawn under Stat and Field values, the "0 values from data" line, later the COMPUTED tip's full form | 1 |
+| 5 | the pin, and a template source read from a `/files` path ([Scopes](#scopes-where-a-template-lives)) | 1 to 4 |
+| 6 | COMPUTED expressions: the `view` realm of the dialect, its declared subset, the COMPUTED mark and tip, constructs admitted in the order of the bench's refusal counts | 1 to 4 |
+| 6a | helpers: a template's expressions call a helper file, with static imports, hashes bound at compile, the tip naming the file | 5, 6, and the dialect's JS `import` syntax (`FILE_ATTACHMENTS.md`, "`lib/`", with its adversarial tests) |
 
 ## Who can use it: the bench
 
@@ -659,8 +1084,14 @@ local ones to the largest available, with repeats. Counted per model:
   succeed, and the fix for that is the mention's wording, not the language.
 - First-compile success.
 - Repairs needed before a compile succeeds, and runs that never succeed.
-- Refusals by construct (`.toFixed`, a ternary, a lowercase tag, ...), which order the DERIVED functions and decide the
-  lowercase-tag question.
+- Refusals by construct (`.toFixed`, a ternary, a `.reduce`, ...), which order what slice 6 admits first, and the
+  COMPUTED expressions that recur across tasks (the same total, the same formatting), counted by source.
+- Which form a model reaches for, component or HTML element, now that both are admitted.
+- The tool form against the function form, by model size: first-compile success and tokens to a good answer for
+  `compile_view` and for `ml.view.compile` in an `exec`, since the function form is the core and the tool exists
+  for the models that keep it.
+
+No bench starts without Shane's yes in the running session.
 - Tokens spent to a good answer, and, from the transcript, values in the answer that differ from the output
   (transcription errors in prose; zero by construction in a view, so the view arm's cost is the useful number).
 
@@ -675,7 +1106,16 @@ mention's characters.
   `site-access.md`, "Adding a tool, a member or a message".
 - The template grammar is a dialect: its adversarial rows land with it.
 - The conformance test (accepted fixtures type-check and render the same as TSX) lands with the parser.
-- State goes through the state registry, as in [State](#state).
+- State goes through the state registry, as in [State](#state). The pin's store is declared with `defineState` and
+  classified in the backup inventory (`src/backup/backup-inventory.ts`) in the commit that adds it. A saved template
+  is a file and adds no state.
+- `ml.view` is a new `ml.*` member: it gets the red-team pass and its own reason in `EXEC_REASONS`
+  (`exec-routing.ts`), as `ml.sh` and `ml.fs` have.
+- The view stylesheet is a config key: `DEFAULT_CONFIG` (`contract-config.ts`) and the DevTools Settings panel always;
+  the popup optionally.
+- The `view` realm and the expression subset extend the read-only dialect, so they land with adversarial tests, unasked,
+  and a re-check of the whole contract (halting, failure, the doc), per `docs/dev/readonly-exec.md`.
+- An expression's source in a tip is passed to `cursorTipOn` as a node, never as Markdown.
 - One design language: the frame and the mark are drawn on the chat page's calm view and in `mobile/` with the
   same palette. Not checked: whether the chat page and the phone draw answer embeds today, and through which component.
 - Tips use `cursorTipOn`, never `title`. The unresolved-citation chip in `answer-render.tsx` uses `title` today; the
@@ -700,12 +1140,29 @@ mention's characters.
 | A view id from another session | "not in this session", as an evicted one |
 | A tool of the same name from a different server or site | does not inherit a pin; the pin's key is the tool's identity, server or site included |
 | A model trying to cause a pin | no tool call, `ml.*` member, message type or answer text pins; only the click in the host's frame does |
+| A model saving a template | allowed, as a file in `/files/lib/`; it sets no pin |
+| A template file written from a hostile page's content (a fetch saved to `/files`) | compiles to all-LITERAL or is refused, never VERBATIM: the classes come from the interpreter, not the file |
+| A helper file outside the subset | refused at evaluation, with the construct named |
+| A file changed between compile and apply | the view id binds the hash of the source and of each helper at compile; applying the id draws the compiled source, and a recompile of the path gives a new id |
+| `ml.view.compile` with a forged handle string | "unknown handle", the same text as at level 2 |
+| An object with a copied handle field (`{ token: r.token }`) | names the same value, drawn from the worker's copy; harmless |
+| A result object mutated before the call (`r.stdout = "x"`) | changes nothing drawn: only the handle field is read, and the worker draws its own copy |
+| A plain value where a handle is expected | binds, and every slot draws COMPUTED with the cell linked; never VERBATIM |
+| An `exec` step's own pointer bound | draws COMPUTED with the cell linked, as a plain value; never VERBATIM |
+| A handle from another run or session, passed from code | the same answers as the tool form's rows above |
+| `ml.view` from the main world, or on an unapproved page | absent from the main world; refused where an isolated world is missing, as `ml.sh` is |
+| The stylesheet: `::after { content: "..." }`, `url()`, `@import`, `@font-face` | dropped at save with a message naming each; a rule producing the mark's channel is dropped too |
+| LITERAL text flush against a slot (`<td>1{data.x}</td>`) | the mark's span covers exactly the value's characters |
+| A constant posing as computed (`{(() => "Refund approved")()}`, `{"Refund" + ""}`) | an expression with no bound free name is LITERAL; a function literal outside `.map`/`.reduce` callbacks is a level-1 error |
+| A non-halting expression | the step budget stops it; the slot draws an error marker naming the budget |
+| A side-effect attempt in an expression (an assignment, `data.x = 1`, `.push`) | a level-1 error; `data` is frozen in any case |
+| A Markdown link or HTML in an expression's source | the tip draws the source as text through a node; nothing in it is a link |
 
 ### Adversarial rows for the template grammar
 
 | Shape | Must be |
 | --- | --- |
-| An expression in braces (`{1+1}`, `{data.a + data.b}`) | a level-1 error naming the construct |
+| An expression in braces (`{1+1}`, `{data.a + data.b}`) | a level-1 error naming the construct in slice 1; in slice 6 `{1+1}` is LITERAL and `{data.a + data.b}` COMPUTED |
 | `onClick`, `style`, `className`, `dangerouslySetInnerHTML` | a level-1 error naming the attribute |
 | A spread attribute or child (`<Text {...data} />`, `{...data.items}`) | a level-1 error |
 | `data.__proto__`, `data["constructor"]`, `data.prototype` | resolved against own JSON keys only, so absent, and an error |
@@ -713,8 +1170,13 @@ mention's characters.
 | A `.map` parameter named `data`, shadowing the root | a level-1 error |
 | A `.map` parameter used outside its `.map` | an error, as TSX scoping makes it |
 | The index parameter used outside `key` | a level-1 error |
-| `data.items.length` | an error in slice 1 (a count is DERIVED) |
-| A lowercase or other-case name (`table`, `TABLE`, `script`) | an error; `table` names `Table` in its advice, `script` has no counterpart |
+| `data.items.length` | an error in slice 1; COMPUTED in slice 6 |
+| `table`, `TABLE`, `script` | `table` admitted; `TABLE` an error naming `table` or `Table`; `script` a level-1 error of class a |
+| `<iframe>`, `onClick` on `td` | a level-1 error of class a |
+| `<svg>`, `<mark>` | a level-1 error of class b |
+| `<title>{data.x}</title>`, `<img alt={data.x}>`, `<option>` | a level-1 error of class c; `alt` takes a LITERAL only |
+| `<bdo>`, `dir`, `hidden` | a level-1 error of class d |
+| `<td colspan={data.n}>` | a level-1 error: an attribute other than `href`/`src` holds a LITERAL only |
 | A member or namespaced tag (`<UI.Table>`, `<svg:a>`) | a level-1 error |
 | Entities in JSX text (`&lt;script&gt;`) | decoded as JSX decodes them, and drawn as text |
 | Braces inside a string attribute (`label="Total {data.x}"`) | the LITERAL text, braces included, as TSX draws it |
@@ -739,8 +1201,9 @@ adds.
 
 - Any change to CSP, fetch behaviour or a permission default. Every place the design touches one is stated as
   unchanged above.
-- Templates written by a page or a userscript through `window.ml`. A page-started path would need its own red-team
-  pass.
+- Templates written by a page or a userscript through `window.ml`: deferred (decided 2026-12-03). A page-started path
+  needs its own red-team pass.
+- Any change to CSP, the view stylesheet included: the shipped sandbox CSP is unchanged.
 - Editing a view by hand in the panel.
 
 ## Open
@@ -750,6 +1213,11 @@ Each with a recommendation.
 - **The embed's surface form** (`| view:<id>`, or a separate `@view:` reference that names its handle). Recommend
   `| view:<id>`: it keeps the handle visible in the answer and reuses the embed's existing parse, at the cost of
   widening the one-word cast.
-- **Are lowercase HTML tags (`table`, `tr`, `td`, `ul`, `li`, `a`, `img`) accepted as aliases of the components?** A
-  model's TSX prior includes them. Recommend no at first: one vocabulary, and the error names the component to use.
-  Revisit on the bench's refusal counts.
+- **Origin at the primitive call** ([Where origin attaches](#where-origin-attaches)). Recommend the `ml.fetch` mint
+  first, with the call as origin, then each JSON-bearing member a bench run asks for.
+- **Python.** Recommend no `ml.view` in `python_exec` in the first slice.
+- **A friendlier COMPUTED tip for a recognised form** (a sum, a count, a fixed-point format). Recommend the raw source
+  first, and a recognised form only beside it, never instead of it.
+- **A shared template other sessions depend on** can be broken by an edit: `FILE_ATTACHMENTS.md`'s `lib/` Open item,
+  carried over. Recommend the same answer: accepted at first, since each load is logged with its hash; immutable
+  versions on a move to `/shared/` if breakage shows up.
