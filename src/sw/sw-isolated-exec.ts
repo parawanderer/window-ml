@@ -283,7 +283,7 @@ const ISO_BINDING = "__mlIsoStream";
  */
 export async function runInCdpWorld(tabId: number, documentId: string, runId: string, code: string, b: IsolatedBindings, onStream?: (text: string, ts?: number) => void, serve?: (req: unknown) => Promise<IsoAnswer>): Promise<IsolatedResult> {
     const at = await ensureDebuggerAttached(tabId);
-    if ("error" in at) return { error: `Couldn't attach the debugger to run exec in an isolated world (${at.error}).` };
+    if ("error" in at) return { error: at.error === PRIVACY_REFUSAL ? at.error : `Couldn't attach the debugger to run exec in an isolated world (${at.error}).` };
     const target: chrome.debugger.Debuggee = { tabId };
     const worldName = `wml-${runId}`;
     const n = nonce();

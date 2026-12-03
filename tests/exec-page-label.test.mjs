@@ -64,6 +64,7 @@ test("a read-only survey carries no heading", () => {
 function cdpChrome(logs) {
     const listeners = new Set();
     globalThis.chrome = {
+        storage: { local: { get: async () => ({}), set: async () => {} } },   // no privacy mode stored (sw-privacy.ts reads it; absent is off)
         permissions: { contains: async () => true },
         webNavigation: { getFrame: async () => ({ documentId: "doc-7", frameId: 0 }) },
         debugger: {

@@ -37,7 +37,7 @@ globalThis.chrome = {
 
 // sw-privacy -> sw-runs -> ... -> sw-cdp -> sw-privacy is an import cycle; sw-cdp registers its listener at its first attach,
 // not at load, so either may be entered first (the last test loads sw-privacy.ts first in a child process).
-const { ensureDebuggerAttached } = await import("../src/sw/sw-cdp.ts");
+const { ensureDebuggerAttached, cdpEval } = await import("../src/sw/sw-cdp.ts");
 const P = await import("../src/sw/sw-privacy.ts");
 const { delegateSend } = await import("../src/sw/delegate-send.ts");
 const { captureOwnTab, NOT_SHOWING } = await import("../src/sw/sw-capture.ts");
@@ -336,6 +336,12 @@ test("gate 2: ensureDebuggerAttached on a covered tab answers PRIVACY_REFUSAL an
     await setSwitch(on([20]));
     assert.deepEqual(await ensureDebuggerAttached(20), { error: P.PRIVACY_REFUSAL });
     assert.deepEqual(calls.attach.map((a) => a[0].tabId), [19]);
+});
+
+test("gate 2: a CDP exec on a covered tab answers the fixed text alone, never wrapped as a debugger conflict", async () => {
+    await setSwitch(on([21]));
+    assert.deepEqual(await cdpEval(21, "doc-21", "1"), { error: P.PRIVACY_REFUSAL });
+    assert.ok(!calls.attach.some((a) => a[0].tabId === 21), "never attached");
 });
 
 test("gate 2: turning the switch on releases an attached covered tab only", async () => {
