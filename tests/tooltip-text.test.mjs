@@ -145,7 +145,8 @@ function handedOn(rel, text) {
     const visit = (n) => {
         if (ts.isIdentifier(n) && n.text === "cursorTipOn") {
             const p = n.parent;
-            const ok = (ts.isCallExpression(p) && p.expression === n) || ts.isImportSpecifier(p) || ts.isExportSpecifier(p)
+            // A specifier only when it keeps the name: `{ cursorTipOn as tipMd }` makes a name the call rule does not read.
+            const ok = (ts.isCallExpression(p) && p.expression === n) || ((ts.isImportSpecifier(p) || ts.isExportSpecifier(p)) && !p.propertyName)
                 || (ts.isVariableDeclaration(p) && p.name === n);
             if (!ok) out.push(`${src.getLineAndCharacterOfPosition(n.getStart()).line + 1} ${p.getText().replace(/\s+/g, " ").slice(0, 80)}`);
         }
@@ -155,14 +156,17 @@ function handedOn(rel, text) {
     return out;
 }
 
-test("cursorTipOn is never handed on as a value, ui-kit included: what is passed on is cursorTipPlain", () => {
+// Out of reach, by reason: `kit["cursorTipOn"](x)` names it by a string, which no syntactic guard can follow; a namespace
+// import's `kit.cursorTipOn` is caught (a property access, not a call's callee).
+test("cursorTipOn is never handed on as a value or renamed, ui-kit included: what is passed on is cursorTipPlain", () => {
     const bad = [];
     for (const f of sources()) {
         const rel = path.relative(ROOT, f).split(path.sep).join("/");
         for (const r of handedOn(rel, fs.readFileSync(f, "utf8"))) bad.push(`${rel}:${r}`);
     }
     assert.deepEqual(bad, [], "a receiver calls it with text this guard cannot see: hand on cursorTipPlain (a node is still drawn as a node)");
-    for (const code of ["<C markTip={cursorTipOn} />", "const o = { tip: cursorTipOn }", "const o = { cursorTipOn }", "const f = cursorTipOn;", "[cursorTipOn].map(String)"])
+    for (const code of ["<C markTip={cursorTipOn} />", "const o = { tip: cursorTipOn }", "const o = { cursorTipOn }", "const f = cursorTipOn;", "[cursorTipOn].map(String)",
+        "export { cursorTipOn as tipMd }", 'import { cursorTipOn as tipMd } from "./ui-kit"', "kit.cursorTipOn(s.url)"])
         assert.equal(handedOn("x.tsx", code).length, 1, code);
     for (const code of ['cursorTipOn("a")', 'import { cursorTipOn } from "./ui-kit"', "export const cursorTipOn = () => 0", "<C markTip={cursorTipPlain} />"])
         assert.equal(handedOn("x.tsx", code).length, 0, code);
