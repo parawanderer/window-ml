@@ -171,6 +171,35 @@ test("a cell that caught the KeyboardInterrupt and looped is killed the same way
     assert.doesNotMatch(a.error, /inside a C function|C call held/, `a caught interrupt is not blamed on a C call: ${a.error}`);
 });
 
+// THE ENDING THAT LOOKS LIKE `kept-running`: the cell finished on its own with the SIGINT still pending, so its
+// `endInterrupt` cleared the SIGINT slot (read as "the interpreter took it") and noted the ending in the second slot
+// first. The kill timer must read that note and kill nothing: the result is on its way, and the cancel says ended.
+test("a cell that ended at the bound without taking the interrupt is not killed: the cancel says ended and its result is kept", async () => {
+    const { cell, post, w, answer } = await leased();
+    const cancel = send({ type: "PY_CANCEL", cell });
+    await tick();
+    assert.equal(Atomics.load(w.flag, 0), 2, "SIGINT written into the cell's worker");
+    Atomics.store(w.flag, 1, 1);   // `endInterrupt`: the run ended with that stop never taken
+    Atomics.store(w.flag, 0, 0);
+    assert.deepEqual(await cancel, { how: "ended" }, "the cell had ended; there was nothing to kill");
+    assert.equal(w.terminated, false, "the result on its way is not thrown away");
+    w.reply({ id: post.id, ok: true, stdout: "finished\n" });
+    const a = await answer;
+    assert.equal(a.ok, true);
+    assert.equal(a.stdout, "finished\n");
+    assert.equal(a.stopped, undefined, "no kill, so no stop mark");
+});
+
+test("a note from a run that already ended does not excuse the NEXT stop: writing the interrupt clears the second slot", async () => {
+    const { cell, w, answer } = await leased();
+    Atomics.store(w.flag, 1, 1);   // the previous run ended with its stop never taken
+    const cancel = send({ type: "PY_CANCEL", cell });
+    assert.deepEqual(await cancel, { how: "killed", why: "unread" }, "this cell never looked at its own SIGINT: still 2");
+    assert.equal(w.terminated, true);
+    const a = await answer;
+    assert.match(a.error, /inside a C function/, `and the cause is this kill's, not the old note: ${a.error}`);
+});
+
 test("a cell with no interrupt channel is killed at once, and its answer says there was no channel to read", async () => {
     // A world without SharedArrayBuffer: no interrupt buffer is created for the worker or posted to it.
     const Real = globalThis.SharedArrayBuffer;

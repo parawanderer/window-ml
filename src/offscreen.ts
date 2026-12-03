@@ -210,8 +210,9 @@ let nextId = 1;
 type WireStamp = { client: string; run: string | null };
 // `cell` names a worker-hosted run's LEASED cell (the service worker's id for it, py-lease.ts): its start is told to the
 // service worker, its cap is the detached ceiling, its output is kept in `ring` for `task tail`, and a cancel reaches it
-// by that id. `stopOnStart` is a cancel that came before the cell started, done when it does.
-const pending = new Map<number, { resolve: (r: PyResult) => void; timer: ReturnType<typeof setTimeout>; streamId?: string; armOnStart?: boolean; principal: string; wire?: WireStamp; spending?: boolean; bench?: boolean; started?: boolean; stopping?: boolean; stopWhy?: CellCancelWhy; cell?: string; detachedMaxMs?: number; ring?: string; stopOnStart?: () => void; markSet?: boolean }>();   // state: plumbing
+// by that id. `stopOnStart` is a cancel that came before the cell started, done when it does. `cancel` answers that
+// cancel early when the run ended on its own before the kill: the run's own result is still on its way and is kept.
+const pending = new Map<number, { resolve: (r: PyResult) => void; timer: ReturnType<typeof setTimeout>; streamId?: string; armOnStart?: boolean; principal: string; wire?: WireStamp; spending?: boolean; bench?: boolean; started?: boolean; stopping?: boolean; stopWhy?: CellCancelWhy; cell?: string; detachedMaxMs?: number; ring?: string; stopOnStart?: () => void; markSet?: boolean; cancel?: (a: CellCancelAnswer) => void }>();   // state: plumbing
 /** One pending run, as `pending` holds it. */
 type PendingEntry = typeof pending extends Map<number, infer E> ? E : never;
 // THE `ml` WIRE (ML_WIRE.md): which worker a client handle's answers go back to. The handle is this
@@ -279,12 +280,21 @@ function killAfter(id: number, ms: number, error: string | ((why: CellCancelWhy)
     return setTimeout(() => {
         const entry = pending.get(id);
         if (!entry) return;   // already resolved
+        let text: string;
+        if (reason === "stopped") {
+            // A STOP's kill is the one the message can explain: read the interrupt channel AT KILL TIME and say which
+            // shape it is (CellCancelWhy). The run may have ENDED with the interrupt never taken (the worker's second
+            // slot): its result is already on its way, so there is nothing to kill. Answer the cancel as ended and
+            // leave the run to finish; killing here lost a result the person asked to stop a moment after it was
+            // produced, and no cause could be named anyway.
+            const why = stopWhyOf(entry);
+            if (why === "ended") { entry.cancel?.({ how: "ended" }); return; }
+            entry.stopWhy = why;
+            text = typeof error === "string" ? error : error(why);
+        } else {
+            text = String(error);   // a timeout's kill carries its own sentence
+        }
         pending.delete(id);
-        // A STOP's kill is the one the message can explain: read the interrupt channel AT KILL TIME and say which of
-        // the three shapes it is (CellCancelWhy). A timeout's kill carries its own sentence.
-        const why = reason === "stopped" ? stopWhyOf(entry) : undefined;
-        if (why) entry.stopWhy = why;
-        const text = typeof error === "string" || !why ? String(error) : error(why);
         // Past the cell's own code: the cancel was spending a task the cell left, which would not stop (a loop inside a
         // C function is beyond the spend's bound, python-runtime.ts). Not the cell's computation, so not "simplify".
         entry.resolve({ ok: false, stdout: "", error: entry.spending && reason === "timeout" ? SPEND_KILLED : text, ...(reason === "stopped" ? { stopped: "restarted" as const } : {}), ...(entry.markSet ? { markSet: true as const } : {}) });
@@ -292,13 +302,17 @@ function killAfter(id: number, ms: number, error: string | ((why: CellCancelWhy)
     }, ms);
 }
 
-/** Why a stopped cell's kill happened, read from its worker's interrupt flag at kill time: still 2 means the
- *  interpreter never looked at it (a C call held the thread); read to 0 means the helper read it and the cell kept
- *  running — it caught KeyboardInterrupt, or its own SIGINT handling let nothing out (signalmodule.c:1898), and the
- *  flag cannot tell those apart; no flag means there is no channel to read. */
-function stopWhyOf(entry: PendingEntry): CellCancelWhy {
+/** Why a stopped cell's kill happened, read from its worker's interrupt channel at kill time: still 2 in the SIGINT
+ *  slot means the interpreter never looked at it (a C call held the thread); read to 0 means the helper read it and the
+ *  cell kept running — it caught KeyboardInterrupt, or its own SIGINT handling let nothing out (signalmodule.c:1898),
+ *  and the flag cannot tell those apart; the second slot set means the RUN ENDED with the interrupt still pending (the
+ *  worker's `endInterrupt` noted it before its finally cleared the SIGINT slot), so the cell had already ended and the
+ *  kill is not needed; no flag means there is no channel to read. The second slot is cleared when an interrupt is
+ *  written, so it only ever speaks for the run this stop was meant for. */
+function stopWhyOf(entry: PendingEntry): CellCancelWhy | "ended" {
     const flag = workers.get(entry.principal)?.flag;
     if (!flag) return "no-channel";
+    if (flag.length > 1 && Atomics.load(flag, 1) === 1) return "ended";
     return Atomics.load(flag, 0) === 2 ? "unread" : "kept-running";
 }
 
@@ -455,7 +469,9 @@ function ensureWorker(principal: string, readonly: boolean): Worker {
         post(msg, transfer as Transferable[]);
     }) as Worker["postMessage"];
     // The interrupt buffer goes first, before any run is posted, so the worker holds it when the runtime boots.
-    const flag = typeof SharedArrayBuffer === "function" ? new Int32Array(new SharedArrayBuffer(4)) : undefined;
+    // Two Int32 slots: [0] the SIGINT the interpreter polls (2 from us, 0 once it has read it), [1] the note the
+    // worker's `endInterrupt` leaves when a run ends with that SIGINT still pending, which is not a kill (`stopWhyOf`).
+    const flag = typeof SharedArrayBuffer === "function" ? new Int32Array(new SharedArrayBuffer(8)) : undefined;
     if (flag) w.postMessage({ interruptBuffer: flag });
     // A worker-hosted run's worker also gets `/files` (files-host.ts), its channel's memory posted before any run.
     attachFiles(principal, w);
@@ -992,6 +1008,9 @@ export function interruptBench(): { interrupted: true } | { running: false } {
 function interruptEntry(id: number, entry: NonNullable<ReturnType<typeof pending.get>>, flag: Int32Array, ms: number, killed: string | ((why: CellCancelWhy) => string)): void {
     if (entry.stopping) return;
     entry.stopping = true;
+    // The second slot's note speaks only for the run the PREVIOUS stop was meant for (worker `endInterrupt`): clear it
+    // before this interrupt, so the kill that may follow cannot read that run's ending instead of this one's shape.
+    if (flag.length > 1) Atomics.store(flag, 1, 0);
     Atomics.store(flag, 0, 2);   // SIGINT: `KeyboardInterrupt` at the next bytecode
     clearTimeout(entry.timer);
     entry.timer = killAfter(id, ms, killed, "stopped");
@@ -1025,6 +1044,9 @@ export function interruptCell(cell: string): Promise<CellCancelAnswer> {
     const [id, entry] = found;
     return new Promise((done) => {
         const was = entry.resolve;
+        // The kill timer answers `ended` through this when the run ended on its own before it: the result still arrives
+        // and resolves the run; a promise resolves once, so the wrapped resolve's answer below is ignored then.
+        entry.cancel = done;
         entry.resolve = (r) => {
             was(r);
             done(r.stopped === "restarted" ? { how: "killed", ...(entry.stopWhy ? { why: entry.stopWhy } : {}) } : { how: "interrupted" });

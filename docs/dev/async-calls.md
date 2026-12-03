@@ -121,8 +121,11 @@ offscreen document:
   KeyboardInterrupt can only come when it returns), `kept-running` (read to 0 and the cell kept running — it caught
   KeyboardInterrupt, or handles SIGINT itself, signalmodule.c:1898; the flag cannot tell those apart), or `no-channel`
   (no SharedArrayBuffer, so the kill is the only cancel there is). The text names what the flag showed and does not
-  guess beyond it; an answer without a `why` names none. A cancel that arrives before
-  the cell started is done when it starts, since the worker clears the buffer before each cell.
+  guess beyond it; an answer without a `why` names none. The channel's second slot tells the ending that looks like
+  `kept-running` apart from it: a run that ends with its SIGINT still pending clears the slot in `endInterrupt` and
+  notes the ending there first, so the kill timer finds nothing to kill, answers the cancel as ended, and lets the
+  result — already on its way — arrive. A cancel that arrives before the cell started is done when it starts, since
+  the worker clears the buffer before each cell.
 - **Stop reaches an attached cell.** The run's abort interrupts it by the same `interruptCell`. Before this, nothing on
   the Python path read the abort and a runaway cell ran to its 15 s kill. Once detached, neither a Stop nor the
   turn's end touches the cell: the model cancels it with `task cancel`, and `endTasks` does at session release. The

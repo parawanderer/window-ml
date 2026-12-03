@@ -354,11 +354,26 @@ test("task cancel answered 'killed' with its why says the names are lost, names 
     await done(c);
 });
 
+test("task cancel answered 'killed' with no why tells the model no cause either: the relay never invents one", T, async () => {
+    const c = await detached();
+    cancelHow = "killed"; cancelWhy = null;
+    const text = await taskAction(c.runId, { op: "cancel", id: c.r.id });
+    cancelHow = "interrupted";
+    assert.equal(text, `task ${c.r.id}: ${pyCancelText({ how: "killed" })}`, "the task's sentence is the bare one, not a cause the offscreen never named");
+    assert.doesNotMatch(text, /inside a C function|C call held|SIGINT|no way to interrupt|kept running|caught/, `and it names no cause of its own: ${text}`);
+    c.reject(new Error("worker terminated"));
+    await until(() => c.inbox().length > 0);
+    await done(c);
+});
+
 test("a cancel answered 'killed' with no why names no cause: the sandbox's answer is the only source of one", () => {
-    for (const bare of [{ how: "killed" }, "killed"]) {
-        const text = pyCancelText(bare);
+    // Pinned exactly, not by what it lacks: "the sandbox has no way to interrupt a cell" matches none of the causes,
+    // so a doesNotMatch-only row let pyCancelText answer a missing why with the no-channel sentence.
+    const bare = `it did not stop within ${Math.round(PY_INTERRUPT_KILL_MS / 1000)} s of its interrupt, so the sandbox was terminated; this run's names are lost.`;
+    for (const answer of [{ how: "killed" }, "killed"]) {
+        const text = pyCancelText(answer);
+        assert.equal(text, bare, `the model gets the bare sentence exactly, with no cause filled in: ${text}`);
         assert.match(text, /names are lost/, "the cost stays stated");
-        assert.doesNotMatch(text, /inside a C function|C call held|SIGINT/, `the model's sentence names no cause the sandbox did not report: ${text}`);
     }
     assert.equal(pyCancelText({ how: "killed" }), pyCancelText("killed"), "a bare string is an answer with no why");
 });

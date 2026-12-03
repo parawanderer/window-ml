@@ -66,8 +66,9 @@ import { armFileGuard } from "./helpers-fileguard.mjs";
  *  interpreter LOOKS at it. The loop row's script therefore records, through the chunk hook, what the kill line needs
  *  to tell the cases apart: the SIGINT handler it saw before the beacon (`getsig`), that the beacon print returned
  *  (`prep`), that control reached the loop (`loop`), and whether its own unraisablehook saw a dropped signal
- *  (`unraisable`). `wipes` counts the runtime's own store of 0 (`python-worker.ts` `clearInterrupt`, run()'s start and
- *  finally — the only writer of 0 in the product): a hang with `wipes=1` is a hang with no wipe of its own. */
+ *  (`unraisable`). `wipes` counts the runtime's own store of 0 (`python-worker.ts` `clearInterrupt` at run()'s start,
+ *  `endInterrupt` in its finally — the only writers of 0 in the product): a hang with `wipes=1` is a hang with no
+ *  wipe of its own. */
 const PROGRESS = new Int32Array(new SharedArrayBuffer(4 * 10));
 const P = { handler: 0, beacon: 1, getsig: 2, prep: 3, loop: 4, unraisable: 5, stop: 6, left2ms: 7, answer: 8, wipes: 9 };
 const progress = { slots: PROGRESS, names: ["handler", "beacon", "getsig", "prep", "loop", "unraisable", "stop", "left2ms", "answer", "wipes"] };
@@ -122,9 +123,10 @@ const flag = new Int32Array(new SharedArrayBuffer(4));
 // thread. The writer thread polls it; `cell`'s own poll cannot, a WASM loop freezes it for the whole script.
 const beaconFlag = new Int32Array(new SharedArrayBuffer(4));
 
-// Every zero the runtime itself writes into the stop slot, counted where it happens: `clearInterrupt` is the only
-// writer of 0 in the product (`python-worker.ts`: `Atomics.store(interruptFlag, 0, 0)`), so this counts run()'s start
-// and finally wipes and nothing else. Patched in this realm only — the writer thread has its own `Atomics`.
+// Every zero the runtime itself writes into the stop slot, counted where it happens: `clearInterrupt` and
+// `endInterrupt` are the only writers of 0 in the product (`python-worker.ts`: `Atomics.store(interruptFlag, 0, 0)`),
+// so this counts run()'s start and finally wipes and nothing else. Patched in this realm only — the writer thread has
+// its own `Atomics`.
 const realAtomicsStore = Atomics.store;
 Atomics.store = (arr, idx, val) => {
     if (arr === flag && idx === 0 && val === 0) PROGRESS[P.wipes] += 1;
