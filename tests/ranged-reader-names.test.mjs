@@ -120,6 +120,27 @@ test("a folder sorts by its shown names, not the stored ones", T, async () => {
 
 // --- resolution (rule 3) ---
 
+test("UPGRADE: a name main showed differently lists by the branch's shown name; main's shown name no longer opens it, the stored name and the new one do", T, async () => {
+    // The two kinds of name whose shown form changed with the one scan (FILE_ATTACHMENTS.md, "Names under /files", rule
+    // 1): main showed a token's body after a form that took its "gh", and main named a form apart from the token whose
+    // body it is glued into. A resumed session's transcript holds main's shown name; the panel shows the stored one.
+    const body = "a1B2".repeat(9);
+    const cases = [
+        { stored: `Secret-77ghp_${body}.txt`, form: f("Secret-77gh", "[REDACTED:GH_PW]"), main: `[REDACTED:GH_PW]p_${body}.txt`, now: "[REDACTED:GH_PW][a GitHub token].txt" },
+        { stored: `ghp_${body}efghijkl.txt`, form: f("efghijkl", "[REDACTED:B]"), main: "[a GitHub token][REDACTED:B].txt", now: "[a GitHub token].txt" },
+    ];
+    for (const c of cases) {
+        const { ch, forms } = setup();
+        await put(ch, `agent/${c.stored}`, "hello");
+        forms.push(c.form);
+        const page = await ch.opendir("agent", { limit: 10 });
+        assert.deepEqual(page.entries.map((e) => e.name), [c.now]);
+        await refused(ch.stat(`agent/${c.main}`), "ENOENT");
+        assert.equal(await slurp(ch, `agent/${c.now}`), "hello");
+        assert.equal(await slurp(ch, `agent/${c.stored}`), "hello");
+    }
+});
+
 test("open and stat by the shown name reach the file, and the raw name works too", T, async () => {
     const { ch, forms } = setup();
     await put(ch, `agent/${SECRET}.txt`, `body ${SECRET} end`);

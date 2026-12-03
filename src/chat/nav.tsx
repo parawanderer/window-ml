@@ -17,10 +17,12 @@ import type { ChatExtras } from "./extras";
 import { StartMenu, type StartKind } from "./new-session";
 import { calm, logOpen, pane, setCalm, setListOpen, setLogOpen, setPane, setStateOpen, stateOpen } from "./view-mode";
 import { useDismiss } from "../sidebar/use-dismiss";
+import { services } from "../sidebar/services";
+import { anyBackground, runningTaskCount } from "./task-rows";
 
 /** What the MAIN pane shows instead of a session: the search page, this device's settings, or the attention list. Not
  *  stored as a preference: it lives in the URL (route.ts), so a reload keeps it and a fresh page does not. */
-export const mainView = signal<"search" | "settings" | "attention" | null>(null);
+export const mainView = signal<"search" | "settings" | "attention" | "tasks" | null>(null);
 
 /** Which device the search page is looking on, or null for every one of them.
  *
@@ -72,6 +74,7 @@ export function Rail({ store, onStart, gear }: { store: ChatStore; onStart: (kin
             <button class={`tt hbtn${mainView.value === "search" ? " on" : ""}`} aria-label="Search sessions" onClick={() => openSearch()}>
                 <IconSearch /><span class="tt-pop" role="tooltip">Search sessions</span>
             </button>
+            <TasksButton store={store} />
             <span class="sp" />
             {gear}
         </nav>
@@ -152,6 +155,7 @@ export function GearMenu({ graphsRt, benchRt, logRt, stateRt, labelled }: {
                         </MenuGroup>
                     ) : null}
                     <ThemeMenu />
+                    <MenuItem icon={<IconRows />} label="Background tasks" onPick={pick(() => { mainView.value = "tasks"; })} />
                     <MenuItem icon={<IconGear />} label="Settings" onPick={pick(() => { mainView.value = "settings"; })} />
                 </div>
             ) : null}
@@ -165,3 +169,24 @@ export function GearMenu({ graphsRt, benchRt, logRt, stateRt, labelled }: {
 
 /** Open a session: the one navigation the page has. */
 export const openSession = (key: SessionKey) => { view.value = { name: "detail", hash: key }; };
+
+/**
+ * The nav's way to the tasks page: drawn only while some listed session of the feed's runtime reports background work,
+ * with the count of running tasks when it is not 0. The gear menu always has the item.
+ * @gallery none needs a ChatStore whose index reports background work
+ */
+export function TasksButton({ store }: { store: ChatStore }) {
+    const runtime = services().tasksRuntime;
+    if (!runtime || !services().tasks) return null;
+    const index = store.index.value;
+    if (!anyBackground(index, runtime)) return null;
+    const n = runningTaskCount(index, runtime);
+    const on = mainView.value === "tasks";
+    const label = n ? `Background tasks, ${n} running` : "Background tasks";
+    return (
+        <button class={`tt hbtn chat-tasks-btn${on ? " on" : ""}`} aria-label={label} aria-pressed={on} onClick={() => (mainView.value = on ? null : "tasks")}>
+            <IconRows />{n ? <span class="chat-tasks-n">{n}</span> : null}
+            <span class="tt-pop" role="tooltip">{label}</span>
+        </button>
+    );
+}

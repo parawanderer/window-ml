@@ -593,6 +593,9 @@ rule is pure, and its tests enumerate every input (`tests/isolated-exec.test.mjs
   page runs in the main world with a note (owner's decision), unless it also names `ml.sh`, which outranks the pointer
   (reason `sh`), so a script reaching the process host never runs where the page's scripts could read its output or
   make its calls (docs/spec/SHELL.md, "The routing rule this adds").
+- PROPOSED, not built: `ml.view` joins `ml.current`, `ml.sh` and `ml.fs` in that list with its own reason in
+  `EXEC_REASONS`, and has no page-callable surface (deferred, Shane, 2026-12-03): `docs/spec/PROVENANCE_TEMPLATES.md`,
+  "Where it is reachable".
 - The call's `world` (owner's decisions, 2026-10-14): `"isolated"` runs isolated or is refused, never downgraded to the
   main world; `"page"` runs in the main world, and is REFUSED wherever the rules above isolate (a pointer, `ml.current`,
   an unapproved page), with a sentence saying why and to omit `world`. A malformed value is refused.

@@ -4931,6 +4931,26 @@ pre.code.morphing:not(.numbered) > code, pre.code.morphing .lcode { visibility: 
 .sum-key.completion { background: var(--warn); transform: rotate(45deg) scale(.85); }
 /* `.sum-empty`: the one line a summary-page tab with nothing drawn says: what it would hold, and why it is empty. */
 .sum-empty { color: var(--fg-faint); margin: 10px 0; }
+/* A BACKGROUND TASK, one per row (task-list.tsx): on the chat page's tasks page and the summary's tasks tab, both surfaces.
+   The dot, the tool and what it runs lead; where it stands, when, for how long and whose follow; the marks and Stop end it.
+   The summary is the model's line: one line, cut here, whole in its tip. */
+.task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* A background task as one row of the list: dot, tool, summary, status, times, owner, marks, Stop. */
+.task-row { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--border); min-width: 0; }
+.task-row:last-child { border-bottom: none; }
+/* The tool a background task runs (ml.sh, python_exec, exec, fetch), its lifetime in the tip. */
+.task-tool { flex: 0 0 auto; font-family: var(--mono, ui-monospace, monospace); font-size: .9em; color: var(--fg-dim); }
+/* A background task's one-line summary, model-written, cut to one line with the whole in its tip. */
+.task-sum { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A background task's status word, start time, elapsed time and owning run. */
+.task-status, .task-when, .task-elapsed, .task-owner { flex: 0 0 auto; color: var(--fg-dim); font-size: .9em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.task-row.st-failed .task-status { color: var(--err); }
+.task-row.st-orphaned .task-status { color: var(--warn); }
+/* A background task's marks: it survives the browser closing, or its result is not read yet. */
+.task-mark { flex: 0 0 auto; display: inline-flex; align-items: center; color: var(--fg-dim); font-size: .85em; }
+.task-mark svg { width: 14px; height: 14px; }
+/* Stop on a running background task. */
+.task-stop { flex: 0 0 auto; }
 /* The detail header's per-session menu (session-menu.tsx): the one menu look, hung under its button like `.menu`. */
 .sb-session-menu { position: absolute; top: calc(100% + 5px); right: 0; z-index: 20; }
 
