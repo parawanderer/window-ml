@@ -1,6 +1,6 @@
 // task-mark.tsx — the small mark on the HUD card for a run that has background tasks.
 
-import { cursorTipOn } from "../ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../ui-kit";
 import { taskMarkText, TASK_MARK_TIP } from "../../chat/task-mark-text";
 import type { TaskBackground } from "../../contract";
 
@@ -15,5 +15,5 @@ import type { TaskBackground } from "../../contract";
 export function TaskMark({ background }: { background?: TaskBackground | null }) {
     const text = taskMarkText(background);
     if (!text) return null;
-    return <div class="card-task-mark" {...cursorTipOn(TASK_MARK_TIP)}>{text}</div>;
+    return <div class="card-task-mark" {...cursorTipPlain(TASK_MARK_TIP)}>{text}</div>;
 }

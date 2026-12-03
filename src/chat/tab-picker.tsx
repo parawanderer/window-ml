@@ -7,7 +7,7 @@
 // sent it as a data URL (`faviconSrc`), otherwise the site's first letter stands in.
 import { IconCheck, IconPlus, IconTab, IconWarn } from "../sidebar/icons";
 import { truncate } from "../sidebar/format";
-import { cursorTipOn } from "../sidebar/ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../sidebar/ui-kit";
 import { cutTip } from "./cut-tip";
 import { useRef, useState } from "preact/hooks";
 import { usePickerPop } from "./pop-picker";
@@ -158,7 +158,7 @@ export function TabPicker({ tabs, groups, value, onChange, onOpen, groupsHint, g
                         {value === "blank" ? <span class="tp-check" aria-hidden="true"><IconCheck /></span> : null}
                     </button>
                     {noTab ? (
-                        <button type="button" role="option" aria-selected={value === "none"} {...p.row("none")} {...cursorTipOn(NO_TAB_TIP)}>
+                        <button type="button" role="option" aria-selected={value === "none"} {...p.row("none")} {...cursorTipPlain(NO_TAB_TIP)}>
                             <span class="tp-fav tp-new" aria-hidden="true"><IconTab /></span>
                             <span class="tp-title">{noTabRow ?? "No tab"}</span>
                             {noTabRow ? null : <span class="tp-host">Python, fetch, files</span>}

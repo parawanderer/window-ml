@@ -15,7 +15,7 @@ import type { ChatStore } from "./chat-store";
 import type { ChatExtras } from "./extras";
 import { type Membership, type PairingApi } from "../pairing/api";
 import { accountRevoker, devicesStep, certChanged } from "../pairing/pairing-state";
-import { cursorTipOn } from "../sidebar/ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../sidebar/ui-kit";
 import { mainView, useEscapeCloses } from "./nav";
 import { SheetHead, settingsTab } from "./settings-page";
 import { dismiss, dismissed } from "./view-mode";
@@ -173,7 +173,7 @@ export function AttentionPage({ items, extras }: { items: AttentionItem[]; extra
                                                 <button class="chat-att-why" data-inline-target aria-expanded={why === it.key}
                                                     aria-label={`Why ${it.title} cannot be dismissed`}
                                                     onClick={() => setWhy((k) => (k === it.key ? "" : it.key))}
-                                                    {...cursorTipOn(stuckWhy(it.runtime.name))}>ⓘ</button>
+                                                    {...cursorTipPlain(stuckWhy(it.runtime.name))}>ⓘ</button>
                                             ) : null}
                                         </div>
                                         <div class="chat-att-detail">

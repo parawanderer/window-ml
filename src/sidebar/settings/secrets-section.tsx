@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { secretAsked } from "./secret-asked";
 import { entryRefusal, REGISTRY_MAX_ENTRIES } from "../../secret-registry";
-import { cursorTipOn } from "../ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../ui-kit";
 import { SecretInput } from "../secret-input";
 
 /** What the worker's `SECRET_REGISTRY` answers (`RegistryView`, src/sw/sw-secret-registry.ts): names and a count, never a value. */
@@ -90,7 +90,7 @@ export function SecretsSectionBody({ initial }: { initial?: SecretsView }) {
                         <div class="pol-row secrets-row" key={n} data-secret-name={n}>
                             <div class="pol-head">
                                 <span class="pol-label"><code>{n}</code></span>
-                                <button class="perm-x" aria-label={`Remove the secret ${n}`} {...cursorTipOn(`Remove the secret ${n}`)} onClick={() => { void send({ op: "remove", name: n }); }}>✕</button>
+                                <button class="perm-x" aria-label={`Remove the secret ${n}`} {...cursorTipPlain(`Remove the secret ${n}`)} onClick={() => { void send({ op: "remove", name: n }); }}>✕</button>
                             </div>
                         </div>
                     ))}

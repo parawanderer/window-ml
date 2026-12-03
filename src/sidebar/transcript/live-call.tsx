@@ -8,7 +8,7 @@ import { noteLiveGlyphs, wasStreamed } from "./code-morph";
 import { liveMounted, liveUnmounted } from "./live-hold";
 import { focusMode } from "../store";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Code, Dot, cursorTipOn } from "../ui-kit";
+import { Code, Dot, cursorTipOn, cursorTipPlain } from "../ui-kit";
 import { IconQuiet } from "../icons";
 import { markdown } from "../format";
 import { closeStreaming } from "./stream-close";
@@ -127,7 +127,7 @@ export function LiveCall({ call, leaving, queued }: { call: LiveToolCall; /** fo
                 <span class={`astep-preview dim${written ? " written" : ""}`}>writing… {chars(call.chars)}{stall ? <span class="live-call-stall"> · {stall}</span> : null}</span>
                 {/* The calm view's form of the same readout: a slowly pulsing clock, its words in the tip. A spinner
                     would say "working", which is the one thing a stall cannot claim. */}
-                {stall ? <span class="live-call-quiet" role="img" aria-label={stall} {...cursorTipOn(stall)}><IconQuiet /></span> : null}
+                {stall ? <span class="live-call-quiet" role="img" aria-label={stall} {...cursorTipPlain(stall)}><IconQuiet /></span> : null}
             </div>
             {/* The reading view's step carries the fold rail down its left; the live call wears it too (STILL: nothing folds a call
                 that is being written), so it does not appear at the hand-over. */}

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { services } from "../services";
 import { fmtAge } from "../timestamps";
-import { cursorTipOn } from "../ui-kit";
+import { cursorTipPlain } from "../ui-kit";
 import { markMatches, searchSessions, sessionHost, SESSION_SEARCH_FROM } from "../session-search";
 
 /** One session the HUD can bring to this tab. */
@@ -87,7 +87,7 @@ export function BringHereList({ onDone, onBack, rows: given, now: clock, query: 
                     : <div class="card-bring-list" data-fit-scroller role="listbox" aria-label="Sessions to bring here">
                         {shown.map((s) => (
                             <button key={s.hash} type="button" role="option" aria-selected={false} class="cmp-model-row card-bring-row"
-                                disabled={!!busy} {...cursorTipOn(s.running ? `Running: it moves here when its current step ends. ${s.url}` : s.url)} onClick={() => void bring(s.hash)}>
+                                disabled={!!busy} {...cursorTipPlain(s.running ? `Running: it moves here when its current step ends. ${s.url}` : s.url)} onClick={() => void bring(s.hash)}>
                                 <span class="cmp-model-row-name"><Marked text={s.title} query={q} /></span>
                                 {s.running ? <span class="dot pending card-bring-dot" role="img" aria-label="Running" /> : null}
                                 <span class="card-bring-meta"><Marked text={sessionHost(s.url)} query={q} /> · {fmtAge(Math.max(0, now - s.lastTs))} ago</span>
