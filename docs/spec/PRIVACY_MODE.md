@@ -1,8 +1,8 @@
 # Spec: privacy mode, a switch that keeps every run off the person's pages
 
-**Status: confirmed (2026-12-03), nothing built.** Asked for by Shane on 2026-12-03. The three rulings, the opener
-rule and what a covered page reads (gate 9) were confirmed by Shane in the coordinator's session on 2026-12-03. One point
-is PROPOSED, pending a measurement: how a "this tab" entry survives a browser restart ("Lifetime"). Written from an
+**Status: confirmed (2026-12-03); the state and gates 1 to 9 built, no control or badge yet.** Asked for by Shane on 2026-12-03. The three rulings, the opener
+rule and what a covered page reads (gate 9) were confirmed by Shane in the coordinator's session on 2026-12-03. The restart
+rule ("Lifetime") was measured and confirmed by Shane on 2026-12-03. Written from an
 inventory of every path a run takes to a tab, read at main 8726ded0c and re-checked by name at a6005a17.
 
 ## The problem
@@ -35,8 +35,10 @@ own code, and a worker-driven loop is woken by things the person does not see.
 
 ## State
 
-- One `chrome.storage.local` key, `privacyMode: { all: boolean, tabs: number[] }`, declared with `defineState`. No
-  key means off. The restart point below adds a salted URL hash to each entry, if the measurement holds it up.
+- One `chrome.storage.local` key, `privacyMode: { all: boolean, tabs: number[], urls: { [tabId]: hash }, pending:
+  hash[] }`, declared with `defineState`, with its salt in `privacyModeSalt` and the browser-session marker in
+  `chrome.storage.session` (`privacyModeSession`). No key means off. The hashes and `pending` are the restart rule
+  below.
 - The gate reads a copy kept current by `storage.onChanged`. On a cold worker it waits for the first read before it
   answers any gated call. A gate that answers "open" while the copy loads is the bug this switch exists to prevent.
 - A bad value fails closed. A `privacyMode` that is present but not the switch's shape (`parsePrivacy`, sw-privacy.ts)
@@ -51,23 +53,43 @@ own code, and a worker-driven loop is woken by things the person does not see.
 
 ### Lifetime
 
-- **A browser restart.** Tab ids do not survive one, so a "this tab" entry would cover nothing afterwards, and dropping
+- **A browser restart.** Tab ids do not survive one (measured: the same profile's ids rise past the old ones after a
+  clean restart and after a crash, and none recurs), so a "this tab" entry would cover nothing afterwards, and dropping
   it would uncover the page it was set for when session restore reopens it under a new id. Turning every entry into
-  "all tabs" was considered and rejected by Shane (2026-12-03): it covers far more than the person chose. PROPOSED,
-  pending the measurement below: the restored tab is matched by its URL.
-  1. Each "this tab" entry also keeps a salted hash of the tab's current URL, updated on each navigation. The salt is
-     in `chrome.storage.local`; the URL is never stored in the clear.
-  2. After a restart, a tab whose URL hashes to a kept entry's is covered under its new id, and the entry is bound to
-     that id as before. Two tabs with the same URL are both covered.
-  3. An entry with no match stays PENDING for that browser session, so a late restore (the crash bubble, "restore
-     window", a lazily loaded tab) is still caught. A pending entry is dropped at the next startup. The match is taken
-     on the restored URL before the page navigates, so a page that redirects to its sign-in page after a restore is
-     still caught.
-  4. The cold-start gate waits for this matching as it waits for the first read.
+  "all tabs" was considered and rejected by Shane (2026-12-03): it covers far more than the person chose. The rule,
+  measured and confirmed by Shane (2026-12-03), matches the restored tab by its URL:
+  1. Each "this tab" entry keeps a salted SHA-256 hash of the tab's LAST COMMITTED URL, refreshed on every URL change
+     of that tab (`tabs.onUpdated` with `url`), not only when the cover is set: session restore brings a tab back at
+     the URL it last committed, not the one it was opened on (measured: a tab opened on a redirecting page came back
+     at the redirect's target). The salt is its own `chrome.storage.local` key; the URL is never stored in the clear.
+  2. A NEW BROWSER SESSION is told by a marker in `chrome.storage.session`, which lives in memory and is empty after a
+     restart. With no marker the worker sets it and runs the restart match; with one, it is a worker eviction or a
+     second start in the same browser session and nothing is matched.
+  3. The match: ONE `tabs.query` at worker start, then `tabs.onCreated` (`pendingUrl`, else `url`) and
+     `tabs.onUpdated` (`url`). Every tab whose URL hashes to an entry's is covered under its id, and the entry is
+     bound to it as before. Two tabs with the same URL are both covered. Measured: at a startup restore every restored
+     tab is already listed at worker start with `tab.url` holding the restored URL, background tabs still `unloaded`,
+     so the match comes before the page runs; a tab brought back later by `chrome.sessions.restore` arrives at
+     `tabs.onCreated` with the URL in `url` and in `pendingUrl` when it loads at once.
+  4. An entry with no match at the query stays PENDING for the rest of that browser session, so a late restore (the
+     crash bubble, "restore window", History) is still caught. At the next new browser session a pending entry from
+     the one before is dropped: a pending entry lasts one browser session.
+  5. An entry whose tab id is still open at that query is kept on its id, not made pending: an extension reload or
+     update also empties `chrome.storage.session` while every tab keeps its id.
+  6. The cold-start gate waits for this query and match as it waits for the first read.
 
-  To measure before this is written as fact: whether any Chrome API ties a restored tab to its old identity
-  (`chrome.sessions` included); when restored tabs appear relative to `runtime.onStartup`, and whether `tab.url` or
-  `pendingUrl` holds the restored URL on a lazy tab; and what a marker the page could read would cost.
+  The two costs, accepted by Shane (2026-12-03): every tab on the covered URL is covered, since two restored tabs on
+  one URL cannot be told apart (no API ties a restored tab to its old one: `tab.sessionId` is absent on live tabs,
+  `chrome.sessions` gives closed entries with a URL and a title only, and Chrome has no `setTabValue`); and while an
+  entry is pending, a tab the person opens on that URL themselves is covered as if it had been restored, because
+  `tabs.onCreated` does not say which it is. A page-readable marker (`sessionStorage`, which a clean restore keeps)
+  was ruled out: the page can read and delete it, it is per origin, and it was lost on `chrome.sessions.restore`.
+
+  Not measured: when `runtime.onStartup` fires against the restored tabs for an INSTALLED extension (the probe loads
+  it unpacked, which is a fresh install at every launch, so only the worker's first line was timed, about 0.5 s
+  after the first restored page loaded); the crash bubble itself (native UI; after a SIGKILL nothing was restored
+  without it, in Chrome for Testing 151); the `restore_on_startup` setting. The match does not lean on the first:
+  the query at worker start plus the two tab events catch a restored tab whenever it appears.
 - **A tab opened from a covered tab** (`openerTabId`): it inherits the cover. A link opened from the bank's page is the
   bank's page.
 
@@ -201,9 +223,10 @@ URL; the transcript shows the step as refused by privacy mode.
   `tests/redteam.test.js`.
 - A cold worker: the first gated call after an eviction, with the switch on, is refused.
 - The upgrade: a profile with no key reads as off, and nothing changes for it.
-- A restart (per the PROPOSED point): a restored tab is covered under its new id; two restored tabs with the same URL
+- A restart: a restored tab is covered under its new id; two restored tabs with the same URL
   are both covered; a pending entry is caught by a late restore; an entry still unmatched is gone after the next
-  startup; `chrome.storage.local` holds no covered URL in the clear.
+  new browser session; an entry whose tab is still open after an extension reload stays on its id; a covered tab's
+  hash follows its navigations; `chrome.storage.local` holds no covered URL in the clear.
 
 ## Build order (the coordinator, 2026-12-03)
 
