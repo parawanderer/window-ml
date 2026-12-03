@@ -1,9 +1,9 @@
 # Spec: privacy mode, a switch that keeps every run off the person's pages
 
 **Status: proposed (2026-12-03), nothing built.** Asked for by Shane on 2026-12-03. Its three rulings are RELAYED: the
-coordinator is confirming them with Shane, and no build starts before that. Two points are PROPOSED and go to Shane
-with a recommendation ("Lifetime"), and a third with them: what a covered page reads (gate 9). Written from an inventory of every path a run takes to a tab, read at main
-8726ded0c and re-checked by name at a6005a17.
+coordinator is confirming them with Shane, and no build starts before that. Two points are PROPOSED and go to Shane with
+a recommendation ("Lifetime"), and a third with them: what a covered page reads (gate 9). Written from an inventory of
+every path a run takes to a tab, read at main 8726ded0c and re-checked by name at a6005a17.
 
 ## The problem
 
