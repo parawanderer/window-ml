@@ -226,3 +226,38 @@ test("corner card: dragging is instant, and a programmatic resize still animates
         await fake.stop();
     }
 });
+
+// THE BRING VIEW'S HEIGHT SETTLES. The card posts its content height (card-fit.ts `cardContentHeight`) and the shell
+// sizes the frame to it; a body child that stretches to the body would read the frame's own height back as content,
+// and each post would grow the frame by its slack until the viewport cap (reviews-2, #2257: 126, 132, … 600 with only
+// "Loading sessions…" on screen). Only a real layout runs that loop: jsdom sizes nothing.
+test("corner card: the composer's Move session view settles at its content's height, never climbing to the cap", async () => {
+    const fake = await startFakeLlm({ model: "fake-model" });
+    const site = await startPageServer({});
+    const ext = await launchExtension();
+    try {
+        await configureExtension(ext.sw, { chatUrl: fake.url, apiKey: "", apiFormat: "openai", model: "fake-model", debugMode: "off" });
+        const page = await ext.context.newPage();
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await page.goto(site.url + "/");
+        await waitForMl(page);
+        const tabId = await ext.sw.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u)?.id, page.url());
+        await ext.sw.evaluate((id) => chrome.tabs.sendMessage(id, { type: "ML_OPEN_COMPOSER" }), tabId);
+        let card = null;
+        await expect.poll(async () => {
+            for (const f of page.frames().filter((x) => /sidebar\.html/.test(x.url()))) if (await f.locator(".card-cmp-input").count().catch(() => 0)) { card = f; return true; }
+            return false;
+        }, { timeout: 15000 }).toBe(true);
+        await card.getByRole("tab", { name: "Move session" }).dispatchEvent("click");
+        await card.locator(".card-bring").waitFor({ state: "attached" });
+        const height = () => inShell(page, (roots) => Math.round(roots.card.getElementById("ml-sb-card-wrap").getBoundingClientRect().height));
+        // Read for two seconds: a climb adds a few pixels a frame, so it is still moving at the end; a settled card is not.
+        const seen = [];
+        for (let i = 0; i < 20; i++) { seen.push(await height()); await page.waitForTimeout(100); }
+        const tail = seen.slice(-8);
+        expect(new Set(tail).size, `the height kept moving: ${seen.join(", ")}`).toBe(1);
+        expect(tail[0], `settled at the cap, not at the content: ${seen.join(", ")}`).toBeLessThan(450);
+    } finally {
+        await ext.close(); await site.stop(); await fake.stop();
+    }
+});
