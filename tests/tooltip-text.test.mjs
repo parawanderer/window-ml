@@ -129,6 +129,45 @@ test("the shape rule's default: an argument it cannot read as ours is not ours",
         assert.equal(one(code), true, code);
 });
 
+// --- cursorTipOn is only ever CALLED: handed on as a value, its argument is out of the guard's sight ---
+
+/**
+ * Every reference to `cursorTipOn` that is not the callee of a call, an import or its own declaration: a prop
+ * (`markTip={cursorTipOn}`), an object field (`tip: cursorTipOn`), an alias. The receiver calls it with whatever it
+ * holds, and the call rule above never sees that argument.
+ * @param rel the file
+ * @param text its source
+ * @returns `line text` for each
+ */
+function handedOn(rel, text) {
+    const src = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, rel.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const out = [];
+    const visit = (n) => {
+        if (ts.isIdentifier(n) && n.text === "cursorTipOn") {
+            const p = n.parent;
+            const ok = (ts.isCallExpression(p) && p.expression === n) || ts.isImportSpecifier(p) || ts.isExportSpecifier(p)
+                || (ts.isVariableDeclaration(p) && p.name === n);
+            if (!ok) out.push(`${src.getLineAndCharacterOfPosition(n.getStart()).line + 1} ${p.getText().replace(/\s+/g, " ").slice(0, 80)}`);
+        }
+        ts.forEachChild(n, visit);
+    };
+    visit(src);
+    return out;
+}
+
+test("cursorTipOn is never handed on as a value, ui-kit included: what is passed on is cursorTipPlain", () => {
+    const bad = [];
+    for (const f of sources()) {
+        const rel = path.relative(ROOT, f).split(path.sep).join("/");
+        for (const r of handedOn(rel, fs.readFileSync(f, "utf8"))) bad.push(`${rel}:${r}`);
+    }
+    assert.deepEqual(bad, [], "a receiver calls it with text this guard cannot see: hand on cursorTipPlain (a node is still drawn as a node)");
+    for (const code of ["<C markTip={cursorTipOn} />", "const o = { tip: cursorTipOn }", "const o = { cursorTipOn }", "const f = cursorTipOn;", "[cursorTipOn].map(String)"])
+        assert.equal(handedOn("x.tsx", code).length, 1, code);
+    for (const code of ['cursorTipOn("a")', 'import { cursorTipOn } from "./ui-kit"', "export const cursorTipOn = () => 0", "<C markTip={cursorTipPlain} />"])
+        assert.equal(handedOn("x.tsx", code).length, 0, code);
+});
+
 // --- markdown outside a tooltip: each file that draws text with mdInline is named ---
 
 test("mdInline is called only in the named files, as many times as named", () => {

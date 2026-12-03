@@ -71,12 +71,12 @@ export const panelCodeLinks = (hash?: string): CodeLinks => ({
     },
     open: (url) => services().openLink(url),
     jump: (seq, slot) => scrollToStepSeq(seq, hash, slot),
-    tip: cursorTipOn,
+    tip: cursorTipPlain,
 });
 
 /** A code block as the panel draws one, with the panel's line-number setting and its cursor tooltip on a marked line, and
  *  an address or `@tool:` pointer in it clickable (`hash` is the run a pointer is resolved in). */
-export const Code = ({ hash, ...props }: CodeProps & { hash?: string }) => <CodeBlock {...props} lineNumbers={codeLineNumbers.value} markTip={cursorTipOn} links={panelCodeLinks(hash)} />;
+export const Code = ({ hash, ...props }: CodeProps & { hash?: string }) => <CodeBlock {...props} lineNumbers={codeLineNumbers.value} markTip={cursorTipPlain} links={panelCodeLinks(hash)} />;
 
 /** THE POINTER CHIP — the one shell every `@tool:` reference is drawn in: the copy chip under a step, the
  *  "revises" pill on a retry's diff, and whatever names a pointer next. It was a CSS copy for a while and
@@ -361,11 +361,12 @@ export const cursorTipOn = (content: string | ComponentChildren, opts?: { delayM
 
 /** The panel's cursor tooltip for text from OUTSIDE (ruling 160): a page's, a model's, a tool's or a server's words, a
  *  file or a site's name, a label someone typed. Drawn as a text node, never markdown, so a link in it is text.
- *  {@link cursorTipOn} with a string is for our own words.
+ *  {@link cursorTipOn} with a string is for our own words. A node is drawn as itself, as there; so this is the one
+ *  to hand on as a value (`markTip`, a code block's `tip`), whatever the receiver passes.
  *  @param text the tip's text, shown as it is
  *  @param opts as {@link cursorTipOn}'s
  *  @returns the handlers to spread onto the trigger */
-export const cursorTipPlain = (text: string, opts?: { delayMs?: number; onlyIf?: (el: Element) => boolean }) => cursorTipOn(text, { ...opts, plain: true });
+export const cursorTipPlain = (text: string | ComponentChildren, opts?: { delayMs?: number; onlyIf?: (el: Element) => boolean }) => cursorTipOn(text, { ...opts, plain: true });
 /** The delayed mode's one pending tip: its trigger, its timer, and where the pointer last was over it. */
 let pendingEl: Element | null = null;
 let pendingTimer: ReturnType<typeof setTimeout> | undefined;
