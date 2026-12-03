@@ -131,7 +131,7 @@ test("an unknown command is answered unsupported", T, async () => {
     });
     // `detached`: `agent.start` takes a target with no tab at all (TABLESS_RUN.md), which needs nothing of the harness.
     // `detachedResume`: `session.resume` takes one too, for a saved run whose tab closed.
-    assert.deepEqual({ ...caps, blankStart: undefined }, { chat: true, agent: true, tabs: true, highlight: true, screenshots: true, sideCalls: false, persistence: false, resourcePanel: true, pythonBench: false, localSettings: true, switchModel: true, detached: true, detachedResume: true, detachTab: true, attachFiles: true, attachPdf: true, listFiles: true, blankStart: undefined });
+    assert.deepEqual({ ...caps, blankStart: undefined }, { chat: true, agent: true, tabs: true, highlight: true, screenshots: true, sideCalls: false, persistence: false, resourcePanel: true, pythonBench: false, localSettings: true, switchModel: true, detached: true, detachedResume: true, detachTab: true, releaseGraceMin: 10, attachFiles: true, attachPdf: true, listFiles: true, blankStart: undefined });
 });
 
 test("a live background run, driven from the chat page: steered while its gate is open, then approved through approval.answer", T, async () => {
@@ -1290,4 +1290,25 @@ test("a start page the person TYPED is theirs, the old published URL included: k
     await flush();
     const caps = port.messages.filter((m) => m.runtime).at(-1)?.runtime.capabilities;
     assert.deepEqual([caps.blankStart.url, caps.blankStart.granted], [START_OLD, false]);
+});
+
+// --- the release grace the "No tab" tip states (`capabilities.releaseGraceMin`) ---
+
+test("the runtime reports closedRunGraceMin as releaseGraceMin, and a changed setting is announced without a reload", T, async () => {
+    const bg = loadBackground({ config });
+    const port = bg.connect("ml-sessions", PAGE);
+    await flush();
+    const last = () => port.messages.filter((m) => m.runtime).at(-1)?.runtime.capabilities.releaseGraceMin;
+    assert.equal(last(), 10, "the default when nothing is stored");
+    const before = port.messages.filter((m) => m.runtime).length;
+    bg.setSync({ closedRunGraceMin: 3 });
+    await flush();
+    assert.ok(port.messages.filter((m) => m.runtime).length > before, "runtimeChanged reached the connected client");
+    assert.equal(last(), 3);
+    bg.setSync({ closedRunGraceMin: 0 });
+    await flush();
+    assert.equal(last(), 0, "0 is reported as 0, not as absent");
+    bg.setSync({ closedRunGraceMin: 99999 });
+    await flush();
+    assert.equal(last(), 1440, "held to a day, like the release itself");
 });
