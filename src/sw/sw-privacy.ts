@@ -89,6 +89,18 @@ export function privacyRefusal(gate: PrivacyGate, at: { tabId?: number | null; r
     return PRIVACY_REFUSAL;
 }
 
+/**
+ * What the PERSON reads when a run would be placed on a covered tab (gate 7): their own switch, named, since it is
+ * theirs to turn off. Never shown to a model or a page.
+ * @param tabId the tab, or none (a run that would open one)
+ * @returns the sentence, or null when nothing covers it
+ */
+export async function placementRefusal(tabId: number | null): Promise<string | null> {
+    const s = await privacyState();
+    if (s.all) return "Privacy mode is on for all tabs: no run can use a tab until it is turned off.";
+    return tabId != null && s.tabs.includes(tabId) ? "Privacy mode is on for this tab: no run can use it until it is turned off." : null;
+}
+
 /** A call refused by privacy mode. Its message is the fixed text, so a caller that hands an error's message to the
  *  model hands it exactly that. */
 export class PrivacyRefused extends Error {

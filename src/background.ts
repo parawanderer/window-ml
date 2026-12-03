@@ -22,6 +22,7 @@ import { browserInfo, cropDataUrl } from "./util";   // the fork's settings sche
 import { workerRaster } from "./raster";
 import { ensureDebuggerAttached, releaseDebugger, cdpClick, cdpScreenshot, cdpShadowResolve } from "./sw/sw-cdp";   // CDP/debugger layer (strict-CSP exec, trusted click/type, host-grant-free screenshot)
 import { CAPTURE_RETRIES, CAPTURE_RETRY_MS, captureOwnTab, captureShowingTab, NOT_SHOWING } from "./sw/sw-capture";
+import { sessionCovered, tabCovered } from "./sw/sw-privacy";
 import { buildWorkerTools, workerSpend, runChat } from "./sw/worker-tools";
 import { captureRunTab, workerShot, workerVisionChat, dropAllVisionMemory } from "./sw/worker-vision";   // the worker's vision pieces, test-only until a tool uses them
 import { workerVisionHost, onWorkerHost, useRasterForTest } from "./sw/worker-vision-host";   // the worker's vision host: the verify uses it; the hook below drives it directly
@@ -1219,8 +1220,9 @@ function route(message: any, sender: chrome.runtime.MessageSender, sendResponse:
         const id = String(message.payload?.id || "").trim();
         const url = `https://docs.google.com/spreadsheets/d/${id}/export?format=csv&gid=0`;
         if (!/^[A-Za-z0-9_-]+$/.test(id) || !SHEET_URL_OK.test(url)) { sendResponse({ data: null }); return true; }
-        fetch(url, { method: "HEAD", credentials: "include" })
-            .then((res) => sendResponse({ data: res.ok ? sheetNameFromDisposition(res.headers.get("content-disposition")) : null }))
+        // Privacy mode, "all tabs" (gate 8): no read with the person's cookies, this one included; the card names no sheet.
+        sessionCovered().then((covered) => covered ? null : fetch(url, { method: "HEAD", credentials: "include" }))
+            .then((res) => !res ? sendResponse({ data: null }) : sendResponse({ data: res.ok ? sheetNameFromDisposition(res.headers.get("content-disposition")) : null }))
             .catch(() => sendResponse({ data: null }));
         return true;   // async
     }

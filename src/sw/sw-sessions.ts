@@ -53,6 +53,7 @@ import { captureOwnTab, NOT_SHOWING } from "./sw-capture";
 import { shellCapabilities, refreshShell, onShellStatus, hostMissing, hostIsOutdated, SHELL_KEYS } from "./sw-shell";
 import { keptEvent } from "./sw-asks";
 import { onRegistryChanged } from "./sw-secret-registry";
+import { placementRefusal } from "./sw-privacy";
 
 /**
  * Ask a tab's page something, PUTTING THE CONTENT SCRIPT BACK if it is not there.
@@ -545,6 +546,9 @@ export function configureSessionCommands(run: RunDeps): void {
             );
         },
         openTab: async (url) => {
+            // Privacy mode, "all tabs" (gate 7): no run opens a tab, a resume's included.
+            const covered = await placementRefusal(null);
+            if (covered) throw new Error(covered);
             const tab = await chrome.tabs.create({ url, active: true });
             const tabId = tab.id;
             if (tabId == null) throw new Error("the browser opened a tab with no id");

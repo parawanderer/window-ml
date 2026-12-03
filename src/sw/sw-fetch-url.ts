@@ -11,6 +11,7 @@ import { pageValueSession, activeRuns } from "./sw-runs";
 import { judgeCall, fetchFacts } from "./sw-policies";
 import { storeFetchedBody, claimValue } from "./sw-values";
 import { hopIsOwn, RedirectRefused, type HopJudge } from "./sw-redirects";
+import { privacyRefusal, sessionCovered } from "./sw-privacy";
 
 /** Who an `ml.fetch` is for: a page through the relay, or a run's tool answered in the worker. */
 export interface FetchCaller {
@@ -76,6 +77,9 @@ export async function fetchUrlFor(payload: unknown, caller: FetchCaller): Promis
         const url = target.url;
         const credentials = !!(message.payload as { credentials?: unknown; })?.credentials;
         const rendered = !!(message.payload as { rendered?: unknown; })?.rendered;
+        // Privacy mode, "all tabs" (PRIVACY_MODE.md, gate 8): nothing uses the person's session, so a rendered fetch (it
+        // opens a tab) and a credentialed one are refused. A plain fetch still runs.
+        if ((credentials || rendered) && await sessionCovered()) return { error: privacyRefusal("session-fetch", { tabId: caller.tabId ?? null }) };
         // Only "html" opts OUT of the Markdown ladder; anything else (absent, junk) takes the default.
         const format = (message.payload as { format?: unknown; })?.format === "html" ? "html" as const : "markdown" as const;
         let scheme = "";

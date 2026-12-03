@@ -51,6 +51,7 @@ import { resetTaskChain, setTaskTurnHost, taskTurnHasWork } from "./sw-tasks";
 import { isNoTab, NO_TAB_NAV_CLAUSE } from "./no-tab";
 import { refreshTaskRow } from "./sw-task-rows";
 import { shownUrl } from "./sw-privacy";
+import { placementRefusal } from "./sw-privacy";
 
 /** Whether a run the worker builds offers `python_install`. On since the install step (docs/plan/repl/PACKAGES_INSTALL.md,
  *  slice 4): an approved card is installed into the run's own Python worker. */
@@ -76,6 +77,9 @@ const DEFAULT_MAX_STEPS = 10;
  */
 export async function startUserRun(tabId: number, req: UserRunRequest, opts: { keep?: boolean; approvalRouting?: "both"; answer?: true; agentFiles?: Record<string, string>; sender?: Omit<PromptOrigin, "surface"> } = {}): Promise<{ hash: string }> {
     // The URL and title are the BROWSER's, never something the page said about itself. A run with NO tab (no-tab.ts) has neither.
+    // Privacy mode (PRIVACY_MODE.md, gate 7): no run is placed on a covered tab. The person is told; a run with no tab is not.
+    const covered = isNoTab(tabId) ? null : await placementRefusal(tabId);
+    if (covered) throw new Error(covered);
     const tab = isNoTab(tabId) ? undefined : await chrome.tabs.get(tabId);
     const url = tab?.url || "";
     if (tab && !/^https?:/i.test(url)) throw new Error("An agent run can only start on an ordinary web page (http or https).");
