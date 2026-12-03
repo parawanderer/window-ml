@@ -295,7 +295,7 @@ export function CursorRule({ frac, label, snapped = false }: { frac: number; lab
 
 /** The one floating tip. `text` is MARKDOWN (escaped, rendered inline); `node` is authored JSX. Exactly
  *  one of them is set — see cursorTipOn, which picks by the type of what it was given. */
-export const cursorTip = signal<{ x: number; y: number; text?: string; node?: ComponentChildren } | null>(null);
+export const cursorTip = signal<{ x: number; y: number; text?: string; plain?: boolean; node?: ComponentChildren } | null>(null);
 
 /** Handlers for a trigger. Spread onto the element that should show `text` while the pointer is over it. */
 /** Tooltip PROSE we wrote, rendered as markdown (`code`, **bold**, $math$). For OUR OWN words only (ruling 160): text
@@ -315,9 +315,9 @@ export const TipText = ({ md }: { md: string }) => <span dangerouslySetInnerHTML
  *     server, a name or label someone typed) goes through {@link cursorTipPlain} or in a node: as markdown its
  *     link would be live in the tip. `tests/tooltip-text.test.mjs` enumerates every argument.
  *   · anything else is JSX, drawn as children: text inside it is text. */
-export const cursorTipOn = (content: string | ComponentChildren, opts?: { delayMs?: number; onlyIf?: (el: Element) => boolean }) => {
+export const cursorTipOn = (content: string | ComponentChildren, opts?: { delayMs?: number; onlyIf?: (el: Element) => boolean; plain?: boolean }) => {
     const show = (el: Element | null, x: number, y: number): void => {
-        cursorTip.value = typeof content === "string" ? { x, y, text: content } : { x, y, node: content };
+        cursorTip.value = typeof content === "string" ? { x, y, text: content, ...(opts?.plain ? { plain: true } : {}) } : { x, y, node: content };
         // A trigger that UNMOUNTS under a still pointer raises no pointer-leave, so the tip would stay up over
         // nothing. Watched the same way the anchored layer watches its triggers.
         if (el && el !== tipTrigger) {
@@ -365,7 +365,7 @@ export const cursorTipOn = (content: string | ComponentChildren, opts?: { delayM
  *  @param text the tip's text, shown as it is
  *  @param opts as {@link cursorTipOn}'s
  *  @returns the handlers to spread onto the trigger */
-export const cursorTipPlain = (text: string, opts?: { delayMs?: number; onlyIf?: (el: Element) => boolean }) => cursorTipOn(<>{text}</>, opts);
+export const cursorTipPlain = (text: string, opts?: { delayMs?: number; onlyIf?: (el: Element) => boolean }) => cursorTipOn(text, { ...opts, plain: true });
 /** The delayed mode's one pending tip: its trigger, its timer, and where the pointer last was over it. */
 let pendingEl: Element | null = null;
 let pendingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -403,11 +403,11 @@ export function CursorTipLayer() {
         return () => document.removeEventListener("keydown", onKey, true);
     }, [up]);
     if (!t) return null;
-    // A NODE renders as itself; a STRING goes through the inline markdown renderer — a tip explaining code
-    // says `df['total']` and *why*, and a tip is exactly where backticks-as-literal-backticks look like a
-    // bug. Same renderer the margin notes use, so the two cannot drift, and it escapes, so a tip built from
-    // a tool result or a JSON Schema's description cannot inject markup.
+    // A NODE renders as itself, and a PLAIN string (cursorTipPlain: text from outside, ruling 160) as a text node. Any
+    // other string is ours and goes through the inline markdown renderer: a tip explaining code says `df['total']`
+    // and *why*, and backticks-as-literal-backticks look like a bug. Same renderer the margin notes use.
     if (t.node !== undefined) return <div class="rc-tip cursor-tip" role="tooltip" ref={ref} style={style}>{t.node}</div>;
+    if (t.plain) return <div class="rc-tip cursor-tip" role="tooltip" ref={ref} style={style}>{t.text}</div>;
     return <div class="rc-tip cursor-tip" role="tooltip" ref={ref} style={style}
         dangerouslySetInnerHTML={{ __html: mdInline(t.text ?? "") }} />;
 }
