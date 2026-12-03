@@ -2,7 +2,7 @@
 
 **Status: proposed (2026-12-03), nothing built.** Asked for by Shane on 2026-12-03. Its three rulings are RELAYED: the
 coordinator is confirming them with Shane, and no build starts before that. Two points are PROPOSED and go to Shane
-with a recommendation ("Lifetime"). Written from an inventory of every path a run takes to a tab, read at main
+with a recommendation ("Lifetime"), and a third with them: what a covered page reads (gate 9). Written from an inventory of every path a run takes to a tab, read at main
 8726ded0c and re-checked by name at a6005a17.
 
 ## The problem
@@ -40,6 +40,9 @@ own code, and a worker-driven loop is woken by things the person does not see.
 - The gate reads a copy kept current by `storage.onChanged`. On a cold worker it waits for the first read before it
   answers any gated call. A gate that answers "open" while the copy loads is the bug this switch exists to prevent.
 - `tabs.onRemoved` drops a closed tab's id.
+- `tabs.onReplaced` moves an entry from `removedTabId` to `addedTabId`. Chrome swaps a tab's id when it puts in a
+  prerendered page or one restored from a discard; without this the cover would end at that swap, though the tab is
+  the same tab to the person.
 - Only extension surfaces write it (`sender.tab` null, our own origin). No page-started type reads or writes it.
 
 ### Lifetime: two PROPOSED points, to Shane with the coordinator's recommendation
@@ -65,16 +68,19 @@ tab; 6 to 8 close what is left (its URL and title, where a run is placed, the pe
 | 6 | `currentEnv` (`src/sw/sw-current-env.ts`), `workerPageContext` (`src/agent/site-instructions.ts`), `execRoute` and the `tabPageUrl` reads that reach a prompt or a result | A covered tab's URL and title, where the MODEL would read them: it reads as no page. A wake payload carries nothing of a covered tab, and a tab list handed to a model leaves covered tabs out. The person's own tab picker (`listTabsForPicker`) keeps them. |
 | 7 | `startUserRun` (`src/sw/sw-run-start.ts`), moving a run (`moveRun`, `bringHere`), `navigateFromNoTab` (`src/sw/no-tab-nav.ts`) | No run is placed on a covered tab. A run the person starts on one is refused with a visible "Privacy mode is on for this tab". In "all tabs" no run opens a tab. |
 | 8 | `fetchUrlFor` (`src/sw/sw-fetch-url.ts`), `fetchSheetCsv` (`src/sw/sw-fetch.ts`), the Sheets title read in `background.ts` | "All tabs" only: `rendered` and `credentials` are refused, and so are both Sheets reads. |
-| 9 | The router (`HANDLE_MAP`, `src/page-relay.ts`) | Every page-started type from a covered tab is refused by `sender.tab.id`, with the fixed text. A page-hosted loop reads its own DOM without the worker; the worker can only refuse to carry anything for it. Enumerated as the origin gate is, so `tests/redteam.test.js` covers a new type without an edit. This also covers `ML_SESSION_REMOTE`. |
+| 9 | The router (`HANDLE_MAP`, `src/page-relay.ts`) | Every page-started type from a covered tab is refused by `sender.tab.id`. PROPOSED (to Shane with the Lifetime points): the page gets the refusal an unapproved origin gets, byte for byte, never the fixed text, which is written for a model and would tell the page the switch is on. A page-hosted loop reads its own DOM without the worker; the worker can only refuse to carry anything for it. Enumerated as the origin gate is, so `tests/redteam.test.js` covers a new type without an edit. This also covers `ML_SESSION_REMOTE`. |
 
 Two paths are not yet classified and are read before the gates are built: how python_exec's image media
 (`worker-media.ts`) reaches a capture, and what the isolated world's `serve` callbacks reach. Each ends as a gate or as
 a one-line reason it needs none.
 
-A refusal by gate 9 tells a page that the person paused it. That is the one thing the switch tells a page, and only a
-page that is covered.
+What a covered page can still infer: an origin that was approved and is now refused. It cannot tell the switch from
+the person taking the approval away, and a page that is not covered sees nothing change.
 
 ## What it does not do
+
+It covers a TAB, not a site, in "this tab": another tab on the same site is not covered, and a rendered or credentialed
+fetch of that site's URL is decided by the fetch gate as today. Only "all tabs" closes the person's session.
 
 It stops NEW reads. What a run already read stays readable: a `@tool:` pointer, the transcript, an export. A run that
 is on a covered tab stays there (detaching it is the person's choice, [`TABLESS_RUN.md`](TABLESS_RUN.md)); each page
@@ -90,7 +96,7 @@ call it makes is refused.
 
 ## The fixed text
 
-The model reads, for every refused call, whatever the gate:
+The model reads, for every call refused by gates 1 to 8, whatever the gate:
 
 > Privacy mode is on: the person has paused your access to this. Do not retry it or reach it another way. Continue
 > without it, or finish and say what you could not do.
@@ -118,9 +124,10 @@ URL; the transcript shows the step as refused by privacy mode.
 - For each of gates 1 to 8: a woken run, with nobody present, that reaches a covered tab is refused, and its result
   carries no URL, title or tab id.
 - "This tab": a run on another tab works; a navigation inside the covered tab stays covered; closing the tab clears
-  it.
+  it; a `tabs.onReplaced` swap (prerender, a discarded tab restored) keeps it covered under the new id.
 - A page's answer that arrives after the switch is dropped, on the `delegateSend` path and on the CDP path.
-- Gate 9: every `HANDLE_MAP` type from a covered tab, enumerated.
+- Gate 9: every `HANDLE_MAP` type from a covered tab, enumerated; each answer is byte-equal to the unapproved-origin
+  answer for that type.
 - A wake payload and a tab list handed to a model carry nothing of a covered tab.
 - A page cannot read or change the switch: every page-started type, through the router's enumeration in
   `tests/redteam.test.js`.
