@@ -76,17 +76,28 @@ tab; 6 to 8 close what is left (its URL and title, where a run is placed, the pe
 | --- | --- | --- |
 | 1 | `delegateSend` (`src/sw/delegate-send.ts`) | The one `RUN_TOOL_IN_PAGE` send: every page tool through `sendTool`, `worker-page-read` (python_exec's page tables, a session render's live HTML), `worker-vision-host` (geometry), `adoptOnTab`. In `sendTool` a covered tab takes the shape of the existing no-tab branch and answers with the fixed text. |
 | 2 | `ensureDebuggerAttached` (`src/sw/sw-cdp.ts`) | Every CDP click, type, eval, screenshot and shadow resolve, and the CDP isolated world. Turning the switch on detaches the debugger from covered tabs. |
-| 3 | `captureOwnTab` (`src/sw/sw-capture.ts`), and `CAPTURE_TAB` in `background.ts` | Pixels without the debugger. `CAPTURE_TAB` with no sender tab calls `chrome.tabs.captureVisibleTab`, which shoots whatever the window shows: it is gated too, or removed. |
-| 4 | `runIsolatedExec` (`src/sw/sw-isolated-exec.ts`) | The userScripts world. |
-| 5 | `injectRunTools`, `injectPageScripts` (`src/sw/sw-presence.ts`), `restoreContentScripts` (`src/sw/sw-page-restore.ts`) | Putting a run's scripts into a tab. Nothing is read here, but it is how a run reaches a page it has not reached yet. |
-| 6 | `currentEnv` (`src/sw/sw-current-env.ts`), `workerPageContext` (`src/agent/site-instructions.ts`), `execRoute` and the `tabPageUrl` reads that reach a prompt or a result | A covered tab's URL and title, where the MODEL would read them: it reads as no page. A wake payload carries nothing of a covered tab, and a tab list handed to a model leaves covered tabs out. The person's own tab picker (`listTabsForPicker`) keeps them. |
+| 3 | `captureOwnTab` (`src/sw/sw-capture.ts`), and `CAPTURE_TAB` in `background.ts` | Pixels without the debugger. `CAPTURE_TAB` with no sender tab calls `chrome.tabs.captureVisibleTab`, which shoots whatever the window shows: it is gated too (`captureShowingTab`, the tab in front, checked before and after the shot). The check is the first line of each, before the tab's `active` is read: a refusal after it would say whether the covered tab is in front. `captureRunTab` and `workerShot` (`worker-vision.ts`) check first as well, so a refusal is never folded into "the debugger failed and the tab is not showing", and the shell of a covered tab is not sent `SHOT_RECTS` (a send of its own, outside gate 1). |
+| 4 | `runIsolatedExec` (`src/sw/sw-isolated-exec.ts`) | The userScripts world, and the CDP world. An exec already running when its tab is covered: see "In flight". |
+| 5 | `injectRunTools`, `injectForRun`, `injectPageScripts` (`src/sw/sw-presence.ts`), `restoreContentScripts` (`src/sw/sw-page-restore.ts`) | Putting a run's scripts into a tab. Nothing is read here, but it is how a run reaches a page it has not reached yet. `PAGE_PORT_ARM` is sent inside `injectPageScripts`, after the check; `showInOpenTabs`' `PRESENCE_*` sends are about the page's own `window.ml` (the router refuses a covered page's every call, gate 9), and its injection goes through `injectPageScripts`. |
+| 6 | `currentEnv` (`src/sw/sw-current-env.ts`), `workerPageContext` (`src/agent/site-instructions.ts`), `execRoute` and the `tabPageUrl` reads that reach a prompt or a result | A covered tab's URL and title, where the MODEL would read them: it reads as no page (`shownUrl`, sw-privacy.ts). That covers the turn's page context, `ml.current.env`, the URL a relative `fetch_url` resolves against (`tabUrlNow`, so neither the resolved URL in a result nor a free same-origin fetch of the covered page), the `ml` of a worker survey and of the worker's tools (`workerReadonlyMl`, `workerMl`, `buildWorkerTools`), and the arrival judge (`nav-arrival.ts`, whose text names the page). The "user focus" line (`sw-focus.ts`) says "another tab" for a covered tab, with no site or title. `execRoute` reads the URL to route an exec only, and a covered tab's exec is refused by gates 1, 2 and 4. A wake payload carries nothing of a covered tab, and a tab list handed to a model leaves covered tabs out. The person's own tab picker (`listTabsForPicker`) keeps them. |
 | 7 | `startUserRun` (`src/sw/sw-run-start.ts`), moving a run (`moveRun`, `bringHere`), `navigateFromNoTab` (`src/sw/no-tab-nav.ts`) | No run is placed on a covered tab. A run the person starts on one is refused with a visible "Privacy mode is on for this tab". In "all tabs" no run opens a tab. |
 | 8 | `fetchUrlFor` (`src/sw/sw-fetch-url.ts`), `fetchSheetCsv` (`src/sw/sw-fetch.ts`), the Sheets title read in `background.ts` | "All tabs" only: `rendered` and `credentials` are refused, and so are both Sheets reads. |
-| 9 | The router (`HANDLE_MAP`, `src/page-relay.ts`) | Every page-started type from a covered tab is refused by `sender.tab.id`. The page gets the refusal an unapproved origin gets, byte for byte, never the fixed text, which is written for a model and would tell the page the switch is on. A page-hosted loop reads its own DOM without the worker; the worker can only refuse to carry anything for it. Enumerated as the origin gate is, so `tests/redteam.test.js` covers a new type without an edit. This also covers `ML_SESSION_REMOTE`. |
+| 9 | The router (`HANDLE_MAP`, `src/page-relay.ts`; `pageRefusal`, sw-site-access.ts) | Every page-started type from a covered tab is refused by `sender.tab.id`. The page gets the refusal an unapproved origin gets, byte for byte, never the fixed text, which is written for a model and would tell the page the switch is on. A page-hosted loop reads its own DOM without the worker; the worker can only refuse to carry anything for it. Enumerated as the origin gate is, so `tests/redteam.test.js` covers a new type without an edit. This also covers `ML_SESSION_REMOTE`: the person's message for a page-hosted loop is not handed to a covered tab, where it would set the loop reading the page again. |
 
-Two paths are not yet classified and are read before the gates are built: how python_exec's image media
-(`worker-media.ts`) reaches a capture, and what the isolated world's `serve` callbacks reach. Each ends as a gate or as
-a one-line reason it needs none.
+The two paths left unclassified were read (2026-12-03):
+
+- python_exec's image media (`worker-media.ts`) ends at gates 1 to 3: geometry and page tables go through `delegateSend`,
+  pixels through `workerShot` (gates 2 and 3, and its own check before `SHOT_RECTS`). `worker-page-read.ts` checks before
+  it compares the tab's URL with the one a read expects, whose refusal ("the tab is not on that page any more") would
+  otherwise say whether a covered tab is on a given URL.
+- The isolated world's `serve` callbacks (`iso-channel.ts`: `pipe`, `cols`, `sh`, `fs`) reach the run's stored values,
+  the host's process through `ml.sh`'s own gate, and the session's files; never a tab or the person's session. Each is
+  bound to one call's tab, frame, document and nonce, and is gone when the call ends, so none can be invoked for a
+  covered tab except by a world already running there ("In flight").
+
+Paths that read or write a tab for the PERSON, never for a run, need no gate: the state inspector's read of a
+page-held run (`DUMP_RUN_STATE`, extension pages only), the chat page's page commands (`askPage`), a right-click's
+element (`ML_ELEMENT_CONTEXT`), and a cancel sent to a page tool.
 
 What a covered page can still infer: an origin that was approved and is now refused. It cannot tell the switch from
 the person taking the approval away, and a page that is not covered sees nothing change.
@@ -106,6 +117,10 @@ call it makes is refused.
   answer arrives, in `delegateSend` and on the CDP path.
 - The debugger is detached from covered tabs. An approval card held on a covered tab stays up, but approving it sends
   nothing to the page.
+- An isolated exec already running on the tab: its RESULT IS DROPPED, and the model reads the fixed text. From the
+  moment the switch covers the tab, the world is served nothing more (no pointer read, no `ml.sh`, no `ml.fs`) and its
+  streamed output is dropped. The script is not stopped: a user-scripts world cannot be stopped from outside (the CDP
+  world ends when gate 2 lets go of the debugger), but nothing it reads reaches the run.
 - A detached call or a pending wake is not cancelled. Its next page call is refused like any other.
 
 ## The fixed text
@@ -140,6 +155,11 @@ URL; the transcript shows the step as refused by privacy mode.
 - "This tab": a run on another tab works; a navigation inside the covered tab stays covered; closing the tab clears
   it; a `tabs.onReplaced` swap (prerender, a discarded tab restored) keeps it covered under the new id.
 - A page's answer that arrives after the switch is dropped, on the `delegateSend` path and on the CDP path.
+- An isolated exec running when its tab is covered: its result is the fixed text, a pointer read it asks for then is
+  refused, and its stream after that point reaches nothing.
+- A covered tab is not sent `SHOT_RECTS`, and a page read that expects a URL is refused before the URL is compared.
+- A relative `fetch_url` from a run on a covered tab is not resolved against the covered page, and the "user focus"
+  line names no site or title for a covered tab.
 - Gate 9: every `HANDLE_MAP` type from a covered tab, enumerated; each answer is byte-equal to the unapproved-origin
   answer for that type.
 - A wake payload and a tab list handed to a model carry nothing of a covered tab.
