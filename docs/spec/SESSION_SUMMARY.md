@@ -21,9 +21,9 @@ The page READS. It edits nothing except what a tab's own spec allows (the access
   (`src/chat/row-menu.tsx`, `src/chat/chat-app.tsx`) gain a "Summary" item in `SessionActions`, beside Pin, Rename and
   Export. The sidebar has no per-session menu today (its `IconMore` is "More panels"), so the sidebar's detail view
   gains one in its header, holding the same `SessionActions` (ruled 2026-11-18; built in the shell PR).
-- The home tab is the summary. The other tabs are resources, files and access, in that order.
-- On a phone it is the same page as a dismissable overlay over the session, not a route: dismissing it returns to the
-  transcript where it was.
+- The home tab is the summary. The other tabs are resources, files, access and tasks, in that order.
+- On a phone it is the same page as a dismissable overlay over the session, with the address of its tab ("Tasks tab",
+  "Its address"): dismissing it returns to the transcript where it was.
 - Hovering a session row shows the SHORT FORM as a hover card (`src/sidebar/hover-card.tsx`, which exists and is unused
   on rows): title, state, model, last activity and open asks, each by the rules below. The row's own tips (`Dot`,
   `Stamp`, `PageChip`, `AgentBadge`) stay.
@@ -217,6 +217,61 @@ PR B: the policies row as a self-contained component on the ruled seam (`Session
 | Whether the page's origin is approved | partial | `site.levels`, `run.env` (local); `blankStart.granted` (host, blank page only) | Local only. |
 | Python network open or closed | need | Chosen per cell (`runPython` in `sw-python.ts`); no per-session flag | Ruling 37: closed by default. The gate is the packages lane's (Shane, 2026-11-19). |
 | Installed Python packages | have (local) | `python.run-installs` (`sw-pkg-installs.ts`, lost on browser restart) | Local only. |
+
+### Tasks tab
+
+**Status: specified (2026-12-02), UI built on a fixture feed.** The fifth tab, after access: the session's background
+tasks, one row each. The rows are the async lane's `TaskRow` (`ASYNC_CALLS.md`), declared in `src/chat/task-rows.ts`
+until the worker's feed lands (the async lane's step 5); this tab adds no field and reads no other source. Until then
+the web build's demo and the gallery answer from a typed fixture feed (`src/chat/task-fixture.ts`), and Stop is a stub
+that records each call.
+
+The tab reads `services().tasks()` (`{ rows, at }`) and keeps the rows whose `owner.session` is this session. A surface
+whose services have no `tasks` member is a runtime that does not report tasks: the tab says "This runtime does not
+report background tasks." in one line, under "What a missing value draws", and nothing polls. A runtime that reports
+none says "No background tasks in this session." While the tab is visible it asks again every 2 s.
+
+| Field | Status | Source | Gap |
+| --- | --- | --- | --- |
+| One row per task: tool, summary, status, started, elapsed, run and step, survives mark, waiting mark, Stop | partial | `TaskRow` via `services().tasks()`; a fixture on the web build | The feed (async lane, step 5). |
+
+What a row draws, and from which field (the same component draws the `#/tasks` page's rows, `CHAT_PAGE.md`, "Background
+tasks"):
+
+- The tool, mapped from `kind`: `sh` → `ml.sh`, `python` → `python_exec`, `exec` → `exec`, `fetch` → `fetch`. Its tip
+  says the lifetime: "Ran past its turn" (`overran`), "Started in the background" (`background`), "Keeps running when
+  the browser closes" (`survives`).
+- The summary, as TEXT, never markup or a link: it is model-written. One line, cut by CSS where the row is narrow; the
+  whole line is in its tip, as text (a text node: a string tip is drawn as Markdown).
+- The status, as the transcript's dot and a word: running, done, failed (with `end.code` when it is a number: "failed,
+  exit 2"), cancelled, and "not confirmed stopped" for `orphaned`, the one wording wherever a stop went unconfirmed. A
+  task the host keeps after the browser closes (5b) is `running` with lifetime `survives`, never `orphaned`. No new
+  colours: running pulses, done is green, failed red, cancelled and not confirmed amber with their own tips.
+- Started: the transcript's `Stamp`, moved onto this client's clock by the feed's `at`.
+- Elapsed: to `end.ms` once ended; while running, to now, ticking once a second, never negative.
+- The run and step: "run <run>, step <step>", or "run <run>" with no step. On the tasks page it opens the session (a
+  step has no address yet); it never cancels.
+- The survives mark, for `lifetime: "survives"`; the waiting mark, "Result not read yet", while `waiting`.
+- Stop, only while running. Its tip and `aria-description` say what it does, by `stopCost`: "Ends the process."
+  (`kills-process`), "May reset Python: the run's Python names are lost." (`may-reset-python`), "Aborts the request."
+  (`aborts-request`), "The run stops waiting; the call itself goes on." (`stops-waiting`). Only a `may-reset-python`
+  Stop asks first, and its confirm names that cost; every other Stop goes at once. It calls
+  `services().cancelTask(session, run, id)`; `{ confirmed: false }` shows the row as not confirmed stopped. No
+  optimistic update.
+
+**Its address.** Every tab of the page has one: `#/s/<runtime:hash>/summary` opens the session with its summary page on
+the summary tab, and `#/s/<runtime:hash>/summary/<tab>` on that tab (`resources`, `files`, `access`, `tasks`); a tab the
+hash does not know is the summary tab. As a `window-ml:` link, the same address without `#/` (`LINKS.md`), where an
+unknown tab is no link. Switching tabs and closing the page write the address back; on a phone the page is the session's
+overlay. In the sidebar the tab exists and has no address. The key is ONE segment (`formatRoute` encodes it, so a key
+holding `/` is written `%2F`), which leaves room for a step's address beside the summary's (`s/<runtime:hash>/step/<n>`,
+`LINKS.md`'s open question 3).
+
+**Not in this tab.** The Python kernel's row and stopping the kernel (the async lane's step 5); the link text
+`prompts.ts` gives the model for a task; hub tasks. The task mark on the HUD card and on the chat page's session row
+(`TaskMark`, #2082) does not open this tab yet: the row's mark sits inside the row's button, where a link is neither
+valid markup nor reachable by keyboard, and the card is another surface, which reaches the chat page only through the
+worker; the async lane owns it.
 
 ## Owners and order
 

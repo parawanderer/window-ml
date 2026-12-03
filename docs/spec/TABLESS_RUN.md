@@ -347,6 +347,81 @@ Shane asked for it by name (2026-11-23, through the coordinator), ahead of steps
 - Tests: `tests/no-tab-run.test.mjs`, "resuming with no tab"; `tests/chat-core.test.mjs`, `resumesOnSend` and the
   first send; `tests/e2e/chat-web.spec.mjs` and `tests/e2e/chat-page.spec.mjs` for the chip and the composer.
 
+## As built, part 5 (2026-12-01): detaching a run from an open tab
+
+Resolves the first "Open" item. Shane, 2026-12-01, in the `[window-ml move-run]` session: "I can detach an agent from
+any tab and continue talking to it in the Chat UI". A detach is a move to `NO_TAB` (MOVE_RUN.md), started by the
+person, with the same checks and the same record; closing the tab already does it (§As built, part 1), and this is the
+same thing with the tab left open.
+
+- **The two places, one menu rule each.**
+  - **The HUD's run card on the run's own tab**: the item "Detach from this tab", its tip "The session goes on with
+    no tab: talk to it on the chat page." It sends `DETACH_RUN { runId }`, answered only for an extension sender
+    (`isExtensionSender`), as `MOVE_RUN` is, and only for a run on the SENDER's tab: a card detaches the run on its own
+    tab, never one the message names elsewhere. Not in `HANDLE_MAP` or `PAGE_RELAYED_EXTRA`, so no page reaches it.
+    From the HUD a detach QUEUES while a turn runs (below), as the HUD's move does.
+  - **The chat page's page chip** (`PagePick`), on a run with a tab: its tab picker gains a full-width row, "No tab:
+    the next turn runs with no page", drawn like the tab rows (Chat Page, 2026-12-01). It sends `session.resume` with
+    `target: { kind: "detached", fromTab: true }`. Between turns only, as the chip's tab pick is (part 4): while a
+    turn runs the chip says picking waits for the turn to end, for both kinds of row.
+  - **`fromTab` carries the intent.** Without it, `session.resume` detached of a run on an open tab still answers
+    `conflict`: part 4's composer sends a detached resume on a first send when its row shows no tab, and a stale row
+    (the run was attached to a tab since) must not pull the run off its tab with nobody asking. Only the chip's row
+    sets `fromTab`. Who may send it is who may send any `session.resume`: the local chat page, or a paired device's
+    sealed command. A runtime that can detach says `capabilities.detachTab` (new, additive); a client draws the row
+    only then, and a runtime without it reads a `fromTab` it does not know as a plain detached resume, which answers
+    `conflict` for a run on a tab. SESSION_CONTRACT.md gains the field and the capability; the hub forwards both
+    unread, so it needs no change.
+- **One worker function**, `detachRun(runId)` (`move-run.ts`), for both.
+  - **Between turns, at once**: the run's snapshot goes to `NO_TAB`, its card's history to `noTabReplay`, the tab to
+    `leftTabs`; its hold (`clearArrival`) and its tab tracking (`releaseRunTab`) go; the tab's card says the line
+    below; the release's deadline is set (below). The model's next turn starts with the note, through the moved-note
+    slot (`takeMovedNote`), so it is given once: "[the person detached this run from its tab (<url>): it has no tab
+    now. The tools that need a page answer that they need one; the others work.]" plus `NO_TAB_NAV_CLAUSE` when it
+    has `navigate`. The URL only: a title is the page's words (part 4's line gives the URL only too).
+  - **During a turn, from the HUD, queued**: as a move is (`queueLiveMove`), applied at the next step boundary
+    (`applyLiveMove` with `NO_TAB`: nothing adopted, the inbox and the turn's tab cell rekeyed to `NO_TAB`, the old
+    page's registration ended (`finish`), the page-bound tasks cancelled, ASYNC_CALLS.md rule 4a), or after the turn
+    when it ends first (`moveAfterTurn`). The answer says "The session is running: it leaves this tab when its current
+    step ends." A later move or detach replaces a queued one; detaching a run already on `NO_TAB` answers ok and
+    changes nothing.
+  - **An approval card waiting on the tab** when a detach is queued stays answerable there: the step boundary is after
+    every call of the step has answered, its gate included, so nothing leaves the tab while its card waits. After the
+    detach the run's cards show where every run with no tab shows them: the session channel (the chat page and the
+    phone, `approval.answer`), and none on the old tab.
+  - **Refused**: a run a page script built ("A run a page script started stays on its page."), a turn starting (as a
+    move), and a running turn of a run started not to leave its page (`navigate: false`, no rebuild: nothing re-points
+    its tools mid-turn); between its turns that run detaches as a closed tab detaches it.
+- **A message typed on the tab it left** is refused, as after a move, with its own sentence: "This session left this
+  tab and has no tab now, so this message was not sent. Continue it on the chat page, or bring it back here with "Bring
+  a session here"." (`RUN_DETACHED`, `page-route.ts`).
+- **What stays on the tab**: the per-tab grants (fetch consent, credentialed-fetch grants, the tab's own policies),
+  the tab's `@tool:` page values (`page:<tabId>`), the page and its document, untouched. What goes with the run: its
+  `@tool:` run values, its Python namespace, its tasks that are not page-bound, its run-scoped origin grants (as on a
+  move), and its transcript. The tab is not closed or navigated.
+- **The release** is a closed tab's (`sw-release.ts`), a deliberate detach included: a detach between turns sets the
+  deadline (`armRelease`), one during a turn gets it at the turn's end (`rearmAfterTurn`, which already arms a run
+  left with no tab), and the next turn or a move onto a tab cancels it (`cancelRelease`). The tab's card says so, with
+  the grace read from `closedRunGraceMin` when it is drawn:
+  "This session left this tab. Continue it on the chat page, or bring it back here with "Bring a session here". If no
+  one does within 10 minutes, its Python names and saved values are let go; its transcript is kept." With a grace of
+  0: "…If no one does, its Python names and saved values are let go at once; its transcript is kept." The session
+  row shows the deadline already (`releaseAt`, part 1).
+- **Who started the run** is not touched: a detach writes no origin fact, and only a worker run detaches, so a run
+  keeps the start the worker recorded. `detachRun` does not reach `mountForSession` (it mounts nothing, and the path
+  has no caller on main), so this does not wait for session-store's origin-fact branch.
+- **State**: no new store. The queued detach is the queued move's entry (`run.queuedMove`, `NO_TAB` as its tab), lost
+  on a worker eviction as a queued move is: the evicted turn is interrupted, and the person finds the run still on its
+  tab, the HUD item offered again. The declared state's description (`run.queuedMove`, `move-run.ts`) says a detach
+  is one; docs/dev/state.md has no row for it, as for a queued move.
+- Tests: `tests/no-tab-run.test.mjs`, "detaching a run from an open tab": between turns from the HUD and from the
+  chip; queued in a turn from the HUD, its approval answered on the tab first; the refusals; what stays on the tab; the
+  note given once; a detach then a move back; the stale-row send (a plain detached resume of a run on a tab still
+  answers `conflict`); a detach queued then the worker evicted before the step ends; an old client (no `fromTab`)
+  against this runtime. `tests/chat-core.test.mjs`: the row drawn only with `detachTab`, and between turns only.
+  Red-team rows (e3): a page posting `DETACH_RUN`, a card frame of tab A naming tab B's run, a page-built run, a
+  `fromTab` resume from a page-relayed path, nothing of the run reaching the old tab's page after the detach.
+
 ## Order
 
 1. MOVE_RUN shape (a) on main.
@@ -357,12 +432,13 @@ Shane asked for it by name (2026-11-23, through the coordinator), ahead of steps
    pick. It needs 2 and the async lane's release; the pick needs only 2. Built without the kernel line (§As built,
    part 4).
 5. The `ml.sh` bench, and a worker `exec` world only if it says so.
+6. Detaching a run from an open tab. Built (§As built, part 5).
 
 Deferred by the coordinator (2026-11-23), unless Shane asks for them: item 5 whole, and the kernel line in item 4.
+Shane asked for both, with item 6, on 2026-12-01 (the `[window-ml move-run]` session; the coordinator's order D1-D4).
 Item 2's start-form choice was deferred too, then brought back the same day at Shane's word (§As built, part 2).
 
 ## Open
 
-- Whether the person can detach a run whose tab is still open (a closed tab detaches it; above).
 - How this relates to headless runs ([`HEADLESS_AGENTS.md`](HEADLESS_AGENTS.md)): a detached run has no page at all; a
   headless one has a page no one sees.

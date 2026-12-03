@@ -301,6 +301,13 @@ export class SessionServer {
         return rows;
     }
 
+    /** A run was detached from its tab (TABLESS_RUN.md, "As built, part 5"); send its row if it changed, and return it. */
+    leftTab(hash: string): SessionSummary | null {
+        const row = this.index.leftTab(hash);
+        if (row) this.broadcastIndex({ type: "upsert", session: row });
+        return row;
+    }
+
     /** A tab's top frame moved (the browser's report); send the rows whose current page changed, and return them. */
     pageMoved(tabId: number, url: string): SessionSummary[] {
         const rows = this.index.pageMoved(tabId, url);

@@ -8,6 +8,8 @@ import { rev, cardShowWorkHash, revealSeq } from "../store";
 import { markdown, inlineMarkdown } from "../format";
 import { IconChevron } from "../icons";
 import { ClickableImg, inlineText } from "../ui-kit";
+import { services } from "../services";
+import { DetachItem } from "./card-detach";
 import { exportSession, exportSessionJson, printSession } from "../export/export";
 import { AnswerBody } from "../transcript/answer-render";
 import { AgentTurn, SteerSeen } from "../transcript/agent-detail";
@@ -83,6 +85,8 @@ export function ShowWork({ run }: { run: Session }) {
                         <button class="menu-item" role="menuitem" onClick={() => exp(exportSession)}>Markdown<span class="menu-hint">.zip with screenshots</span></button>
                         <button class="menu-item" role="menuitem" onClick={() => exp(printSession)}>PDF<span class="menu-hint">opens the print dialog</span></button>
                         <button class="menu-item" role="menuitem" onClick={() => exp(exportSessionJson)}>JSON<span class="menu-hint">for other programs</span></button>
+                        {services().detachRun ? <div class="menu-head">This session</div> : null}
+                        <DetachItem hash={run.hash} onDone={() => setExpMenu(false)} />
                     </div>
                 ) : null}
             </div>
