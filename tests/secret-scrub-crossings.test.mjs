@@ -358,9 +358,16 @@ test("property: over seeded outputs cut at the head, head + read is the whole ou
         const rnd = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
         const AN = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
         const token = () => `gh${"pousr"[rnd(5)]}_${Array.from({ length: 36 + rnd(20) }, () => AN[rnd(62)]).join("")}`;
+        // reviews-1 (#2249): a github_pat_ body takes "_", so it may hold another github_pat_ or ghp_ prefix, and where a
+        // scan starts then changed what it matched. These bodies hold such prefixes among fresh characters.
+        const pat = () => {
+            let b = "";
+            for (const n = 22 + rnd(50); b.length < n;) b += rnd(5) ? `${AN}_`[rnd(63)] : ["github_pat_", "ghp_", "gh"][rnd(3)];
+            return `github_pat_${b}`;
+        };
         for (let i = 0; i < 80; i++) {
             // The config's API key (its form `sk-test-config-key`, set in `sync` above) is among the parts, and its fronts.
-            const parts = [...values.map(([, v]) => v), token(), token(), "sk-test-config-key", "sk-te", "s", "gh", "g", "]", "€", "é", "𝄞", " ", "x", "_", "word", "\n"];
+            const parts = [...values.map(([, v]) => v), token(), token(), pat(), pat(), "sk-test-config-key", "sk-te", "s", "gh", "g", "]", "€", "é", "𝄞", " ", "x", "_", "word", "\n"];
             let tail = "";
             while (tail.length < 200) tail += parts[rnd(parts.length)];
             // The cut lands up to 120 characters into the tail: inside a value, a token's prefix or its body, or a character.
@@ -375,6 +382,19 @@ test("property: over seeded outputs cut at the head, head + read is the whole ou
             }
         }
     } finally { _setRegistryForTest([{ name: NAME, value: VALUE }]); }
+});
+
+test("a github_pat_ body holding another github_pat_, then a ghp_ token, cut in the first: head + read is the one pass, and no body shows", T, async () => {
+    // reviews-1's probe (#2249): the head answered N=65517 and the read from N returned "[a GitHub token]" and 77 c's of
+    // the ghp_ token, whose prefix the read's window parsed as part of the nested github_pat_.
+    const probe = `github_pat_${"a".repeat(20)}github_pat_${"a".repeat(228)}ghp_${"c".repeat(100)} end`;
+    const pad = `${"x".repeat(SH_HEAD_BYTES - 20)} `;
+    const out = `${pad}${probe}\n`;
+    const { head, joined } = await headThenRest("run-nested-pat", out);
+    const one = (await forModel(out)).text;
+    assert.equal(head, pad);
+    assert.equal(one, `${pad}[a GitHub token] end\n`);
+    assert.equal(joined, one);
 });
 
 // --- ml.sh.read: a range, widened by the margin ---
@@ -660,7 +680,7 @@ test("every model-bound read of a stored whole (a pointer read, a pipe's head, g
 
 // --- a GitHub token at a glued edge: what is beside a token is not part of it ---
 
-// GITHUB_TOKEN is `\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b` (secret-scrub.ts): a word
+// On main the token was `\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b` (secret-scrub.ts): a word
 // character before the prefix breaks the leading `\b`, and `_` after a `gh?_` body breaks the trailing one. A token a
 // log, an id or another secret is glued to is still a token, so the property each row asserts is that NO 6-character run
 // of the match's raw text reaches the output (long enough to identify it), not that the shape stops at its edges.

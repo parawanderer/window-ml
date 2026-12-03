@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { maskSecretBytes, maskOverlap, maskName, MASK_BYTE, byteString } from "../src/secret-mask.ts";
-import { GITHUB_TOKEN } from "../src/secret-scrub.ts";
+import { githubTokenSpans } from "../src/secret-scrub.ts";
 
 const enc = (s) => new TextEncoder().encode(s);
 const dec = (b) => new TextDecoder().decode(b);
@@ -131,7 +131,7 @@ test("UPGRADE: a name shows differently from main only where main showed a chara
             const hay = f.ci ? name.toLowerCase() : name, needle = f.ci ? f.find.toLowerCase() : f.find;
             for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + 1)) hits.push([i, i + f.find.length]);
         }
-        for (const m of name.matchAll(new RegExp(GITHUB_TOKEN))) tokens.push([m.index, m.index + m[0].length]);
+        tokens.push(...githubTokenSpans(name));
         return { forms: hits, tokens, all: [...hits, ...tokens] };
     };
     const forms = [{ find: "Secret-77gh", put: "[REDACTED:GH_PW]" }, { find: "abcdefgh", put: "[REDACTED:A]" }, { find: "efghijkl", put: "[REDACTED:B]" },

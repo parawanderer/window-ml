@@ -23,18 +23,79 @@ const LOOPBACK = new Set(["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "::1"]);
 
 /** The GitHub token's two documented shapes (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` and a fine-grained `github_pat_`): a
  *  prefix (one character class a place), the characters of its body, and the body's least and most lengths. ONE source for the match
- *  ({@link GITHUB_TOKEN}) and the front a cut head holds back (`tokenTail`), so the two cannot disagree. */
+ *  ({@link githubTokenSpans}) and the front a cut head holds back (`tokenTail`), so the two cannot disagree. */
 export const GITHUB_TOKEN_SHAPES: readonly { prefix: readonly string[]; body: string; min: number; max: number }[] = [
     { prefix: ["g", "h", "[pousr]", "_"], body: "[A-Za-z0-9]", min: 36, max: 255 },
     { prefix: [..."github_pat_"], body: "[A-Za-z0-9_]", min: 22, max: 255 },
 ];
 
-/** A GitHub token by its shape ({@link GITHUB_TOKEN_SHAPES}): the credential the process host injects into a
- *  credentialed `gh` call, whose value the worker never holds, so it is matched by shape wherever a program printed it
- *  (`gh auth token`, `gh auth status -t`). No word boundary on either side: a letter, digit or `_` glued before the
- *  prefix (or a registered value replaced there) or after the body would otherwise let the token through. The body is
- *  greedy up to its most, so a longer run of body characters is matched for its first 255 and the rest is text. */
-export const GITHUB_TOKEN = new RegExp(GITHUB_TOKEN_SHAPES.map((t) => `${t.prefix.join("")}${t.body}{${t.min},${t.max}}`).join("|"), "g");
+/** Per shape, which ASCII code units its body takes (every body class is ASCII), and its prefix matched where put. */
+const TOKEN_PARTS = GITHUB_TOKEN_SHAPES.map((t) => {
+    const one = new RegExp(`^${t.body}$`);
+    const body = new Uint8Array(128);
+    for (let c = 0; c < 128; c++) body[c] = one.test(String.fromCharCode(c)) ? 1 : 0;
+    return { ...t, body, at: new RegExp(t.prefix.join(""), "y"), length: t.prefix.length };
+});
+
+/**
+ * Where GitHub tokens are in a text, by their shape ({@link GITHUB_TOKEN_SHAPES}): the credential the process host
+ * injects into a credentialed `gh` call, whose value the worker never holds, so it is matched by shape wherever a
+ * program printed it (`gh auth token`, `gh auth status -t`). A match is a prefix and its body's run of characters, up
+ * to the most, starting at ANY offset, and the result is the union of every one (touching spans joined). No word
+ * boundary on either side: a letter, digit or `_` glued before the prefix (or a registered value replaced there) or
+ * after the body would otherwise let the token through.
+ *
+ * Every offset, because a body can hold another prefix: `github_pat_` takes `_`, so its body may hold `github_pat_` or
+ * `ghp_`, and two `gh?_` tokens glued read as one body up to the second's `_`. A scan from the left matches the first
+ * and resumes after it, so where it starts changes what it masks (reviews-1, #2249). The union does not: a character is
+ * masked when a match starting in the 265 characters before it reaches it, which the 40 after it decide (the longest
+ * prefix and least body), so any scan that sees that much on each side masks it alike (`margin`).
+ *
+ * Linear: each shape's body run, read from the right, is counted at most once per character.
+ * @param text the text (a byte string is read alike: no byte past 127 is a body's)
+ * @returns the masked spans, [start, end), left to right, none touching
+ */
+export function githubTokenSpans(text: string): [number, number][] {
+    const out: [number, number][] = [];
+    let i = text.indexOf("g");
+    if (i < 0) return out;
+    const runs: (Uint16Array | undefined)[] = [];
+    const runOf = (k: number): Uint16Array => {
+        let run = runs[k];
+        if (run) return run;
+        const { body, max } = TOKEN_PARTS[k];
+        run = runs[k] = new Uint16Array(text.length + 1);
+        for (let j = text.length - 1; j >= 0; j--) { const c = text.charCodeAt(j); run[j] = c < 128 && body[c] ? Math.min(run[j + 1] + 1, max + 1) : 0; }
+        return run;
+    };
+    for (; i >= 0; i = text.indexOf("g", i + 1)) {
+        for (let k = 0; k < TOKEN_PARTS.length; k++) {
+            const t = TOKEN_PARTS[k];
+            t.at.lastIndex = i;
+            if (!t.at.test(text)) continue;
+            const r = runOf(k)[i + t.length];
+            if (r < t.min) continue;
+            const end = i + t.length + Math.min(r, t.max);
+            const last = out[out.length - 1];
+            if (last && i <= last[1]) last[1] = Math.max(last[1], end); else out.push([i, end]);
+        }
+    }
+    return out;
+}
+
+/**
+ * A text with each GitHub token span ({@link githubTokenSpans}) replaced by `put`.
+ * @param text the text
+ * @param put what stands in for each span
+ * @returns the text, and how many spans were replaced
+ */
+export function replaceGithubTokens(text: string, put: string): { text: string; count: number } {
+    const spans = githubTokenSpans(text);
+    if (!spans.length) return { text, count: 0 };
+    let out = "", pos = 0;
+    for (const [a, b] of spans) { out += text.slice(pos, a) + put; pos = b; }
+    return { text: out + text.slice(pos), count: spans.length };
+}
 
 /** The front of a GitHub token at the end of a text ({@link GITHUB_TOKEN_SHAPES}): any part of a prefix (`g`, `gh`,
  *  `ghp`, `git` … `github_pat`), or a whole prefix and a body short of the shape's least. */
@@ -62,7 +123,7 @@ export function holdsShownMarker(text: string): boolean {
     return SHOWN_MARKERS.some((m) => text.includes(m));
 }
 
-/** The longest text `GITHUB_TOKEN` matches: `github_pat_` and 255 characters. */
+/** The longest token match ({@link githubTokenSpans}) starting at one offset: `github_pat_` and 255 characters. */
 export const GITHUB_TOKEN_MAX = 266;
 
 /** Shorter than this, an API key is a placeholder (`ollama`, `EMPTY`, `sk-1234`) and also an ordinary word. */
@@ -180,7 +241,7 @@ const escapeRe = (s: string): string => s.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")
  * @returns the text, with each secret's placeholder in its place
  */
 export function scrubSecrets(text: string, secrets: readonly SecretSub[]): string {
-    let out = text.replace(GITHUB_TOKEN, GITHUB_TOKEN_PUT);
+    let out = replaceGithubTokens(text, GITHUB_TOKEN_PUT).text;
     for (const s of secrets) {
         if (s.ci) out = out.replace(new RegExp(escapeRe(s.find), "gi"), () => s.put);
         else if (out.includes(s.find)) out = out.split(s.find).join(s.put);

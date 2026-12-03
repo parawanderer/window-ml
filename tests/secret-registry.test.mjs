@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 
 const R = await import("../src/secret-registry.ts");
 const SCRUB = await import("../src/secret-scrub.ts");
-const { GITHUB_TOKEN } = SCRUB;
 const { entryRefusal, valueForms, registrySubs, scrubRegistry, redactedLine, heldTail, tokenTail, margin, scrubBytes, scrubRange } = R;
 
 const e = (name, value) => ({ name, value });
@@ -179,7 +178,7 @@ test("tokenTail: a text ending in a GitHub token's prefix and a body short of th
     assert.equal(tokenTail("x gho_ab"), 6);
     // A body the shape already matches was replaced before this runs; one the shape cannot match is no token's front.
     assert.equal(tokenTail(`x ghp_${body.slice(0, 36)}`), 0);
-    // Glued to a word it is still a token's front, as GITHUB_TOKEN has no word boundary (this row held 0 before the
+    // Glued to a word it is still a token's front, as the token's shape has no word boundary (this row held 0 before the
     // glued-token repair): the "x" shows, the front is held.
     assert.equal(tokenTail("xghp_abc"), 7);
     // Any part of a prefix is held too (it was 0 before the glued-token repair): a cut head is decided on the raw
@@ -300,8 +299,31 @@ const ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 const SCAN_VALUES = [["PW", "Secret-77gh"], ["A_PW", "pw-9zQ]"], ["TAIL_PW", "]tail-secret-9f3c"], ["DASH_PW", "Secret-7-gh"]];
 /** A config field whose form starts AND ends in "gh", so it overlaps a value ending in "gh" and a token's prefix. */
 const SCAN_CONFIG = [{ find: "gh-cfg-KEY-9gh", put: "[API key]" }];
-/** The GitHub token's shape, written out here, apart from the code it checks. */
-const TOKEN_LITERAL = /gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255}/g;
+/** The GitHub token's two shapes, written out here apart from the code they check, each matched where it is put. */
+const TOKEN_STICKY = [/gh[pousr]_[A-Za-z0-9]{36,255}/y, /github_pat_[A-Za-z0-9_]{22,255}/y];
+/**
+ * Every token-shaped match starting at EVERY offset, by brute force: the reference `githubTokenSpans` is checked
+ * against. A body may hold another prefix (`github_pat_` takes `_`), so a scan from the left alone misses some.
+ * @param raw the text
+ * @returns each match's [start, end], by start
+ */
+function tokenSpansRef(raw) {
+    const spans = [];
+    for (let i = 0; i < raw.length; i++) for (const re of TOKEN_STICKY) { re.lastIndex = i; const m = re.exec(raw); if (m) spans.push([i, i + m[0].length]); }
+    return spans;
+}
+/** The union of spans (touching ones joined), by start. */
+const unionOf = (spans) => {
+    const out = [];
+    for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0])) { const last = out.at(-1); if (last && a <= last[1]) last[1] = Math.max(last[1], b); else out.push([a, b]); }
+    return out;
+};
+/** A `github_pat_` token whose body holds other prefixes (`github_pat_`, `ghp_`, `gh`) among fresh characters. */
+const nestedPat = (rnd) => {
+    let b = "";
+    for (const n = 22 + rnd(60); b.length < n;) b += rnd(5) ? `${ALNUM}_`[rnd(63)] : ["github_pat_", "ghp_", "gh", "g"][rnd(4)];
+    return `github_pat_${b}`;
+};
 const SCAN_MARKERS = ["[a GitHub token]", "[API key]", ...SCAN_VALUES.map(([n]) => `[REDACTED:${n}]`)];
 
 /**
@@ -314,7 +336,7 @@ function assertInvariant(raw, out) {
     const spans = [];
     for (const [, v] of SCAN_VALUES) for (let i = raw.indexOf(v); i >= 0; i = raw.indexOf(v, i + 1)) spans.push([i, i + v.length]);
     for (const c of SCAN_CONFIG) for (let i = raw.indexOf(c.find); i >= 0; i = raw.indexOf(c.find, i + 1)) spans.push([i, i + c.find.length]);
-    for (const m of raw.matchAll(TOKEN_LITERAL)) spans.push([m.index, m.index + m[0].length]);
+    spans.push(...tokenSpansRef(raw));
     spans.sort((a, b) => a[0] - b[0]);
     const runs = [];
     for (const [a, b] of spans) { const last = runs.at(-1); if (last && a <= last[1]) last[1] = Math.max(last[1], b); else runs.push([a, b]); }
@@ -408,7 +430,7 @@ test("scrubAll: over seeded raw text mixing every shape glued and overlapping, n
     const subs = R.registrySubs(SCAN_VALUES.map(([name, value]) => ({ name, value })));
     const rnd = seeded(0x51a7);
     const token = () => `gh${"pousr"[rnd(5)]}_${Array.from({ length: 36 + rnd(30) }, () => ALNUM[rnd(62)]).join("")}`;
-    const pieces = () => [...SCAN_VALUES.map(([, v]) => v), "gh-cfg-KEY-9gh", "-cfg-KEY-9", token(), token(), "x", "7", "_", "-", " ", "g", "gh", "ghp_", "word", "]", "\n"];
+    const pieces = () => [...SCAN_VALUES.map(([, v]) => v), "gh-cfg-KEY-9gh", "-cfg-KEY-9", token(), token(), nestedPat(rnd), "x", "7", "_", "-", " ", "g", "gh", "ghp_", "word", "]", "\n"];
     for (let i = 0; i < 400; i++) {
         const p = pieces();
         let raw = "";
@@ -428,7 +450,7 @@ test("cutPastHits: the one pass reaches the loop's fixed point, at every cut of 
     const hitsOf = (raw, finds) => {
         const hits = [];
         for (const f of finds) for (let i = raw.indexOf(f); i >= 0; i = raw.indexOf(f, i + 1)) hits.push({ start: i, end: i + f.length });
-        for (const m of raw.matchAll(new RegExp(GITHUB_TOKEN))) hits.push({ start: m.index, end: m.index + m[0].length });
+        for (const [start, end] of tokenSpansRef(raw)) hits.push({ start, end });
         return hits;
     };
     const subs = R.registrySubs(SCAN_VALUES.map(([name, value]) => ({ name, value })));
@@ -460,3 +482,82 @@ test("the token's two copies agree: a text ending in any front of a match is hel
     assert.equal(R.margin([]), "github_pat_".length + 255, "the margin is the longest match the shape allows");
 });
 
+
+// --- a token's match does not depend on where the scan starts: every match at every offset, as one union ---
+
+/** reviews-1's probe (#2249): a `github_pat_` body holding a second `github_pat_`, then a `ghp_` token in its reach. */
+const NESTED = `github_pat_${"a".repeat(20)}github_pat_${"a".repeat(228)}ghp_${"c".repeat(100)} end`;
+
+test("githubTokenSpans is the union of a match at every offset, and the same from wherever a scan starts", () => {
+    const rnd = seeded(0x2249);
+    const token = () => `gh${"pousr"[rnd(5)]}_${Array.from({ length: 30 + rnd(30) }, () => ALNUM[rnd(62)]).join("")}`;
+    const texts = [NESTED, `ghp_${"a".repeat(255)}ghp_${"b".repeat(40)}`, `github_pat_${"x_".repeat(200)}`];
+    for (let i = 0; i < 150; i++) {
+        let raw = "";
+        while (raw.length < 600) raw += [token(), nestedPat(rnd), nestedPat(rnd), "ghp_", "github_pat_", " ", "x", "_", "€"][rnd(9)];
+        texts.push(raw);
+    }
+    const M = R.margin([]);
+    for (const raw of texts) {
+        const want = unionOf(tokenSpansRef(raw));
+        assert.deepEqual(SCRUB.githubTokenSpans(raw), want, JSON.stringify(raw.slice(0, 80)));
+        // The bound: whether a character is masked depends on the M - 1 characters before it and 40 after (the most a
+        // prefix and a body's least reach), so a scan that starts M before a range masks every character in it alike.
+        const covered = new Uint8Array(raw.length);
+        for (const [a, b] of want) covered.fill(1, a, b);
+        for (let s = 0; s < raw.length; s += 7) {
+            const part = new Uint8Array(raw.length);
+            for (const [a, b] of SCRUB.githubTokenSpans(raw.slice(s, s + M + 40 + 50))) part.fill(1, s + a, s + b);
+            for (let i = s + M - 1; i < Math.min(raw.length, s + M + 50); i++) assert.equal(part[i], covered[i], `start ${s}, char ${i}`);
+        }
+    }
+});
+
+test("scrubAll and scrubRange on a github_pat_ body holding other prefixes: every read offset shows the one pass's text", () => {
+    assert.equal(R.scrubAll(NESTED, [], []).text, "[a GitHub token] end");
+    const M = R.margin([]);
+    for (let off = 0; off <= NESTED.length; off++) {
+        const lo = Math.max(0, off - M);
+        const r = scrubRange(NESTED.slice(lo), off - lo, NESTED.length - lo, []);
+        // reviews-1: from offset 270 (window lo 4) main's left-to-right scan read the nested github_pat_ to 297, and the
+        // ghp_ token's body from 297 showed raw: "[a GitHub token]" and 77 c's.
+        assert.equal(r.text, off < NESTED.length - 4 ? "[a GitHub token] end" : NESTED.slice(off), `offset ${off}`);
+    }
+});
+
+test("heldCut never ends a head strictly inside any token match of the whole text, at any offset, at any cut", () => {
+    const rnd = seeded(0x4e57);
+    const texts = [NESTED];
+    for (let i = 0; i < 40; i++) {
+        let raw = "";
+        while (raw.length < 400) raw += [nestedPat(rnd), `ghp_${"Ab3d".repeat(10)}`, "github_pat_", "ghp_", " ", "x"][rnd(6)];
+        texts.push(raw);
+    }
+    for (const raw of texts) {
+        const spans = tokenSpansRef(raw);
+        for (let c = 0; c <= raw.length; c++) {
+            const k = R.heldCut(raw.slice(0, c), [], []);
+            const inside = spans.find(([a, b]) => a < k && k < b);
+            assert.ok(!inside, `cut ${c} -> ${k} inside [${inside}] of ${JSON.stringify(raw.slice(0, 60))}`);
+        }
+    }
+});
+
+test("hits with one span: the lowest rank's marker is written (token, then config, then registry)", () => {
+    // Rank breaks a tie only between hits of one span: a registered value that IS a token, or the config's form registered.
+    const B = "Ab3dEf6hIj".repeat(4).slice(0, 36);
+    const tok = R.registrySubs([{ name: "GH_PW", value: `ghp_${B}` }]);
+    assert.equal(R.scrubAll(`x ghp_${B} end`, [], tok).text, "x [a GitHub token] end");
+    const cfg = R.registrySubs([{ name: "KEY_PW", value: "gh-cfg-KEY-9gh" }]);
+    assert.equal(R.scrubAll("x gh-cfg-KEY-9gh end", SCAN_CONFIG, cfg).text, "x [API key] end");
+});
+
+test("scrubRange writes the markers of hits that overlap the range, not of the other hits in their merged span", () => {
+    // A [4,12) and B [8,16) merge into one span. A range that starts inside B alone writes B's marker only; one that ends
+    // before B starts writes A's only. The hit outside the range was or will be written by the read that holds it.
+    const subs = R.registrySubs([{ name: "A", value: "abcdefgh" }, { name: "B", value: "efghijkl" }]);
+    const text = "0123abcdefghijkl9999";
+    assert.equal(scrubRange(text, 13, 20, subs).text, "[REDACTED:B]9999");
+    assert.equal(scrubRange(text, 0, 6, subs).text, "0123[REDACTED:A]");
+    assert.equal(scrubRange(text, 0, 20, subs).text, "0123[REDACTED:A][REDACTED:B]9999");
+});

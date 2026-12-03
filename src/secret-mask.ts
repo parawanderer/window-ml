@@ -1,7 +1,7 @@
 // secret-mask.ts — the scrub of a byte range that keeps its LENGTH: every byte of a secret's match becomes `*` (0x2A), so a reader that seeks by offset and reads `st_size` (Python's `/files` mount) sees the same sizes and offsets (FILE_ATTACHMENTS.md, "Python's view: two mounts").
 
 import { scrubAll } from "./secret-registry";
-import { GITHUB_TOKEN } from "./secret-scrub";
+import { githubTokenSpans } from "./secret-scrub";
 
 /** One secret in one of its written forms, matched as its UTF-8 bytes, ASCII letters in any case when `ci`. `put` is
  *  what a NAME shows in its place ({@link maskName}): `[REDACTED:<NAME>]`, as the turn's scrub writes it. */
@@ -13,7 +13,7 @@ const NAME_PUT = "[REDACTED]";
 /** The byte a match's every byte is replaced by: `*`. */
 export const MASK_BYTE = 0x2a;
 
-/** The longest text `GITHUB_TOKEN` matches: `github_pat_` and 255 characters. */
+/** The longest token match starting at one offset (`githubTokenSpans`): `github_pat_` and 255 characters. */
 const GITHUB_TOKEN_MAX = 266;
 
 const utf8 = new TextEncoder();
@@ -77,7 +77,7 @@ export function maskSecretBytes(bytes: Uint8Array, forms: readonly SecretForm[])
         const n = f.ci ? foldAscii(needle) : needle;
         for (let i = hay.indexOf(n); i >= 0; i = hay.indexOf(n, i + 1)) mask(i, n.length);
     }
-    for (const m of s.matchAll(new RegExp(GITHUB_TOKEN))) mask(m.index, m[0].length);
+    for (const [a, b] of githubTokenSpans(s)) mask(a, b - a);
     return count;
 }
 

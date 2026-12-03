@@ -1,6 +1,6 @@
 // secret-registry.ts — the values the person registered as secret (a name and a value each) and the pure matching over them: the forms a value is written in, the scrub of a text, of bytes and of a read range, and how much of a cut text's end to hold back.
 
-import { foldCase, GITHUB_TOKEN, GITHUB_TOKEN_FRONT, GITHUB_TOKEN_MAX, GITHUB_TOKEN_PUT, SHOWN_MARKERS, type SecretSub } from "./secret-scrub";
+import { foldCase, githubTokenSpans, GITHUB_TOKEN_FRONT, GITHUB_TOKEN_MAX, GITHUB_TOKEN_PUT, SHOWN_MARKERS, type SecretSub } from "./secret-scrub";
 
 /** One registered secret: the NAME written into model-facing text in its place, and the value that is never shown. */
 export interface RegistryEntry { name: string; value: string }
@@ -181,7 +181,8 @@ function shapeHits(text: string, secrets: readonly SecretSub[], subs: readonly R
         return lo > 0 && i < written[lo - 1][1];
     };
     const hits: ShapeHit[] = [];
-    if (tokens) for (const m of text.matchAll(new RegExp(GITHUB_TOKEN))) hits.push({ start: m.index, end: m.index + m[0].length, put: GITHUB_TOKEN_PUT, name: "", rank: 0 });
+    // One hit per run of token characters, matched at every offset: where a scan starts cannot change it (githubTokenSpans).
+    if (tokens) for (const [start, end] of githubTokenSpans(text)) hits.push({ start, end, put: GITHUB_TOKEN_PUT, name: "", rank: 0 });
     let folded: string | undefined;
     const every = (find: string, ci: boolean | undefined, push: (i: number) => void): void => {
         if (!find) return;
@@ -386,8 +387,8 @@ export function cutPastHits(cut: number, hits: readonly { start: number; end: nu
 }
 
 /**
- * How many characters at the end of a text to hold back because they begin a GitHub token's body: `GITHUB_TOKEN`
- * needs 36 characters after `gh?_` (22 after `github_pat_`), so a cut inside a token's body leaves a front the shape
+ * How many characters at the end of a text to hold back because they begin a GitHub token's body: a match
+ * (`githubTokenSpans`) needs 36 characters after `gh?_` (22 after `github_pat_`), so a cut inside a token's body leaves a front the shape
  * never matches. A body already that long is a match, not a front; the most held is `ghp_` and 35 characters (39).
  * @param text the text so far: the raw text for a cut head (`heldCut`)
  * @returns the length of the token front at the end, 0 when none
