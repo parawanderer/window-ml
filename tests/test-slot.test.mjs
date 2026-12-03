@@ -1282,6 +1282,26 @@ test("submit returns before the job runs; jobs run one at a time in order and re
     assert.equal(jb.head.length, 40, "the record names the head it ran at");
 });
 
+// A DETACHED JOB'S RECORD IS WRITTEN BY `spawnJob`, NOT BY `submit`, AND IT MUST CARRY THE SAME TWO KEYS. Every row that
+// reaches a grant stubs `spawnJob`, so a `startedKey` taken from the UTC read there passes all of them — and an unpulled
+// clone in another zone would then compare its local read with a UTC key and reap every detached job this copy starts.
+// A real child under a zone other than UTC, because with the local read the two keys name the same instant.
+test("a detached job records the local read as its startedKey and the pinned one beside it", async () => {
+    const before = process.env.TZ, dir = tmpDir(), never = path.join(dir, "never");
+    let ticket = null;
+    try {
+        process.env.TZ = "Asia/Tokyo";
+        ticket = submit({ cmd: waitsFor(never), cwd: ROOT, dir }).ticket;
+        await until(() => look(ticket, { dir }).job.pid, 5000, "the detached job to start");
+        const j = look(ticket, { dir }).job;
+        assert.notEqual(startTime(j.pid), startTimeLocal(j.pid), "the two zones disagree for this pid, so the keys can");
+        assert.deepEqual([j.startedKey, j.startedUtcKey], [startKey(startTimeLocal(j.pid)), startKey(startTime(j.pid))], "the key an unpulled copy compares is the local read; the pin's rides beside it");
+    } finally {
+        if (ticket) cancel(ticket, { dir });
+        if (before == null) delete process.env.TZ; else process.env.TZ = before;
+    }
+});
+
 test("a detached job outlives the process that submitted it", async () => {
     const dir = tmpDir(), env = { ...process.env, TEST_SLOT_DIR: dir };
     delete env.TEST_SLOT_TICKET;
