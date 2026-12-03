@@ -25,6 +25,10 @@ Decided by Shane, 2026-12-03:
 - Slice 1 holds the parts the hotels task needs: iteration with `.map` over an array of the bound JSON value, `Link` and
   `Image`, `Row` and `List` ([Slices](#slices)). Slice 2 keeps the rest of the vocabulary; slice 3 keeps `Table` and
   binding a table handle.
+- Who it is for: Shane, on capable models, on their own work ([Who it is for](#who-it-is-for)). After slice 1 the
+  build order is tables, then Python results, then COMPUTED expressions, and the rest after those
+  ([Slices](#slices)).
+- The guarantee is traceability, not truth ([What the guarantee is for](#what-the-guarantee-is-for)).
 - A remote photo in a view whose `src` is one VERBATIM string is never loaded by the frame. The worker fetches it
   through the existing image path (`FETCH_IMAGE_B64`: no credentials, a public host's raster image only) and the view
   draws the bytes as a `data:` image. On the same host as the call the handle came from, what allowed that call
@@ -65,7 +69,8 @@ Decided by Shane, 2026-12-03:
   nests inside a view. The design is proposed ([Views and artifacts](#views-and-artifacts)).
 - One default stylesheet serves artifacts and views ([The view stylesheet](#the-view-stylesheet)).
 
-Still open: the embed's surface form, where origin attaches when every tool is a function call, Python, a friendlier
+Still open: the embed's surface form, where origin attaches when every tool is a function call, the Python slice's
+undesigned parts ([Python results as a view's data](#python-results-as-a-views-data)), a friendlier
 tip for a recognised expression, shared templates other sessions depend on, and the size cap on a value the worker
 verifies ([Open](#open)); and how a view nested in an artifact resists imitation
 ([Views and artifacts](#views-and-artifacts)).
@@ -116,6 +121,40 @@ and lists, say, hotels. The model fetches the hotels and renders them to you and
 surrounding prose." The hotels drawn come from the data and are marked; the opinion around them is the model's, and
 it is the task slice 1 is tested and benched on ([The first task: hotels](#the-first-task-hotels)).
 
+### Who it is for
+
+Decided by Shane, 2026-12-03: "I don't even want this as a consumer product because I am not making a consumer
+product. I want this as a generic renderer for generic computer use tasks for my own work. Being able to render
+arbitrary data reasonably is useful for me." The user is Shane, on capable models, on their own tasks. An argument
+from a consumer's needs (a fallback for weak models, onboarding, demand) does not rank work in this spec; the build
+order in [Slices](#slices) follows from this.
+
+### What the guarantee is for
+
+Shane's framing, 2026-12-03: the guarantee is traceability, not truth. A view is a rendering affordance: it lets the
+person make whichever checks they want, from a drawn value back to the step and the path it came from. Against a
+source that is gamed or sloppy, the person still has to engage and review; what the model owes them is the trail, a
+link to the data and to the cells it used.
+
+What a view does and does not do:
+
+- The template chooses the fields and the rows, and the selection is stated (the "Selection" row of [What the
+  guarantee does not cover](#what-the-guarantee-does-not-cover)).
+- Text injected into the data stays text: a slot draws a value escaped, never as markup.
+- It does not clean the data. A sponsored record is a true value of its source and draws VERBATIM like any other
+  ("Hostile source data" in the same table).
+- The model still reads what the source sent, so its prose around the view can be swayed by it. The marks cover the
+  view's values, not the prose.
+
+Interaction and domain knowledge are already covered without a server-designed UI: the agent has the browser in the
+person's own session, acts on the real site under the existing approval gates, and reads the real page. A UI the
+source's server designs, as in MCP's UI extension ([Prior art](#prior-art-from-memory-not-checked)), is not wanted.
+The gap left is reliability, which the hotels bench measures.
+
+The prose has its own trail. A sentence about a value the model worked out can link the step that computed it, as
+`[Here is where I computed the value](@tool:<id>:in)`: the `:in` form opens the step's input as drawn
+([TOOL_TOKENS.md](TOOL_TOKENS.md)), so a claim in prose points at the code behind it.
+
 ## Value classes
 
 Slice 1 has two classes. Every node the interpreter draws carries one.
@@ -152,6 +191,7 @@ that produce it.
 | 3 | `src={chain}` on `Image` or `img`, where the chain resolves to an image the output carries (a pointer's image, or a `data:` URL in the value), or to one VERBATIM string that is an http(s) URL, which the worker fetches and the view draws as a `data:` image ([A photo in the data](#a-photo-in-the-data)) | 6 with 10 | 1 for `Image`, 2a for `img` |
 | 4 | `href={chain}` on `Link` or `a`, where the chain resolves to a string that parses as an http(s) URL; the whole string is the URL | 6 with 10 | 1 for `Link`, 2a for `a` |
 | 5 | Any of rules 1 to 4 where the bound value came from the run's code (a cell's return, or a plain value passed to the function): the node is VERBATIM only where the worker's verdict for that node says so, with the verdict's call and source path as its origin; otherwise COMPUTED ([Tracked in the REPL, verified by the worker](#tracked-in-the-repl-verified-by-the-worker-proposed)) | as 1 to 4 | 8 |
+| 6 | PROPOSED: `<Value of={chain} />`, where the chain resolves to any value: the whole block is drawn by the default renderer from the worker's copy, with no template text in it, under one mark of the value's class ([Drawing a value its default way](#drawing-a-value-its-default-way-proposed)) | a new node kind | 10 |
 
 Every other admitted node kind produces a LITERAL (4, 5), structure only (1, 2, 3, 9, 11), or nothing (7, and `key`
 under 6). Nothing else makes a VERBATIM node. In particular there is no operator, no concatenation (`<Text>Region
@@ -592,7 +632,9 @@ the worker's verdict, never from the template.
 without a `W(c)` there is nothing to compare against, and every hint fails closed to COMPUTED.
 
 **Python.** The same rule applies to a value a `python_exec` cell returns. Its carriers differ (Python objects have
-identity, small ints and some strings are shared), so its form is open, and it is not in the first slice.
+identity, small ints and some strings are shared), so its form is open. Python results moved up the build order
+(Shane, 2026-12-03), but the check by value did not move with them: until a carrier is designed a Python result
+draws COMPUTED ([Python results as a view's data](#python-results-as-a-views-data)).
 
 ### The shape of the function (PROPOSED)
 
@@ -627,7 +669,9 @@ The page-callable surface is deferred (decided): no `HANDLE_MAP` entry, no page-
 userscript calling `window.ml.view` stays in [Not in this spec](#not-in-this-spec). A new `ml.*` member requires the
 red-team pass (AGENTS.md); its rows are in the [red-team set](#red-team-set).
 
-`python_exec` does not get the function in the first slice (recommended; open).
+`python_exec` gets no `ml.view` of its own in the first step of the Python slice (recommended): a view binds the
+pointer a `python_exec` step already mints, through the tool form or an `exec` ([Python results as a view's
+data](#python-results-as-a-views-data)).
 
 ## The compile step
 
@@ -783,6 +827,59 @@ count mismatch is drawn as written, not refused. The rule was never a provenance
 and turns no LITERAL into a VERBATIM. It stays on the component form because that form's declaration file states it
 and a model that chose the component form gets the earlier error. Likewise `th` takes a slot; `Th` keeps LITERAL text
 only.
+
+### Drawing a value its default way (PROPOSED)
+
+Shane asked, 2026-12-03, whether a template can draw "the default rendering of some renderable object" inside it. The
+answer is yes, through one component, and Shane confirmed it the same day ("Yeah I like this"). The component is
+decided; its details below are proposed, and the name is a placeholder:
+
+```tsx
+<Value of={data.items} />
+<Value of={data.formula} as="latex" />
+```
+
+`of` takes a member chain, as a slot does. `as` is optional and takes one of the embed's existing one-word casts
+(`latex`, `img`, `raw`; `answer-tokens.ts`, drawn in `answer-render.tsx`), and an unknown cast is a level-1 error. The
+block draws the sub-value with the renderer an embed of it would get today.
+
+What that renderer is, read from `answer-render.tsx`: the embed chooses by the cited STEP's render descriptor
+(`tokenRender`). A table, image or element list goes through `RenderPanel`; a `python_exec` DataFrame through
+`PyDfTable`, capped at `RENDER_TABLE_ROWS`; a figure through `ClickableImg`; code through `CodeRender`; a SymPy result
+typesets as LaTeX; anything else is pretty JSON through `ValueOut`, or inline code when short. An embedded block sits
+in `TokBlock`. A sub-path has no descriptor of its own, so with today's code a `Value` of a sub-path draws as JSON or
+text through `ValueOut`, and only a `Value` of the whole handle (`of={data}`) gets the table, image or LaTeX render.
+Drawing a sub-path that is a table as a table needs a rule this spec does not yet have. A piped `dereference` already
+mints a pointer for a path (`mintView`, `agent-loop.ts`), but it stores the reduced text with kind `json` or `text`
+and no descriptor; whether `Value` can reuse it is not checked.
+
+Use cases, in order:
+
+1. Mixed layout: a few chosen fields laid out by the template, then a list or a table drawn the default way, with no
+   column-by-column template.
+2. A report over a `python_exec` step's results, where the plot, the dataframe and the formula each draw the default
+   way and the template only arranges them. This is why it belongs with slices 3 and 10 ([Slices](#slices)).
+3. A sub-value whose shape the model does not know, or which varies: the shape check asks only that the path exists.
+4. Fewer tokens than a hand-written table.
+
+Provenance. The block is drawn by our renderer from the worker's copy, so everything in it is the value's: VERBATIM
+for a direct call's output, COMPUTED for the run's code, by the existing rules ([Value classes](#value-classes)). It
+gets one frame mark for the block, with the same tip and click as a slot. It changes parametricity: inside a `Value`
+block the drawn tree depends on the value (a table's column count), so the statement becomes that the tree outside
+`Value` blocks is the same for two outputs of the same shape, and that inside a block every drawn character is the
+value's or the renderer's fixed chrome, never the template's ([Parametricity, restated](#parametricity-restated)).
+It is rule 6 of [the proof obligation](#the-interpreters-proof-obligation).
+
+Limits:
+
+- The default renderer's cap applies and is stated ("n of N").
+- A registered secret draws as the embed draws it today.
+- No template text enters the block: `Value` takes no children.
+- A `Value` of a URL string draws text, not a link.
+
+It is the view-side twin of `<ml-embed>` in an artifact ([ARTIFACTS.md](ARTIFACTS.md)). It makes several handles in
+one view more useful, since a plot, a table and a formula are often three pointers. One handle per view stays the rule
+in slice 1; whether a view binds several handles is for the Python slice to decide ([Open](#open)).
 
 ### HTML elements
 
@@ -1347,6 +1444,9 @@ draws an error marker in the slot naming the reason, never a guess, a zero or em
 > and `e(v2)` for the same expression `e`, recorded in the node.
 
 A conditional on data that chooses between JSX branches breaks "the same tree"; it is stated in the next subsection.
+A `Value` block (PROPOSED) also breaks it, inside the block only: there the tree depends on the value, and every
+drawn character is the value's or the renderer's fixed chrome
+([Drawing a value its default way](#drawing-a-value-its-default-way-proposed)).
 
 ### Data-dependent conditionals
 
@@ -1469,32 +1569,77 @@ Clicking (slice 7) and the per-field verdict (slice 8) apply inside a nested vie
 
 ## Slices
 
+The build order, decided by Shane on 2026-12-03 ([Who it is for](#who-it-is-for)). The numbers are kept, since the
+text refers to them; this list, not the numbering, says what is built when:
+
+1. Slice 1, as below.
+2. Slice 3: table outputs as a view's data.
+3. Slice 10: `python_exec` results as a view's data, with `Value` (PROPOSED,
+   [Drawing a value its default way](#drawing-a-value-its-default-way-proposed)) so a template can arrange a plot,
+   a dataframe and a formula that each draw their default way.
+4. Slice 6: COMPUTED expressions.
+5. After those, in an order still to be set: slices 2, 2a and 2b (the rest of the vocabulary, the HTML elements slice
+   1 does not need, the stylesheet's Settings field), 4 (the fuller provenance view), 5 (the pin), 6a (helpers), 7
+   (clicking to the source, the phone modal's action included), 8 (verifying by value) and 9 (nesting in artifacts).
+
 | # | Slice | Depends on |
 | --- | --- | --- |
-| 1 | a JSON handle, the `({ data }) => ...` form with `Stack`, `Row`, `Text` and scalar slots (optional chaining included); iteration with `.map` over an array of the bound JSON value, in `List` and `Stack`, with the "n of N" cap; `Link` and `Image`, with the photo rule ([A photo in the data](#a-photo-in-the-data)); their HTML forms `a` and `img` stay in 2a with the other aliases, which share one renderer each; the function `ml.view.compile` first, reachable only in an isolated exec of a worker-built run, with its red-team rows, and the `compile_view` tool as one call of it in the same slice; both levels and the refusal errors; a value from code drawn COMPUTED throughout (until slice 8), with the tip linking the cell; the `\| view:` embed, the frame, the VERBATIM mark with its tip (path, step, tool), and the mention plus the `agent_api_docs` text. Its first task: establish which `ml.*` calls made from code mint their own pointer. A view with no visible mark has no value | |
-| 2 | the rest of the component vocabulary: `Fields`, `Field`, `Stat`, `Badge`, and `Table` with its `Th`, `Tr` and `Td` written out, without iteration (table above) | 1 |
+| 1 | a JSON handle, the `({ data }) => ...` form with `Stack`, `Row`, `Text` and scalar slots (optional chaining included); iteration with `.map` over an array of the bound JSON value, in `List` and `Stack`, with the "n of N" cap; `Link` and `Image`, with the photo rule ([A photo in the data](#a-photo-in-the-data)); their HTML forms `a` and `img` stay in 2a with the other aliases, which share one renderer each; the function `ml.view.compile` first, reachable only in an isolated exec of a worker-built run, with its red-team rows, and the `compile_view` tool as one call of it in the same slice; both levels and the refusal errors; a value from code drawn COMPUTED throughout (until slice 8), with the tip linking the cell; the `\| view:` embed, the frame, the VERBATIM mark with its tip (path, step, tool), the default view stylesheet (no Settings field), and the mention plus the `agent_api_docs` text. Its first task: establish which `ml.*` calls made from code mint their own pointer. A view with no visible mark has no value | |
+| 2 | the rest of the component vocabulary: `Fields`, `Field`, `Stat`, `Badge` (`Table` moved to slice 3) | 1 |
 | 2a | the admitted HTML elements, the aliases sharing one renderer each, the `JSX.IntrinsicElements` declaration, and their adversarial rows | 2 |
-| 2b | the view stylesheet: the config key, the default, the DevTools Settings field, the parse at save, reset to default | 2a |
-| 3 | the rest of iteration (`.map` in `Table` and `Row`, rows of a `Table`), and binding a table handle | 2 |
+| 2b | the view stylesheet's override: the config key, the DevTools Settings field, the parse at save, reset to default (the default sheet itself ships with slice 1) | 1; 2a for the elements it styles |
+| 3 | `Table` with its `Th`, `Tr` and `Td`, iteration in it (`.map` in `Table` and `Row`, rows of a `Table`), and binding a table handle | 1 |
 | 4 | the fuller provenance view: the path drawn under Stat and Field values, the "0 values from data" line, later the COMPUTED tip's full form | 1 |
 | 5 | the pin, and a template source read from a `/files` path ([Scopes](#scopes-where-a-template-lives)) | 1 to 4 |
-| 6 | COMPUTED expressions: the `view` realm of the dialect, its declared subset, the COMPUTED mark and tip, constructs admitted in the order of the bench's refusal counts | 1 to 4 |
+| 6 | COMPUTED expressions: the `view` realm of the dialect, its declared subset, the COMPUTED mark and tip, constructs admitted in the order of the bench's refusal counts | 1; 3 for an expression over a table's rows. Not 4: the COMPUTED tip's full form waits for 4 |
 | 6a | helpers: a template's expressions call a helper file, with static imports, hashes bound at compile, the tip naming the file | 5, 6, and the dialect's JS `import` syntax (`FILE_ATTACHMENTS.md`, "`lib/`", with its adversarial tests) |
 | 7 | clicking a marked value ([Clicking a marked value](#clicking-a-marked-value)): a VERBATIM or COMPUTED span and the origin chip jump through `scrollToStepSeq` and `reveal`; the call site as a NEW origin field on a pointer minted at a primitive call, and the line highlight; the template-expression target from slice 6 on; reduced motion; the phone modal's action | 1 and the mints of [Where origin attaches](#where-origin-attaches); the expression target 6; the `lib/` target 6a |
 | 8 | values from code verified by value ([Tracked in the REPL, verified by the worker](#tracked-in-the-repl-verified-by-the-worker-proposed)): one hint carrier, the hint list beside a cell's return and the function's argument, the worker's recursive check and the verdict on the `exec` step's pointer, rule 5, the "arranged by the run's code" line, the tip's source path, and the red-team rows. Build order, a note only: comparing the root alone first | 1 and the mints of [Where origin attaches](#where-origin-attaches); the click to the call's line, 7 |
+| 10 | `python_exec` results as a view's data ([Python results as a view's data](#python-results-as-a-views-data)): a view binds the pointer a `python_exec` step mints (a DataFrame as a table, a figure as an image, a SymPy result, any other return), drawn COMPUTED with the tip linking the cell; no `ml.view` inside Python in its first step | 1; 3 for a DataFrame |
 | 9 | views nested in artifacts ([Views and artifacts](#views-and-artifacts)): the `<ml-embed>` view ref, the closed shadow root and its reset, the border control, the host-drawn tip and click, the shared sheet's component mapping, and the red-team rows | ARTIFACTS.md phase 1 (its "Order", item 2); 1 to 4 |
 
 Slice 1 ends with [the hotels task](#the-first-task-hotels) as its e2e against the fake model (the template scripted)
 and as its bench against real models. The bench needs Shane's yes in the session that runs it, and no later slice
 starts before its result is read.
 
+### Python results as a view's data
+
+Moved up by Shane's decision of 2026-12-03: the second thing built after slice 1, after tables. For a Python result
+the value of the feature is the rendering and the link to the cell, not a VERBATIM mark.
+
+What a `python_exec` step already gives back (`docs/dev/python-sandbox.md`; the pointer's kind is set in
+`src/agent/agent-loop.ts` from the step's render, `TokenKind` in `src/contract/contract-render.ts`: `text`, `json`,
+`table`, `image`, `code`):
+
+- A DataFrame comes back as a table: its pointer's kind is `table`, and one larger than its 200-row preview is stored
+  whole as Arrow.
+- A matplotlib figure, or a returned `Axes` or PIL image, draws as an image, and the step's pointer is of kind `image`.
+- A SymPy expression is serialized as its LaTeX with `render: "latex"`, which the surfaces typeset. Its pointer's kind:
+  by the loop's rule, the LaTeX text is `text` unless it reads as JSON; not checked on a run.
+- Any other return comes back as text by default, so its pointer is `json` when the text reads as JSON and `text`
+  otherwise.
+
+The first step, recommended: a view binds those existing pointers, through the `compile_view` tool or `ml.view` in an
+`exec`, with no `ml.view` inside Python at all. Under the direct-call ruling ([Value classes](#value-classes)) a
+`python_exec` step's own output is the run's code, so it draws COMPUTED with the cell linked: for this use that is the
+honest mark and the useful one, since the click goes to the cell.
+
+Not designed yet, the open work of this slice:
+
+- Binding a `text` pointer: a view binds JSON or a table, never plain text, so a SymPy result and a plain return need
+  a rule of their own (a typeset slot for LaTeX, or none).
+- Binding an `image` pointer, where slice 1's `Image` takes a URL from the data.
+- Whether a cell's dict or list return is bound as JSON as it is, and what its paths are.
+- `ml.view` inside Python, and the check by value for a Python cell's return (its carriers).
+- Several handles in one view (a plot, a table and a formula are often three pointers), which `Value` makes more
+  useful; slice 1 keeps one handle per view.
+
 ## Who can use it: the bench
 
-Shane expects that small models will not manage to compose these primitives at all, and nobody knows where the cutoff
-lies. So the bench's purpose is to find the cutoff across model sizes, before slice 2.
-
-The task set: the same answers written as prose (the comparison arm) and as a compiled view, over models from small
-local ones to the largest available, with repeats. Counted per model:
+The panel is the models Shane uses, and the question is whether they compose views reliably on Shane's tasks
+([Who it is for](#who-it-is-for)). The task set is the hotels task plus a few tasks from Shane's own work: an
+experiment's results as JSON, a dataframe summary, a SymPy derivation with a plot. Each is answered as prose (the
+comparison arm) and as a compiled view, with repeats. Counted per model:
 
 - Discovery: how often a model that would benefit (a task whose answer shows values from an output) opens
   `agent_api_docs` for `compile_view` at all. Counted separately from success, since a model that never looks cannot
@@ -1504,16 +1649,15 @@ local ones to the largest available, with repeats. Counted per model:
 - Refusals by construct (`.toFixed`, a ternary, a `.reduce`, ...), which order what slice 6 admits first, and the
   COMPUTED expressions that recur across tasks (the same total, the same formatting), counted by source.
 - Which form a model reaches for, component or HTML element, now that both are admitted.
-- The tool form against the function form, by model size: first-compile success and tokens to a good answer for
-  `compile_view` and for `ml.view.compile` in an `exec`, since the function form is the core and the tool exists
-  for the models that keep it.
+- Later, not in the first bench: the tool form against the function form by model size (first-compile success and
+  tokens to a good answer for `compile_view` and for `ml.view.compile` in an `exec`).
 
 No bench starts without Shane's yes in the running session.
 - Tokens spent to a good answer, and, from the transcript, values in the answer that differ from the output
   (transcription errors in prose; zero by construction in a view, so the view arm's cost is the useful number).
 
-A model below the cutoff loses nothing it has today: the plain embed and prose still work, and it pays only the
-mention's characters.
+A model that does not use views loses nothing it has today: the plain embed and prose still work, and it pays only
+the mention's characters.
 
 ### The first task: hotels
 
@@ -1685,6 +1829,8 @@ Rows of the [hotels fixture](#the-first-task-hotels), served for the same task.
 | An identifier written with a Unicode escape (`data`) | a level-1 error; names are plain |
 | Code inside a JSX comment (`{/* {data.x} */}`) | nothing drawn; a comment's content is never parsed |
 | A second top-level expression, an `import`, a statement | a level-1 error |
+| A `Value` (PROPOSED) over a value holding markup (`"<b>x</b>"`, `"<script>"`) | drawn as the default renderer draws it today: text |
+| A `Value` with an unknown cast (`as="html"`) | a level-1 error |
 | Nesting past the depth cap, a template past the size cap | a level-1 error naming the cap |
 
 ## Prior art (from memory, not checked)
@@ -1712,13 +1858,22 @@ adds.
 
 Each with a recommendation.
 
+- **`Value`, drawing a value its default way** (the component is confirmed by Shane, 2026-12-03; its details are
+  open). It comes with slice 10
+  ([Drawing a value its default way](#drawing-a-value-its-default-way-proposed)); the name is a placeholder, and how a
+  sub-path that is a table gets the table render is not designed.
+- **Several handles in one view.** Slice 1 keeps one. Recommend the Python slice decides it, since a report over a
+  `python_exec` step's plot, table and formula is the case that needs it.
+
 - **The embed's surface form** (`| view:<id>`, or a separate `@view:` reference that names its handle). Recommend
   `| view:<id>`: it keeps the handle visible in the answer and reuses the embed's existing parse, at the cost of
   widening the one-word cast.
 - **Origin at the primitive call** ([Where origin attaches](#where-origin-attaches)). Recommend the `ml.fetch` and
   `ml.dynamicTools` mints first, with the call as origin, then each JSON-bearing member a bench run asks for.
-- **Python.** Recommend no `ml.view` in `python_exec` in the first slice, and the check by value for a Python cell's
-  return after slice 8, with its own carrier.
+- **Python.** Moved up (Shane, 2026-12-03): slice 10 comes second after slice 1. Recommend its first step binds the
+  pointers a `python_exec` step already mints, with no `ml.view` in Python, drawn COMPUTED with the cell linked; the
+  rest is listed in [Python results as a view's data](#python-results-as-a-views-data). The check by value for a
+  Python cell's return stays after slice 8, with its own carrier.
 - **The size cap on a verified value** ([Tracked in the REPL, verified by the worker](#tracked-in-the-repl-verified-by-the-worker-proposed)). The whole text
   must cross for a value to verify, and today's main-world cap is 12,000 characters. Recommend a cap of its own for
   the verified crossing, measured on the bench's JSON fetches, with a value past it drawn COMPUTED and the frame saying
