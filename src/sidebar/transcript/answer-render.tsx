@@ -15,7 +15,7 @@ import { pretty, markdown, inlineMarkdown } from "../format";
 import { linkTipFor, onAddressClick } from "../links";
 import { reveal } from "./transcript-window";
 import { IconChevron, IconEye, IconCheck, IconJumpUp } from "../icons";
-import { ClickableImg, SheetChip, cursorTipOn } from "../ui-kit";
+import { ClickableImg, SheetChip, cursorTipOn, cursorTipPlain } from "../ui-kit";
 import { RenderPanel, PyDfTable, CodeRender, ValueOut, LinkedLine } from "./render-panel";
 import type { CodeCtx } from "./render-panel";
 import { scrollToStepSeq } from "./step-scroll";
@@ -164,7 +164,7 @@ function TokenRef({ seg, run, scope, standalone }: { seg: Extract<AnswerSegment,
         // The PANEL's tooltip, not the browser's: a native `title` waits about a second before it says anything,
         // which on something you are hovering to decide whether to CLICK is long enough to have given up on
         // (AGENTS.md §the panel's tooltip). The embed form beside it has used ours all along.
-        return <a class="tok-link" role="button" tabIndex={0} {...cursorTipOn(provenance)}
+        return <a class="tok-link" role="button" tabIndex={0} {...cursorTipPlain(provenance)}
             onClick={(e) => { e.preventDefault(); jump(); }} onKeyDown={(e) => { if (e.key === "Enter") jump(); }}>{linkLabel}</a>;
     }
     const d = seg.slot === "in" ? step.renderIn : step.renderOut;

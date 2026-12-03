@@ -1,0 +1,132 @@
+// tooltip-text.test.mjs — every tooltip's text is ours or drawn as text (ruling 160): an enumeration of every call, not a sample.
+//
+// `cursorTipOn(string)` and `<TipText md=…>` render markdown, so a link in their text is a live link in the tip. Our own
+// words may use it; text from outside (a page, a model, a tool or a server, a file's or a site's name, a label someone
+// typed) goes through `cursorTipPlain` or in a node. This reads every call in src/ with the compiler's parser and holds
+// each argument to: a literal, a ternary of literals, a JSX node, a call to a helper that returns a node, or an entry
+// on a NAMED list below with its reason. A new site that is none of these fails here until it is drawn as text or
+// named. The same holds for `mdInline` outside the tip itself: each file that calls it is named, with how many calls.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ts = createRequire(import.meta.url)("@ts-morph/common").ts;
+
+/** Helpers that return a JSX node, so what they are given is drawn as text. */
+const NODE_HELPERS = new Set(["paneTip", "memberTip"]);
+
+/** Arguments that are none of the shapes above, each with why it is ours or a node. Keyed `file|argument text`. */
+const NAMED = new Map([
+    ["src/chat/page-chip.tsx|tip", "a JSX node (the page's title and URL as children): drawn as text"],
+    ["src/sidebar/card/card-start.tsx|list", "a JSX <ul> of startMechanics lines: drawn as text"],
+    ["src/sidebar/transcript/approval-row.tsx|list", "a JSX <ul> of approvalMechanics lines: drawn as text"],
+    ["src/sidebar/run-state-view.tsx|m.describe", "reached only for a member whose realm is not the page: a declaration's sentence, written in our source (a page-realm member's is drawn as text beside it)"],
+]);
+
+/** Each file that calls `mdInline` on text that is not a tooltip argument, with how many calls and why. */
+const MDINLINE_SITES = new Map([
+    ["src/sidebar/ui-kit.tsx", [2, "the tip itself: TipText and the cursor layer's string mode, which the rule above holds to our words"]],
+    ["src/sidebar/code-block.tsx", [1, "ruling 163: the Explain model's gloss on a code line, drawn in the transcript body by the answer's renderer with links and images off"]],
+    ["src/sidebar/transcript/prose.tsx", [4, "the model's own prose, drawn in the transcript body by the answer's renderer"]],
+]);
+
+/**
+ * Whether an argument is ours by its SHAPE alone: a literal, a ternary of such, a JSX node, or a node-returning helper.
+ * @param n the argument's node
+ * @returns true when the shape says so
+ */
+function byShape(n) {
+    while (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n)) n = n.expression;
+    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) return true;
+    if (ts.isJsxElement(n) || ts.isJsxFragment(n) || ts.isJsxSelfClosingElement(n)) return true;
+    if (ts.isConditionalExpression(n)) return byShape(n.whenTrue) && byShape(n.whenFalse);
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && NODE_HELPERS.has(n.expression.text)) return true;
+    return false;
+}
+
+/** Every `.ts`/`.tsx` under src/, generated files aside. */
+function* sources(dir = path.join(ROOT, "src")) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) yield* sources(p);
+        else if (/\.tsx?$/.test(e.name) && !/\.gen\.ts$/.test(e.name)) yield p;
+    }
+}
+
+/**
+ * Every tooltip argument and every `mdInline` call in a source text.
+ * @param rel the file, relative to the repo
+ * @param text its source
+ * @returns the tooltip arguments (site, line, text, shape verdict) and the number of mdInline calls
+ */
+function scan(rel, text) {
+    const src = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, rel.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const args = [];
+    let mdInline = 0;
+    const at = (n) => src.getLineAndCharacterOfPosition(n.getStart()).line + 1;
+    const visit = (n) => {
+        if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
+            if (n.expression.text === "cursorTipOn" && n.arguments[0]) args.push({ site: "cursorTipOn", line: at(n), arg: n.arguments[0].getText(), ok: byShape(n.arguments[0]) });
+            if (n.expression.text === "mdInline") mdInline++;
+        }
+        if ((ts.isJsxSelfClosingElement(n) || ts.isJsxOpeningElement(n)) && n.tagName.getText() === "TipText") {
+            for (const p of n.attributes.properties) {
+                if (!ts.isJsxAttribute(p) || p.name.getText() !== "md" || !p.initializer) continue;
+                const e = ts.isJsxExpression(p.initializer) ? p.initializer.expression : p.initializer;
+                args.push({ site: "TipText md=", line: at(e), arg: e.getText(), ok: byShape(e) });
+            }
+        }
+        ts.forEachChild(n, visit);
+    };
+    visit(src);
+    return { args, mdInline };
+}
+
+// --- every tooltip argument in src/ is ours by its shape, or named ---
+
+test("every cursorTipOn argument and TipText md= value is a literal, a node, or named with its reason", () => {
+    const used = new Set();
+    const bad = [];
+    let seen = 0;
+    for (const f of sources()) {
+        const rel = path.relative(ROOT, f).split(path.sep).join("/");
+        if (rel === "src/sidebar/ui-kit.tsx") continue;   // where both are defined, and cursorTipPlain wraps its text in a node
+        for (const a of scan(rel, fs.readFileSync(f, "utf8")).args) {
+            seen++;
+            if (a.ok) continue;
+            const key = `${rel}|${a.arg.replace(/\s+/g, " ")}`;
+            if (NAMED.has(key)) { used.add(key); continue; }
+            bad.push(`${rel}:${a.line} ${a.site}(${a.arg.replace(/\s+/g, " ").slice(0, 100)})`);
+        }
+    }
+    assert.ok(seen > 60, `${seen} tooltip arguments read: the scan found too few to be reading the sources`);
+    assert.deepEqual(bad, [], "text that may come from outside goes through cursorTipPlain or in a node; our own words may be named in NAMED with why");
+    assert.deepEqual([...NAMED.keys()].filter((k) => !used.has(k)), [], "a NAMED entry no call uses any more: remove it");
+});
+
+test("the shape rule's default: an argument it cannot read as ours is not ours", () => {
+    const one = (code) => scan("x.tsx", code).args[0].ok;
+    for (const code of ['cursorTipOn(label)', 'cursorTipOn(`Remove ${name}`)', 'cursorTipOn(a.why.detail)', 'cursorTipOn(on ? "ours" : label)',
+        'cursorTipOn(tips.join(", "))', 'cursorTipOn(paneTipLike("x"))', '<TipText md={desc} />']) assert.equal(one(code), false, code);
+    for (const code of ['cursorTipOn("ours")', 'cursorTipOn(`ours`)', 'cursorTipOn(on ? "a" : "b")', 'cursorTipOn(<>{label}</>)', 'cursorTipOn(paneTip(x))',
+        '<TipText md="**ours**" />']) assert.equal(one(code), true, code);
+});
+
+// --- markdown outside a tooltip: each file that draws text with mdInline is named ---
+
+test("mdInline is called only in the named files, as many times as named", () => {
+    const found = new Map();
+    for (const f of sources()) {
+        const rel = path.relative(ROOT, f).split(path.sep).join("/");
+        if (rel === "src/sidebar/format.ts") continue;   // where it is defined
+        const n = scan(rel, fs.readFileSync(f, "utf8")).mdInline;
+        if (n) found.set(rel, n);
+    }
+    assert.deepEqual(Object.fromEntries(found), Object.fromEntries([...MDINLINE_SITES].map(([f, [n]]) => [f, n])),
+        "a new mdInline site on text that is not ours is a tooltip's defect in another place: draw it as text, or name it here with why");
+});

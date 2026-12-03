@@ -10,7 +10,7 @@ import { signal } from "@preact/signals";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { SessionKey, SessionSummary } from "../session/session-host";
 import { services } from "../sidebar/services";
-import { cursorTipOn, Dot, Stamp } from "../sidebar/ui-kit";
+import { cursorTipOn, cursorTipPlain, Dot, Stamp } from "../sidebar/ui-kit";
 import { fmtDur } from "../sidebar/timestamps";
 import { truncate } from "../sidebar/format";
 import { Dialog } from "../sidebar/dialog";
@@ -123,7 +123,7 @@ export function TaskRowView({ row, now, skewMs = 0, unconfirmed = false, onStop,
     return (
         <li class={`task-row st-${r.status}`} data-task={r.id}>
             <Dot status={dot.status} warn={dot.warn} />
-            <span class="task-tool" {...cursorTipOn(LIFETIME_WORDS[r.lifetime])}>{tool}</span>
+            <span class="task-tool" {...cursorTipPlain(LIFETIME_WORDS[r.lifetime])}>{tool}</span>
             {/* MODEL-WRITTEN: a text node, never HTML or a link (task-rows.ts, `summary`). */}
             {/* The tip as a TEXT NODE: a string tip goes through `mdInline`, which would draw the model's link as a link. */}
             <span class="task-sum" {...cursorTipOn(<>{r.summary}</>)}>{r.summary}</span>
@@ -133,11 +133,11 @@ export function TaskRowView({ row, now, skewMs = 0, unconfirmed = false, onStop,
             {onOpenSession
                 ? <button type="button" class="chat-link task-owner" onClick={onOpenSession} {...cursorTipOn("Opens the session (a step has no address yet)")}>{owner}</button>
                 : <span class="task-owner">{owner}</span>}
-            {r.lifetime === "survives" ? <span class="task-mark task-survives" aria-label={LIFETIME_WORDS.survives} {...cursorTipOn(LIFETIME_WORDS.survives)}><IconDevice /></span> : null}
+            {r.lifetime === "survives" ? <span class="task-mark task-survives" aria-label={LIFETIME_WORDS.survives} {...cursorTipPlain(LIFETIME_WORDS.survives)}><IconDevice /></span> : null}
             {r.waiting ? <span class="task-mark task-waiting">Result not read yet</span> : null}
             {r.status === "running" && onStop
                 ? <button type="button" class="tt hbtn task-stop" aria-label={`Stop ${tool}`} aria-description={STOP_COST_WORDS[r.stopCost]}
-                    {...cursorTipOn(`Stop. ${STOP_COST_WORDS[r.stopCost]}`)} onClick={() => onStop(row)}><IconStop /></button>
+                    {...cursorTipPlain(`Stop. ${STOP_COST_WORDS[r.stopCost]}`)} onClick={() => onStop(row)}><IconStop /></button>
                 : null}
         </li>
     );

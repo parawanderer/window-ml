@@ -85,7 +85,7 @@ export function BenchDrawer() {
 export function BenchVer() {
     const env = benchEnv.value;
     if (!env) return null;
-    return <span class="bench-ver" {...cursorTipOn(`Python ${env.python} on Pyodide ${env.pyodide}. Open **environment** for the packages.`)}>py {env.python}</span>;
+    return <span class="bench-ver" {...cursorTipOn(<>Python {env.python} on Pyodide {env.pyodide}. Open <strong>environment</strong> for the packages.</>)}>py {env.python}</span>;
 }
 
 /** The variables the bench is KEEPING between runs, and the one control that clears them. Beside the packages because both answer "what is in this sandbox", and a person who reaches for a

@@ -5,7 +5,7 @@ import { useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { IconChevron, IconCopy } from "../icons";
 import { fmtAge } from "../timestamps";
-import { TipText, cursorTipOn, openCtxMenu, type CtxItem } from "../ui-kit";
+import { cursorTipOn, cursorTipPlain, openCtxMenu, type CtxItem } from "../ui-kit";
 import { copyText } from "../copy-hash";
 import { HoverCard } from "../hover-card";
 
@@ -97,9 +97,9 @@ export interface JsonSchemaNode { description?: string; properties?: Record<stri
 export function JtKey({ name: raw, desc, unknown }: { name: string; desc?: string; unknown?: boolean }) {
     const name = keyLabel(raw);
     if (unknown) return <span class="tt jt-key jt-key-unknown" tabIndex={0}><span class="jt-key-text hljs-attr">{name}</span>:<span class="tt-pop left" role="tooltip">Not in this tool's parameter schema — likely a hallucinated argument, so the tool will ignore it or error.</span></span>;
-    // The description comes from the tool's own JSON Schema, which is written in markdown — backticked
-    // identifiers, mostly. Printed raw it showed the backticks, which reads as a rendering that gave up.
-    if (desc) return <span class="tt jt-key jt-key-doc" tabIndex={0}><span class="jt-key-text hljs-attr">"<span class="jt-key-name">{name.slice(1, -1)}</span>"</span>:<span class="tt-pop left" role="tooltip"><TipText md={desc} /></span></span>;
+    // The description comes from the tool's own JSON Schema, which may be a server's or a site's (a server-bundle tool,
+    // a site's registered tool), and nothing here says which: drawn as text (ruling 160), backticks and all.
+    if (desc) return <span class="tt jt-key jt-key-doc" tabIndex={0}><span class="jt-key-text hljs-attr">"<span class="jt-key-name">{name.slice(1, -1)}</span>"</span>:<span class="tt-pop left" role="tooltip"><span>{desc}</span></span></span>;
     return <span class="jt-key"><span class="jt-key-text hljs-attr">{name}</span>:</span>;
 }
 /** A key as the tree prints it: always quoted as a JSON string, so every key reads the same and one with a space,
@@ -173,7 +173,7 @@ export function JsonNode({ k, v, depth = 0, defaultOpen, schema, desc, unknown, 
             {label != null ? <span class="tri jt-tri-space" aria-hidden="true"><IconChevron /></span> : null}
             {label ?? (k != null ? <JtKey name={k} desc={desc} unknown={unknown} /> : null)}
             {times && isTimeField(k, v)
-                ? <span class="jt-val jt-number jt-time" {...cursorTipOn(`${new Date(v).toISOString()} (${v})`)}>{timeLabel(v)}{sep}</span>
+                ? <span class="jt-val jt-number jt-time" {...cursorTipPlain(`${new Date(v).toISOString()} (${v})`)}>{timeLabel(v)}{sep}</span>
                 : typeof v === "string"
                     ? <StrLeaf s={v} cls={`jt-val jt-${t} ${HLJS_OF[t] ?? ""}`} sep={sep} allOpen={allOpen} />
                     // highlight.js draws `true`, `false` and `null` as a literal WRAPPING a keyword, and a theme colours the inner one

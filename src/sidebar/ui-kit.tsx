@@ -298,11 +298,10 @@ export function CursorRule({ frac, label, snapped = false }: { frac: number; lab
 export const cursorTip = signal<{ x: number; y: number; text?: string; node?: ComponentChildren } | null>(null);
 
 /** Handlers for a trigger. Spread onto the element that should show `text` while the pointer is over it. */
-/** Tooltip PROSE that came from data — a JSON Schema's `description`, a tool result, a model's own text.
- *  Rendered as markdown for the same reason the cursor tip renders a string that way: our parameter docs are
- *  full of backticked identifiers (`@tool:abc1234`, `pd.read_csv`), and showing the backticks is the tell
- *  that something is being printed rather than rendered. It escapes, so text we did not author cannot
- *  inject markup. Our OWN tooltips stay JSX children and need none of this. */
+/** Tooltip PROSE we wrote, rendered as markdown (`code`, **bold**, $math$). For OUR OWN words only (ruling 160): text
+ *  from outside — a tool's or a server's schema, a page, a model, a name someone typed — goes in as a text node
+ *  (`<span>{text}</span>`), since markdown would make its links live and its formatting ours. It escapes HTML, but a
+ *  link it draws is a link. `tests/tooltip-text.test.mjs` enumerates every `md=` it is given. */
 export const TipText = ({ md }: { md: string }) => <span dangerouslySetInnerHTML={{ __html: mdInline(md) }} />;
 
 /** Attach the panel's cursor-following tooltip to an element.
@@ -310,13 +309,12 @@ export const TipText = ({ md }: { md: string }) => <span dangerouslySetInnerHTML
  *  `opts.delayMs` is the DELAYED mode: the tip appears only once the pointer has rested that long, and only when
  *  `opts.onlyIf(trigger)` is true at that moment (say, the text is cut off). The default is at once, always.
  *
- *  TWO RENDER MODES, told apart by the TYPE of what you pass, so there is one function and no way to pick
- *  the wrong one:
- *   · a STRING is markdown TEXT — escaped, then rendered inline (`code`, *emphasis*, $math$). This is the
- *     default because it is where content from OUTSIDE comes in: a JSON Schema's `description`, a tool
- *     result, a model's own prose. Treating a string as markup would make that an injection.
- *   · anything else is JSX — our own authored tooltip, with whatever structure it needs. Children, never an
- *     HTML string, so there is no way to hand this something unescaped by accident. */
+ *  TWO RENDER MODES, told apart by the TYPE of what you pass:
+ *   · a STRING is markdown TEXT, escaped, then rendered inline (`code`, *emphasis*, $math$, links). For OUR OWN
+ *     words only (ruling 160): a literal, or a constant we wrote. Text from outside (a page, a model, a tool or
+ *     server, a name or label someone typed) goes through {@link cursorTipPlain} or in a node: as markdown its
+ *     link would be live in the tip. `tests/tooltip-text.test.mjs` enumerates every argument.
+ *   · anything else is JSX, drawn as children: text inside it is text. */
 export const cursorTipOn = (content: string | ComponentChildren, opts?: { delayMs?: number; onlyIf?: (el: Element) => boolean }) => {
     const show = (el: Element | null, x: number, y: number): void => {
         cursorTip.value = typeof content === "string" ? { x, y, text: content } : { x, y, node: content };
@@ -360,6 +358,14 @@ export const cursorTipOn = (content: string | ComponentChildren, opts?: { delayM
         "data-tip": "",
     };
 };
+
+/** The panel's cursor tooltip for text from OUTSIDE (ruling 160): a page's, a model's, a tool's or a server's words, a
+ *  file or a site's name, a label someone typed. Drawn as a text node, never markdown, so a link in it is text.
+ *  {@link cursorTipOn} with a string is for our own words.
+ *  @param text the tip's text, shown as it is
+ *  @param opts as {@link cursorTipOn}'s
+ *  @returns the handlers to spread onto the trigger */
+export const cursorTipPlain = (text: string, opts?: { delayMs?: number; onlyIf?: (el: Element) => boolean }) => cursorTipOn(<>{text}</>, opts);
 /** The delayed mode's one pending tip: its trigger, its timer, and where the pointer last was over it. */
 let pendingEl: Element | null = null;
 let pendingTimer: ReturnType<typeof setTimeout> | undefined;

@@ -6,7 +6,7 @@
 // (background.ts).
 import { useEffect, useState } from "preact/hooks";
 import type { StoredLibrary } from "../../shell/stored-libraries";
-import { cursorTipOn } from "../ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../ui-kit";
 
 /** What the worker's `LIBRARIES` answers: the stored libraries, and after a remove how many sandboxes it restarted. */
 export interface LibrariesView { libraries: StoredLibrary[]; restarted?: number }
@@ -48,7 +48,7 @@ export function LibraryRow({ entry, onRemove }: { entry: StoredLibrary; onRemove
             <div class="pol-head">
                 <span class="pol-label"><code>import {entry.module}</code></span>
                 <span class="pol-tag">proposed by the model, approved by you</span>
-                <button class="perm-x" aria-label={`Remove the library ${entry.module}`} {...cursorTipOn(`Remove the library ${entry.module}`)} onClick={onRemove}>✕</button>
+                <button class="perm-x" aria-label={`Remove the library ${entry.module}`} {...cursorTipPlain(`Remove the library ${entry.module}`)} onClick={onRemove}>✕</button>
             </div>
             <div class="set-hint">A cell inside the dialect may use {libraryUses(entry)}.</div>
             <div class="set-hint">Read from {entry.path} on {new Date(entry.created).toLocaleString()} ({bytes} bytes, sha256 {entry.sha256.slice(0, 12)}). This is the source as it was then: a change to the file needs a new proposal.</div>
