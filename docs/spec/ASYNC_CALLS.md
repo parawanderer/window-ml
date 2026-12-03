@@ -386,7 +386,17 @@ lane's FINDINGS F1 to F6 and M1 to M7, quoted where a rule rests on one). Code: 
   verdict (M5); an error then is the terminate's. Verdicts and their texts: terminated, idle, not-confirmed, orphaned
   (`execCancelText`).
 - **The tail** is a worker ring of the call's console, `EXEC_TAIL_BYTES` (64 KiB, a placeholder), fed from the call's
-  live stream whether or not the run streams; scrubbed on read like every tail.
+  live stream ONLY while the run streams tool output; scrubbed on read like every tail. The design note fed it always;
+  built narrower because `tests/redteam-isolated.test.mjs` pins that the userScripts world is configured for messaging
+  only for a call that streams or asks the worker for a read, so a tail would have opened a channel a short exec does
+  not. With streaming off, `task tail` answers `EXEC_TAIL_ABSENT` and the console arrives with the result (`await`).
+- **A cancel the debugger does not confirm** (not-confirmed, orphaned) leaves the task `orphaned`, through `task cancel`
+  as through a page change or the turn's end; `TaskOutcome` gained the status for it.
+- **A Stop while it runs attached** never makes it a task, and refuses its served calls from then on; nothing is sent to
+  the page, which is armed only at a detach (row: "a Stop while an exec runs attached", `tests/exec-lease.test.mjs`).
+- **The release after the turn's end** waits on the cancels, and acts only if nothing used the debugger in the
+  meantime (`releaseDebuggerAfter`, sw-cdp.ts): a new turn that started inside the wait keeps its attachment (row: "a
+  new turn that uses the debugger inside the release's wait keeps it", `tests/cdp-exec-hold.test.mjs`).
 - **The lifetimes list** gains "An exec task: until you answer, the page changes, or 5 min" (`lifetimesClause`).
 - **What a page sees**: `docs/dev/detection-surface.md`, row 29.
 

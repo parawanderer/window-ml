@@ -36,7 +36,7 @@ import { externalSheetIds, clipOut, isCurrentPage } from "../dom/dom";
 import { sealedDescribe } from "../tools/tools";
 import { extractGrants, fetchUrlLiterals, tabGrantsForCall } from "./grant-extract";
 import { parseInfo } from "../resource/resource-capacity";
-import { cdpClick, cdpShadowResolve, cdpKeyType, cdpEval, hasDebuggerPermission, releaseDebugger } from "./sw-cdp";
+import { cdpClick, cdpShadowResolve, cdpKeyType, cdpEval, hasDebuggerPermission, releaseDebugger, releaseDebuggerAfter } from "./sw-cdp";
 import { grantsFor, dropCallGrants, serverToolKey, pendingApprovals, grantCredFetch, grantOnceFetch, consentFetch, fetchConsent, resolveApproval } from "./sw-consent";
 import { settingBeforeCard, settingCard, settingFacts, settingMeasureDeps, holdSettingChange, releaseSettingChange, noteSettingDeclined, watchSetting, settingEntries, settingChangedElsewhere, type SettingChange } from "./sw-change-setting";
 import { ASK_POLICY_CAUSE, BROKEN_POLICY_CAUSE, navOnlyWhy, startLeftWhy, judgeCall, fetchFacts, navigateFacts, actFacts, noteAct, dropActs, actsOf, rememberFetchUrls, withPolicies, addRunPolicy, askWhyOf, askedByPolicy, withoutAsked, takeArchiveNotice } from "./sw-policies";
@@ -183,17 +183,15 @@ async function documentOn(tabId: number): Promise<string | undefined> {
 /**
  * The turn's end for its exec tasks and the debugger: a detached exec of the run is cancelled through the debugger first
  * (sw-exec-task.ts; its cancel pauses and terminates over the attachment), then the attachment is released, which also
- * drops an enable still pending. Bounded: past {@link EXEC_CANCEL_BOUND_MS} it is released anyway. With no such task the
- * release is immediate, as before.
+ * drops an enable still pending. Bounded: past {@link EXEC_CANCEL_BOUND_MS} it is released anyway, unless a new turn used
+ * the debugger in the meantime. With no such task the release is immediate, as before.
  * @param runId the run whose turn ended
  * @param tabId its tab
  */
 function endTurnTasksThenRelease(runId: string, tabId: number): void {
     if (!turnTasksRunning(runId)) { releaseDebugger(tabId); return; }
-    let released = false;
-    const release = () => { if (!released) { released = true; releaseDebugger(tabId); } };
-    setTimeout(release, EXEC_CANCEL_BOUND_MS);
-    void endTurnTasks(runId).catch(() => { /* the release follows */ }).finally(release);
+    // Not released if a new turn used the debugger meanwhile: the attachment is then that turn's (releaseDebuggerAfter).
+    releaseDebuggerAfter(tabId, endTurnTasks(runId), EXEC_CANCEL_BOUND_MS);
 }
 
 /** A thrown value as an execution-log `key`: its message, bounded; never a throw of its own (a value whose conversion

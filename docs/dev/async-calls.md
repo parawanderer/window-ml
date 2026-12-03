@@ -156,11 +156,16 @@ rules and the measurements behind them: docs/spec/ASYNC_CALLS.md, "Mode 1 on `ex
 - Only the isolated routes are leased; a page's-world exec gets `EXEC_EXPECT_IGNORED_NOTE` when it was given an estimate,
   and `withoutWorld` drops `expect_ms` with `world` before anything goes to the page. `withExecLease` adds the parameter
   and the description's sentence beside `withExecWorld`, so only a run the worker drives is told of either.
-- The lease gives the run its controls (`ExecLeaseCtl`): the console tap (the tail ring, and the step's sink only while
-  attached), `guard` over the call's server (every served call refused once a cancel began), `inner` around each `ml.sh`
+- The lease gives the run its controls (`ExecLeaseCtl`): the console tap, present only while the run streams tool output
+  (the tail ring, and the step's sink only while attached; `redteam-isolated` pins that a call opens no messaging or
+  binding it would not otherwise, so with streaming off `task tail` answers `EXEC_TAIL_ABSENT`), `guard` over the call's server (every served call refused once a cancel began), `inner` around each `ml.sh`
   call (its time is not charged), the sourceURL tag, and `onContext` for the CDP world.
 - The task is `pageBound` and `turnBound`. `settle` calls `endTurnTasksThenRelease`: with a turn-bound task running it
-  cancels first and releases the debugger after (at most `EXEC_CANCEL_BOUND_MS`), otherwise it releases at once as before.
+  cancels first and releases the debugger after (at most `EXEC_CANCEL_BOUND_MS`, through `releaseDebuggerAfter`, which
+  leaves the attachment alone when anything called `ensureDebuggerAttached` meanwhile: a new turn's), otherwise it
+  releases at once as before. A Stop while the exec is still attached sets the guard, so its served calls fail, and the
+  lease never detaches once the turn's inbox is gone. A cancel verdict of not-confirmed or orphaned settles the task
+  `orphaned` (`confirmedVerdict`).
   `endTurnTasks` and `cancelPageTasks` CLAIM the task before they cancel it, and `finish` drops an executor's own end on
   a claimed task: an exec's cancel settles its task at once, and that end would otherwise park a result with no turn
   live and start a turn.

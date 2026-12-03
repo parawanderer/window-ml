@@ -17,7 +17,7 @@
 import { detachTask, type TaskExecutor, type TaskOutcome } from "./sw-tasks";
 import { CDP_EXEC_CAP_MS, ensureDebuggerAttached, holdDebugger, touchDebugger } from "./sw-cdp";
 import { recordRunLog } from "./sw-run-log";
-import { runInboxes } from "./sw-runs";
+import { runControllers, runInboxes } from "./sw-runs";
 import { forModel } from "./sw-scrub";
 import { shiftCuts, type RedactionCut } from "../secret-registry";
 import { OUTPUT_CAP } from "../contract/contract-pointers";
@@ -311,8 +311,15 @@ export interface ExecLeaseCtl {
 /** What the tool call answers once its exec detached: the spec's shape and the sentence the model reads. */
 export interface ExecDetached { detached: { id: string; elapsedMs: number; tail: string; text: string; redactions?: RedactionCut[] } }
 
+/**
+ * Whether a verdict confirms the task ended as far as the model is concerned: stopped, or idle with its calls refused. A
+ * stop sent and not confirmed, or nothing sent, leaves it `orphaned`.
+ * @param v the verdict
+ */
+export const confirmedVerdict = (v: ExecVerdict): boolean => v === "terminated" || v === "idle";
+
 /** What `task tail` answers for an exec whose run does not stream tool output: its console never reaches the worker. */
-export const EXEC_TAIL_ABSENT = "Its console reaches the worker only while tool output streams, which is off in this run, so it cannot be read before it ends.";
+export const EXEC_TAIL_ABSENT = "Its console reaches the worker only while tool output streams, which is off in this run, so it cannot be read before it ends; await the task for its output.";
 
 /** The sentence a cancelled exec's served call reads. */
 const REFUSED = "This exec's task was cancelled, so its ml.* calls now fail.";
@@ -357,7 +364,7 @@ export function leaseExec<R>(o: LeasedExec<R>): Promise<R | ExecDetached> {
     let detached = false, ended = false, cancelling = false;
     let contextId: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let settleTask: ((x: { ok: R } | { err: unknown } | { cancelled: string }) => void) | undefined;
+    let settleTask: ((x: { ok: R } | { err: unknown } | { cancelled: string; confirmed: boolean }) => void) | undefined;
     return new Promise<R | ExecDetached>((resolve, reject) => {
         const charged = (): number => Date.now() - t0 - innerMs - (innerOpen ? Date.now() - innerSince : 0);
         const check = (): void => {
@@ -381,12 +388,14 @@ export function leaseExec<R>(o: LeasedExec<R>): Promise<R | ExecDetached> {
         };
         const detach = async (): Promise<void> => {
             detached = true;
+            signal?.removeEventListener("abort", onAbort);
             const arm = o.canDebug ? armExecTask(o.tabId) : null;
             let capTimer: ReturnType<typeof setTimeout> | undefined;
             let cancel: Promise<{ verdict: ExecVerdict; text: string }> | undefined;
             const settled = new Promise<TaskOutcome>((done) => {
                 settleTask = (x) => {
-                    if ("cancelled" in x) { done({ status: "cancelled", text: x.cancelled, result: null }); return; }
+                    // A cancel the debugger did not confirm leaves the task orphaned: it may still be running (rule 3).
+                    if ("cancelled" in x) { done({ status: x.confirmed ? "cancelled" : "orphaned", text: x.cancelled, result: null }); return; }
                     if ("err" in x) { done({ status: cancelling ? "cancelled" : "failed", text: `exec failed: ${(x.err as Error)?.message || String(x.err)}`, result: null }); return; }
                     done(o.late(x.ok));
                 };
@@ -397,14 +406,14 @@ export function leaseExec<R>(o: LeasedExec<R>): Promise<R | ExecDetached> {
                 cancelling = true;
                 const c = await cancelExecTask(o.tabId, { tag, ...(contextId !== undefined ? { contextId } : {}) });
                 // A real result that came within the verify window wins (measured M5); an error then is the terminate's.
-                if (!ended) settleTask?.({ cancelled: why === "cap" ? execCapText(id, c.verdict) : c.text });
+                if (!ended) settleTask?.({ cancelled: why === "cap" ? execCapText(id, c.verdict) : c.text, confirmed: confirmedVerdict(c.verdict) });
                 recordRunLog(o.runId, { level: "warn", subsystem: "exec", kind: "cancelled", reason: c.verdict, ms: Date.now() - t0, detail: { id, why } });
                 return c;
             })());
             const exec: TaskExecutor = {
                 pageBound: true,   // it runs in the page's document
                 turnBound: true,   // it holds the debugger: the turn's end cancels it (rule 4)
-                cancel: async () => { const c = await cancelOnce("asked"); return { confirmed: c.verdict === "terminated" || c.verdict === "idle", text: c.text }; },
+                cancel: async () => { const c = await cancelOnce("asked"); return { confirmed: confirmedVerdict(c.verdict), text: c.text }; },
                 tail: (n) => (o.onStream ? tail.lines(n, OUTPUT_CAP.exec.default) : null),
                 tailAbsent: EXEC_TAIL_ABSENT,
                 settled,
@@ -420,10 +429,16 @@ export function leaseExec<R>(o: LeasedExec<R>): Promise<R | ExecDetached> {
             resolve({ detached: { id, elapsedMs: Date.now() - t0, tail: shown, text, ...(redactions.length ? { redactions } : {}) } });
         };
         timer = setTimeout(check, leaseMs);
+        // A Stop while it runs attached: it never becomes a task (the turn is over, `check`), and its served calls are
+        // refused from then on. Nothing is sent to the page: the domain is armed only at the detach.
+        const signal = runControllers.get(o.runId)?.signal;
+        const onAbort = (): void => { if (!detached) cancelling = true; };
+        signal?.addEventListener("abort", onAbort, { once: true });
         let call: Promise<R>;
         try { call = o.run(ctl); } catch (e) { call = Promise.reject(e); }
         call.then((r) => ({ ok: r }), (err) => ({ err })).then((x) => {
             if (timer) clearTimeout(timer);
+            signal?.removeEventListener("abort", onAbort);
             if (!detached) { ended = true; if ("ok" in x) resolve(x.ok); else reject(x.err); return; }
             // Detached: a cancel under way keeps its verdict unless the script really returned (a terminated script's call
             // ends in an error, or in nothing at all).

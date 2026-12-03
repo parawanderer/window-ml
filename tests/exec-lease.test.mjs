@@ -61,7 +61,7 @@ globalThis.chrome = {
 const X = await import("../src/sw/sw-exec-task.ts");
 const { leaseExec, execDetachedText, execCancelText, execCapText, withExecLease, EXEC_EXPECT_IGNORED_NOTE, EXEC_DETACH_DESC, EXEC_EXPECT_PARAM, EXEC_LEASE_MS, EXEC_LEASE_MAX_MS, EXEC_DETACHED_MAX_MS, ExecTail } = X;
 const { taskAction, endTurnTasks, turnTasksRunning, cancelPageTasks, openTasks, closeTurnTasks, dropAllTaskMemory } = await import("../src/sw/sw-tasks.ts");
-const { runInboxes } = await import("../src/sw/sw-runs.ts");
+const { runInboxes, runControllers } = await import("../src/sw/sw-runs.ts");
 const { withoutWorld } = await import("../src/sw/exec-routing.ts");
 const { offersTask } = await import("../src/tools/task-tool.ts");
 const { lifetimesClause } = await import("../src/agent/prompts.ts");
@@ -179,10 +179,17 @@ test("past its lease it detaches: the answer names the task, the console so far,
     assert.ok(methods().includes("Debugger.disable"), "disarmed when it ended");
 });
 
-test("an exec whose turn ended while it ran attached (a Stop) never detaches into a task nothing would end", T, async () => {
+test("a Stop while an exec runs attached: it never detaches into a task nothing would end, and its served calls are refused", T, async () => {
     const { runId, tabId } = fresh();
+    const ctl = new AbortController();
+    runControllers.set(runId, ctl);
     const x = leased({ runId, tabId, expectMs: 40 });
+    const served = x.ctl().guard(async () => ({ ok: "read" }));
+    ctl.abort();
+    runControllers.delete(runId);
     runInboxes.delete(runId);
+    assert.deepEqual(await served({}), { error: "This exec's task was cancelled, so its ml.* calls now fail." });
+    assert.deepEqual(methods(), [], "nothing sent to the page: it was never armed");
     await wait(80);
     assert.equal(turnTasksRunning(runId), false);
     x.settle({ result: "late" });
@@ -233,6 +240,8 @@ test("unarmed (no debugger allowed), a cancel sends nothing and says the exec is
     assert.equal(await taskAction(runId, { op: "cancel", id: r.detached.id }), `task ${r.detached.id}: ${execCancelText("orphaned")}`);
     assert.deepEqual(methods(), [], "no pause, no terminate: an unanswered terminate lands on whoever runs next");
     assert.deepEqual(await served({}), { error: "This exec's task was cancelled, so its ml.* calls now fail." });
+    await wait(20);
+    assert.match(runInboxes.get(runId).queue[0].text, new RegExp(`^\\[task ${r.detached.id} orphaned after \\d+ s: It is no longer awaited`), "an unconfirmed cancel leaves it orphaned, not cancelled");
 });
 
 test("an enable still pending (the thread was busy at the detach): the cancel is 'orphaned' and sends no terminate", T, async () => {

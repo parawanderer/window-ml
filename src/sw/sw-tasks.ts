@@ -30,7 +30,8 @@ type AwaitAnswer = Omit<TaskOutcome, "status"> & { status: TaskOutcome["status"]
 
 /** How a task ended, as its executor reports it: the text the model reads (scrubbed here) and the result's pointer. */
 export interface TaskOutcome {
-    status: "done" | "failed" | "cancelled";
+    /** `orphaned`: a cancel the executor did not confirm ended it, and it may still be running (a detached exec's). */
+    status: "done" | "failed" | "cancelled" | "orphaned";
     /** The result as the call would have returned it, already capped by the executor. */
     text: string;
     /** An `@tool:` pointer to the full result, when there is one. */
@@ -546,7 +547,9 @@ async function finish(runId: string, t: Task, o: TaskOutcome): Promise<void> {
     if (cuts.length) t.cuts = cuts;
     if (value) { t.value = value; t.chars = whole!.length; }
     if (o.image) t.image = o.image;
-    recordRunLog(runId, { ...(o.status === "done" ? {} : { level: "warn" as const }), subsystem: "task", kind: "ended", reason: o.status, ms: Date.now() - t.startedMs, detail: { id: t.id, tool: t.tool } });
+    // An orphan is recorded as the page change's and the run's end record theirs: the cancel was not confirmed.
+    if (o.status === "orphaned") recordRunLog(runId, { level: "warn", subsystem: "task", kind: "orphaned", reason: "cancel", ms: Date.now() - t.startedMs, detail: { id: t.id, tool: t.tool } });
+    else recordRunLog(runId, { ...(o.status === "done" ? {} : { level: "warn" as const }), subsystem: "task", kind: "ended", reason: o.status, ms: Date.now() - t.startedMs, detail: { id: t.id, tool: t.tool } });
     // The run ended first (release, archive, delete): no task is left to finish, and nothing starts.
     if (tasks.get(runId)?.get(t.id) !== t) { recordRunLog(runId, { subsystem: "task", kind: "dropped", reason: "run-ended", detail: { id: t.id, tool: t.tool } }); return; }
     if (t.waiter) { const w = t.waiter; t.waiter = undefined; t.delivered = true; persist(runId); w({ ...o, text: t.text, cuts: t.cuts }); return; }

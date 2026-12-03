@@ -258,3 +258,29 @@ test("releaseDebugger drops a hold that was never released: a later attachment's
     await tick(100);
     assert.deepEqual(detaches, [113, 113]);
 });
+
+// --- a turn's end that waits on its exec tasks before it releases ---
+
+test("a release that waits on a turn's exec cancels detaches when they end, if nothing used the debugger meanwhile", async () => {
+    const { detaches, ensureDebuggerAttached, releaseDebuggerAfter } = await setup(114);
+    await ensureDebuggerAttached(114);
+    let end;
+    releaseDebuggerAfter(114, new Promise((r) => { end = r; }), 2700);
+    await tick(1000);
+    assert.deepEqual(detaches, [], "not while the cancels run");
+    end();
+    await flush();
+    assert.deepEqual(detaches, [114]);
+});
+
+test("a new turn that uses the debugger inside the release's wait keeps it: the bound passes and nothing detaches under it", async () => {
+    const { detaches, ensureDebuggerAttached, holdDebugger, releaseDebuggerAfter } = await setup(115);
+    await ensureDebuggerAttached(115);
+    releaseDebuggerAfter(115, new Promise(() => {}), 2700);   // a cancel that never answers
+    await tick(500);
+    await ensureDebuggerAttached(115);   // the next turn's exec, on the same attachment
+    const release = holdDebugger(115);
+    await tick(2500);
+    assert.deepEqual(detaches, [], "the old turn's release left the new turn's debugger alone");
+    release();
+});
