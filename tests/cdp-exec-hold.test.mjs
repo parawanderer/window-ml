@@ -219,3 +219,42 @@ test("an isolated exec over CDP whose evaluate rejects still releases its hold",
     await tick(20_000);
     assert.deepEqual(detaches, [110]);
 });
+
+// --- what releases a hold ---
+
+test("a cdpEval that returns early because the main world is not found releases its hold: the idle detach follows 20 s later, not before", async () => {
+    const { detaches, cdpEval } = await setup(111);
+    const send = globalThis.chrome.debugger.sendCommand;
+    globalThis.chrome.debugger.sendCommand = async (target, method, ...rest) => method === "Page.getFrameTree" ? {} : send(target, method, ...rest);   // no top frame, so no context
+    const r = await cdpEval(111, "doc-7", "1+1");
+    assert.match(r.error, /main world could not be found/);
+    await tick(19_900);
+    assert.equal(detaches.length, 0);
+    await tick(100);
+    assert.deepEqual(detaches, [111]);
+});
+
+test("a cdpEval that returns early because the page navigated releases its hold: the idle detach follows 20 s later, not before", async () => {
+    const { detaches, cdpEval } = await setup(112);
+    const r = await cdpEval(112, "doc-OLD", "1+1");   // the frame now holds doc-7
+    assert.match(r.error, /page navigated before it started/);
+    await tick(19_900);
+    assert.equal(detaches.length, 0);
+    await tick(100);
+    assert.deepEqual(detaches, [112]);
+});
+
+test("releaseDebugger drops a hold that was never released: a later attachment's touch still arms the idle detach", async () => {
+    const { detaches, ensureDebuggerAttached, holdDebugger, releaseDebugger, touchDebugger } = await setup(113);
+    await ensureDebuggerAttached(113);
+    holdDebugger(113);   // never released
+    releaseDebugger(113);
+    await flush();
+    assert.deepEqual(detaches, [113]);
+    await ensureDebuggerAttached(113);
+    touchDebugger(113);
+    await tick(19_900);
+    assert.deepEqual(detaches, [113]);
+    await tick(100);
+    assert.deepEqual(detaches, [113, 113]);
+});
