@@ -83,8 +83,13 @@ test("a GitHub token is scrubbed by its shape with no config at all, since the w
         const out = scrubSecrets(`token: ${t}\n`, none);
         assert.equal(out, "token: [a GitHub token]\n", t);
     }
+    // No word boundary on either side: a letter, digit or "_" glued before the prefix or after the body no longer lets
+    // the token through (the glued-token repair; this row asserted `xgho_<36>` was NOT a token before it).
+    for (const [glued, want] of [[`xgho_${"a".repeat(36)}`, "x[a GitHub token]"], [`7ghp_${"Z".repeat(36)}`, "7[a GitHub token]"],
+        [`_ghs_${"9".repeat(36)}`, "_[a GitHub token]"], [`ghp_${"Z".repeat(36)}_backup`, "[a GitHub token]_backup"]])
+        assert.equal(scrubSecrets(glued, none), want, glued);
     // gh's own masked form, a prefix in prose and a short look-alike are not tokens
-    for (const t of ["Token: gho_************************************", "a ghp_ prefix", `gho_${"a".repeat(35)}`, `xgho_${"a".repeat(36)}`])
+    for (const t of ["Token: gho_************************************", "a ghp_ prefix", `gho_${"a".repeat(35)}`])
         assert.equal(scrubSecrets(t, none), t, t);
 });
 
@@ -373,4 +378,31 @@ test("model: a resumed history written before the scrub (a raw URL in a tool res
     assert.ok(res.data, JSON.stringify(res).slice(0, 300));
     assert.ok(sent.length, "the model was called");
     assert.deepEqual(leaksIn(sent), [], sent[0].slice(0, 600));
+});
+
+// --- the crossings: which scrub each one calls ---
+
+test("no crossing composes the scrub in sequence, and scrubSecrets alone runs only where named", async () => {
+    // SECRET_HANDLES.md, "One scan of the raw text": `scrubRegistry(scrubSecrets(…))` read the token's and the config's
+    // output, so a value whose end was a token's front showed its front. Every crossing that sees tool output scans once
+    // (`scrubAll`, through forModel, forPage, forStored, forModelMessages; `scrubRange` for an ml.sh.read range).
+    // `scrubSecrets` alone stays in two places, each named: its own module (`scrubErrors`, which no worker path calls
+    // today) and the dropped-namespace record (session-store.ts `nsText`: Python names and a reason, no tool output).
+    const { readdirSync, readFileSync, statSync } = await import("node:fs");
+    const { join, relative } = await import("node:path");
+    const root = new URL("../", import.meta.url).pathname;
+    const files = [];
+    const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); if (statSync(p).isDirectory()) walk(p); else if (/\.tsx?$/.test(f) && !f.endsWith(".gen.ts")) files.push(p); } };
+    walk(join(root, "src"));
+    const allowed = new Map([["src/secret-scrub.ts", 2], ["src/session/session-store.ts", 1]]);
+    const seen = new Map();
+    for (const p of files) {
+        const text = readFileSync(p, "utf8");
+        const rel = relative(root, p);
+        assert.ok(!/scrubRegistry\(\s*scrubSecrets\(/.test(text), `${rel} composes scrubRegistry(scrubSecrets(…))`);
+        assert.ok(!/scrubSecrets\(\s*scrubRegistry\(/.test(text), `${rel} composes scrubSecrets(scrubRegistry(…))`);
+        const calls = [...text.matchAll(/\bscrubSecrets\(/g)].length;
+        if (calls) seen.set(rel, calls);
+    }
+    assert.deepEqual(Object.fromEntries(seen), Object.fromEntries(allowed), "a new scrubSecrets call: route tool output through scrubAll (sw-scrub.ts), or name it here with why");
 });

@@ -16,7 +16,8 @@ const DIST = path.join(__dirname, "../dist");
  * The popup in jsdom, its active tab at `tabUrl`.
  * @param {{ tabUrl?: string, site?: object, startAsks?: (payload: object) => object }} opts the current tab's URL, the
  *   worker's SITE_ACCESS answer for its origin, and its START_ASKS answer (`data`) for a payload (default: nothing waits)
- * @returns the window, the document, the sync store, what the popup sent, whether it closed, and a flush
+ * @returns the window, the document, the sync store, what the popup sent, whether it closed, a flush, and a way to report a
+ *   sync-storage change made elsewhere
  */
 async function loadPopup({ tabUrl = "https://site.example/page", site = { decision: "unknown" }, startAsks = () => ({ asks: [] }), accessRequests = () => ({ requests: [] }) } = {}) {
     const html = fs.readFileSync(path.join(DIST, "popup.html"), "utf8").replace(/<script[^>]*src=[^>]*><\/script>/g, "");
@@ -24,6 +25,7 @@ async function loadPopup({ tabUrl = "https://site.example/page", site = { decisi
     const win = dom.window;
     const syncStore = {};
     const sent = [];
+    const changeListeners = [];
     win.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
     win.chrome = {
         runtime: {
@@ -42,7 +44,7 @@ async function loadPopup({ tabUrl = "https://site.example/page", site = { decisi
         storage: {
             sync: { get: async (d) => ({ ...(typeof d === "object" && d ? d : {}), ...syncStore }), set: async (o) => { Object.assign(syncStore, structuredClone(o)); } },
             local: { get: async (d) => ({ ...(d || {}) }), set: async () => {} },
-            onChanged: { addListener() {}, removeListener() {} },
+            onChanged: { addListener(fn) { changeListeners.push(fn); }, removeListener() {} },
         },
         permissions: { contains: (_o, cb) => cb?.(false), getAll: async () => ({ origins: [] }), request: async () => false, remove: async () => true },
         tabs: { query: async () => [{ id: 1, url: tabUrl }], create: async () => ({}), update: async () => ({}) },
@@ -54,7 +56,9 @@ async function loadPopup({ tabUrl = "https://site.example/page", site = { decisi
     win.eval(fs.readFileSync(path.join(DIST, "popup.js"), "utf8"));
     const flush = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 10)); };
     await flush();
-    return { win, doc: win.document, syncStore, sent, closed, flush };
+    /** A change to sync storage made elsewhere (another panel saving), as the browser reports it. */
+    const changed = (changes) => { for (const fn of changeListeners) fn(changes, "sync"); };
+    return { win, doc: win.document, syncStore, sent, closed, flush, changed };
 }
 
 // --- the self-approval list is edited in DevTools Settings only ---
@@ -303,4 +307,25 @@ test("popup: the puzzle-piece button opens this extension's page in the browser,
     await p.flush();
     assert.deepEqual(opened, [{ url: "chrome://extensions/?id=test" }], "the details page for this extension id, in the browser's scheme");
     assert.equal(p.closed.value, true);
+});
+
+// --- the API key's eye (SecretInput's, in the popup's plain HTML) ---
+
+test("popup: the API key is hidden, its eye shows it and hides it again, and a key saved elsewhere is hidden again", async () => {
+    const p = await loadPopup();
+    const key = p.doc.getElementById("apiKey");
+    const eye = p.doc.getElementById("apiKeyEye");
+    assert.equal(key.type, "password");
+    assert.equal(eye.getAttribute("aria-pressed"), "false");
+    eye.click();
+    assert.equal(key.type, "text");
+    assert.equal(eye.getAttribute("aria-pressed"), "true");
+    assert.equal(eye.getAttribute("aria-label"), "Hide what is typed");
+    eye.click();
+    assert.equal(key.type, "password");
+    eye.click();
+    p.changed({ apiKey: { newValue: "sk-saved-elsewhere" } });
+    assert.equal(key.value, "sk-saved-elsewhere");
+    assert.equal(key.type, "password", "a key that changed from outside is hidden again");
+    assert.equal(eye.getAttribute("aria-pressed"), "false");
 });

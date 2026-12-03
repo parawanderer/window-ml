@@ -173,3 +173,36 @@ test("a title with markup stays text: a match inside it is bolded without parsin
     assert.equal(row.querySelector("img"), null, "no element from the title");
     assert.equal(row.querySelector(".cmp-model-row-name").textContent, "<img src=x onerror=1> [a](b) *shop*");
 });
+
+// --- "Detach from this tab" in the run card's menu (src/sidebar/card/card-detach.tsx) ---
+
+test("Detach from this tab sends the run's hash through detachRun and shows a queued sentence; an error shows as an error; absent service draws nothing", async () => {
+    const { DetachItem } = await import("../src/sidebar/card/card-detach.tsx");
+    const asked = [];
+    const mount = async (answer) => {
+        services.installServices({ ...ext, detachRun: async (hash) => { asked.push(hash); return answer; } });
+        let done = 0;
+        render(null, root());
+        render(h(DetachItem, { hash: "run9", onDone() { done++; } }), root());
+        await tick();
+        return { done: () => done, item: () => [...root().querySelectorAll("button")].find((b) => b.textContent === "Detach from this tab") };
+    };
+    const SENTENCE = "The session is running: it detaches when its current step ends.";
+    let m = await mount({ ok: true, queued: SENTENCE });
+    m.item().click(); await tick();
+    assert.deepEqual(asked, ["run9"]);
+    assert.ok(root().textContent.includes(SENTENCE));
+    assert.equal(root().querySelector(".card-cmp-err"), null);
+    assert.equal(m.done(), 0, "the menu stays up so the sentence can be read");
+    m = await mount({ error: "That run is not on this tab." });
+    m.item().click(); await tick();
+    assert.equal(root().querySelector(".card-cmp-err").textContent, "That run is not on this tab.");
+    m = await mount({ ok: true });
+    m.item().click(); await tick();
+    assert.equal(m.done(), 1);
+    services.installServices({ ...ext, detachRun: undefined });
+    render(null, root());
+    render(h(DetachItem, { hash: "run9", onDone() {} }), root());
+    await tick();
+    assert.equal(root().querySelector("button"), null);
+});

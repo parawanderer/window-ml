@@ -812,7 +812,7 @@ function PythonInRender({ d, live, failLine, ctx, failed }: { d: Extract<RenderD
                 through the other would couple them for the sake of one number. */}
             {(() => {
                 const blk = (
-                    <div class="code-block" data-cite="in" data-rev={rv} data-py-map={fmt.changed ? JSON.stringify(fmt.map) : undefined}
+                    <div class={`code-block${find.bar ? " finding" : ""}`} data-cite="in" data-rev={rv} data-py-map={fmt.changed ? JSON.stringify(fmt.map) : undefined}
                         ref={block} tabIndex={0} onKeyDown={find.onKey}>
                         {find.bar ? <div class="code-find">{find.bar}</div> : null}
                         {ctx ? <CodeTools ctx={ctx} lang="python" src={fmt.text} /> : null}
@@ -1739,7 +1739,7 @@ export function CodeRender({ d, failLine, ctx, failed }: { d: Extract<RenderDesc
                 notes={notesForBlock(ctx, rv)} />
     </>;
     return (
-        <div class="code-block" data-cite="in" data-rev={rv} data-py-map={map ? JSON.stringify(map) : undefined}
+        <div class={`code-block${find.bar ? " finding" : ""}`} data-cite="in" data-rev={rv} data-py-map={map ? JSON.stringify(map) : undefined}
             ref={block} tabIndex={0} onKeyDown={find.onKey}>
             {find.bar ? <div class="code-find">{find.bar}</div> : null}
             {/* The toolbar is positioned against its nearest positioned ancestor. On a revising call that has to be

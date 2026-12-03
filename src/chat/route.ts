@@ -11,15 +11,20 @@
 
 import type { SettingsAnchor, SettingsTab } from "./settings-page";
 import { PANEL_SECTIONS, PANEL_TABS, SETTING_PLACES, type PanelTab } from "../contract/contract-config";
+import { TASK_STATUSES, type TaskStatusName } from "./task-rows";
 
 /** The views a URL can name. */
-export type MainRoute = "search" | "settings" | "attention";
+export type MainRoute = "search" | "settings" | "attention" | "tasks";
 
 /** What a URL names: a session, or a main view (and, for settings, which tab and block), or one setting's row, or
  *  neither (the list). */
 export interface Route {
     session?: string;
+    /** With `session`: its summary page is open on this tab (`s/<runtime:hash>/summary/tasks`). */
+    summary?: SummaryTab;
     main?: MainRoute;
+    /** With `main: "tasks"`: the one status filter the address presets (`tasks/running`). */
+    status?: TaskStatusName;
     tab?: SettingsTab;
     anchor?: SettingsAnchor;
     /** Under the Extension tab: a tab of the extension's settings view (`settings/extension/advanced`). */
@@ -44,8 +49,18 @@ export function parseRoute(hash: string): Route {
     const legacy = /^#s=(.+)$/.exec(hash);
     if (legacy) return { session: decodeURIComponent(legacy[1]) };
     const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
-    if (parts[0] === "s" && parts[1]) return { session: decodeURIComponent(parts.slice(1).join("/")) };
+    // The key is ONE segment: `formatRoute` encodes it, so a key holding a "/" arrives as %2F. What may follow it is the
+    // summary page and its tab; a step's address (`s/<key>/step/<n>`, LINKS.md) would fit beside it the same way.
+    if (parts[0] === "s" && parts[1]) {
+        const session = decodeURIComponent(parts[1]);
+        if (parts[2] !== "summary") return { session };
+        return { session, summary: SUMMARY_TABS.find((t) => t === parts[3]) ?? "summary" };
+    }
     if (parts[0] === "search" || parts[0] === "attention") return { main: parts[0] };
+    if (parts[0] === "tasks") {
+        const status = TASK_STATUSES.find((x) => x === parts[1]);
+        return status ? { main: "tasks", status } : { main: "tasks" };
+    }
     if (parts[0] === "settings") {
         const tab = TABS.find((t) => t === parts[1]);
         if (!tab) return { main: "settings" };
@@ -69,8 +84,19 @@ export function formatRoute(r: Route): string {
         return r.section && PANEL_SECTIONS[r.panelTab].includes(r.section)
             ? `#/settings/${r.tab}/${r.panelTab}/${r.section}` : `#/settings/${r.tab}/${r.panelTab}`;
     }
+    if (r.main === "tasks") return r.status && TASK_STATUSES.includes(r.status) ? `#/tasks/${r.status}` : "#/tasks";
     if (r.main) return `#/${r.main}`;
     if (r.setting && isSettingKey(r.setting)) return `#/setting/${r.setting}`;
+    if (r.session && r.summary) {
+        const tab = SUMMARY_TABS.includes(r.summary) ? r.summary : "summary";
+        return `#/s/${encodeURIComponent(r.session)}/summary${tab === "summary" ? "" : `/${tab}`}`;
+    }
     if (r.session) return `#/s/${encodeURIComponent(r.session)}`;
     return "";
 }
+
+/** The page's tabs, in the spec's order. The summary is home. */
+export const SUMMARY_TABS = ["summary", "resources", "files", "access", "tasks"] as const;
+
+/** One of the summary page's tabs, by name. */
+export type SummaryTab = typeof SUMMARY_TABS[number];

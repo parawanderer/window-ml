@@ -54,6 +54,7 @@ import { librariesReady, removeLibrary, storedLibraries } from "./sw/sw-librarie
 import { checkDraft } from "./sw/sw-manifest-proposal";
 
 import { bringableSessions, bringHere } from "./sw/bring-here";
+import { detachRun } from "./sw/move-run";
 import { isWorkerRun, withoutWorkerSession, makeWorkerRun, runStartedBy, dropHandedMemoryForTest, runControllers, runInboxes, bgRuns, activeRuns, runRebuilds, runReplayBuffer, replayedTo, hydratedRuns, resurrectedRuns, readoptPageInfo, hydratePersistedRuns, navBarrier, pageValueSession, hydrationDone, purgeAllBgRuns, bufferReplay, derefByRun, contextByRun, turnByRun, workerRunsStarting, execReads, deleteRun, releaseSessionTokens, tabPageUrl, switchRunModel, forgetRunModel, retabRuns, detachTabRuns, runHasNoTab, senderOwnsRun, reconcileTabPins, startingControllers, abortStart, startingOwnedBy } from "./sw/sw-runs";
 import { cancelPageTasks, detachTask, dropAllTaskMemory, resetTaskChain, taskAction, type TaskOutcome } from "./sw/sw-tasks";
 import { refreshTaskRow, setNoTabReader, setReleaseAtReader, syncTaskRows } from "./sw/sw-task-rows";
@@ -203,11 +204,12 @@ setNoTabReader(runHasNoTab);
 
 // TEST-ONLY (SW realm only): detach a task of a run by hand, as an executor does, and get its id and a function that ends
 // it with an outcome. A test of what a FINISHED task does (starts a turn, parks, shows on the session's row) needs one without driving ml.sh or Python.
-(globalThis as unknown as { __mlDetachTaskForTest?: unknown }).__mlDetachTaskForTest = (runId: string, tool = "ml.sh"): { id: string; finish: (o: Partial<TaskOutcome>) => void; read: () => Promise<unknown> } => {
+// `output`, when given, is what its `task tail` reads as the program's output so far (a cited snapshot); absent, it has no tail.
+(globalThis as unknown as { __mlDetachTaskForTest?: unknown }).__mlDetachTaskForTest = (runId: string, tool = "ml.sh", output?: string): { id: string; finish: (o: Partial<TaskOutcome>) => void; read: () => Promise<unknown> } => {
     let end!: (o: TaskOutcome) => void;
     const settled = new Promise<TaskOutcome>((res) => { end = res; });
     const id = detachTask(runId, { tool, startedMs: Date.now(), leaseMs: 15_000, expectMs: null,
-        exec: { cancel: async () => ({ confirmed: true, text: "cancelled" }), tail: () => null, tailAbsent: "no tail", settled } });
+        exec: { cancel: async () => ({ confirmed: true, text: "cancelled" }), tail: () => (output === undefined ? null : { text: output }), tailAbsent: "no tail", settled } });
     return { id, finish: (o) => end({ status: "done", text: "finished", result: null, ...o }), read: () => taskAction(runId, { op: "await", id }) };
 };
 // TEST-ONLY (SW realm only): the popup's "Stop all agent runs" (CANCEL_ALL_RUNS), plus every in-flight page-made model
@@ -547,6 +549,17 @@ function route(message: any, sender: chrome.runtime.MessageSender, sendResponse:
         if (!isExtensionSender(sender) || toTabId == null || typeof runId !== "string") { sendResponse({ error: "Refused: a session is moved only from the extension's own surface in the tab it moves to." }); return; }
         // A run with a turn running is not moved yet: the answer says it moves when its current step ends (move-run.ts).
         void bringHere(runId, toTabId).then((r) => sendResponse("refused" in r ? { error: r.refused } : "queued" in r ? { data: { queued: r.queued } } : { data: true }), (e) => sendResponse({ error: (e as Error)?.message || String(e) }));
+        return true;
+    }
+    // "Detach from this tab" from the HUD (TABLESS_RUN.md, "As built, part 5"): the run on the card's OWN tab goes on with no
+    // tab, the tab left open. The same sender rule as MOVE_RUN, and the run must be on the sender's tab: a card detaches
+    // the run it shows, never one the message names elsewhere. Never in HANDLE_MAP, so no page's message is relayed here.
+    if (message.type === "DETACH_RUN") {
+        const runId = (message.payload as { runId?: unknown } | undefined)?.runId;
+        const tabId = sender.tab?.id;
+        const on = typeof runId === "string" ? (runInboxes.get(runId)?.tabId ?? bgRuns.get(runId)?.tabId) : undefined;
+        if (!isExtensionSender(sender) || tabId == null || typeof runId !== "string" || on !== tabId) { sendResponse({ error: "Refused: a session is detached only from the extension's own surface in the tab it is on." }); return; }
+        void detachRun(runId).then((r) => sendResponse("refused" in r ? { error: r.refused } : "queued" in r ? { data: { queued: r.queued } } : { data: true }), (e) => sendResponse({ error: (e as Error)?.message || String(e) }));
         return true;
     }
     // The sessions "bring a session here" offers in the HUD on this tab: the same sender rule as MOVE_RUN.

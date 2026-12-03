@@ -14,9 +14,9 @@ import type { EffectsData } from "../effects";
 import type { ShCallSpan, ShUnasked } from "../contract";
 import type { TokenStore } from "../pointers/token-pipe";
 import { bytesOf, HostError, hostTakesEnvelope, READ_CHUNK, type HostClient, type HostPutFacts, type HostEnvelope, type HostFacts, type HostStream } from "../shell/host-protocol";
-import { credentialFor, envelopeFor, isShipped, factsFlavour, flavourReplan, envelopeMismatch, envelopeText, manifestFor, manifestsFor, parseShRun, planSpawn, protectedChangesText, shFacts, shOut, shOutcome, shResult, wireCodeOf, REVEALS_CAUSE, revealsAllowOf, revealsListed, ShRefused, SH_HEAD_BYTES, SH_HOST_TIMEOUT_MS, SH_LEASE_MS, type ShFacts, type ShOut, type ShResult, type ShRunRequest } from "../shell/sh-call";
+import { credentialFor, envelopeFor, isShipped, factsFlavour, flavourReplan, envelopeMismatch, envelopeText, manifestFor, manifestsFor, parseShRun, planSpawn, protectedChangesText, shFacts, shOut, shOutcome, shResult, wireCodeOf, REVEALS_CAUSE, revealsAllowOf, revealsListed, ShRefused, SH_HEAD_BYTES, SH_HOST_TIMEOUT_MS, SH_LEASE_MS, type ShFacts, type ShOut, type ShResult, type ShRunRequest, utf8CutTail } from "../shell/sh-call";
 import { OUTPUT_CAP } from "../contract/contract-pointers";
-import { detachedCapMs, detachTask, type TailAnswer, type TaskOutcome } from "./sw-tasks";
+import { detachedCapMs, detachTask, SIGN_IN_HINT, type TailAnswer, type TaskOutcome } from "./sw-tasks";
 import { toolToken } from "../util";
 import { defineState } from "../state-registry";
 import { binaryKind } from "./body-read";
@@ -28,9 +28,9 @@ import { noteAskOutcome, raiseAsk } from "./sw-asks";
 import { recordRunLog } from "./sw-run-log";
 import { MAX_DETAIL_STRING } from "../log/housekeeping";
 import { ASKED_TAIL_CHARS, PEEK_DEFAULT_BYTES, peekBytesFor, peekDetail } from "../shell/sh-tail";
-import { forModel } from "./sw-scrub";
+import { configSecrets, forModel, headCut } from "./sw-scrub";
 import { registryReady, registrySubsNow } from "./sw-secret-registry";
-import { cutsInJson, heldTail, margin, scrubRange, shiftCuts, tokenTail, type RedactionCut, type RegistrySub } from "../secret-registry";
+import { cutsInJson, margin, scrubRange, shiftCuts, type RedactionCut, type RegistrySub } from "../secret-registry";
 import { holdOutput, shellHost, ShellUnavailable, withShell, type ShellHost } from "./sw-shell";
 import { hideRuleWords, spawnBound } from "./sw-spawn";
 import { manifestsReady, storedManifests } from "./sw-manifests";
@@ -291,11 +291,11 @@ async function peekTail(h: ShellHost, id: string, lines: number, asked: boolean)
         const p = await h.client.peek(id, asked ? peekBytesFor(lines) : PEEK_DEFAULT_BYTES);
         if (!asked) return peekDetail(p, lines).text;
         const d = peekDetail(p, lines, ASKED_TAIL_CHARS);
-        if (!d.cut) return d.text;
+        if (!d.cut) return { text: d.text };
         // Scrubbed before it is stored: a pointer's value is read back as it was kept.
         const whole = (await forModel(d.whole)).text;
         const value = await storeText(whole, `task tail ${id}`).catch(() => undefined);
-        return value ? { text: d.text, value, chars: whole.length } : d.text;
+        return value ? { text: d.text, value, chars: whole.length } : { text: d.text };
     }
     catch (e) {
         if (e instanceof HostError && e.code === "UnknownId") return "It has just ended; its result arrives on its own.";
@@ -322,7 +322,7 @@ export function detachedText(id: string, leaseMs: number, r: Pick<ShRunRequest, 
         ? `you expected ~${s(r.expectMs)} and it is still running: investigate the stall, or`
         : `no expectMs was given, so the ${s(leaseMs)} default applied and it is still running: estimate (expectMs), investigate, or`;
     return `Detached: ml.sh detached as task ${id}; ${why} use the task tool (await, tail, cancel). Its result arrives as a [task ${id} …] message. `
-        + `It keeps running after your answer, until it finishes or a cancel; a result that comes after your answer is read at the start of the next turn. The host kills it at ${s(r.timeoutMs ?? SH_HOST_TIMEOUT_MS)} (timeoutMs).`;
+        + `It keeps running after your answer, until it finishes or a cancel; a result that comes after your answer is read at the start of the next turn. The host kills it at ${s(r.timeoutMs ?? SH_HOST_TIMEOUT_MS)} (timeoutMs). ${SIGN_IN_HINT}`;
 }
 
 /**
@@ -637,14 +637,17 @@ async function keep(ctx: ShCallContext, h: ShellHost, s: HostStream, f: ShFacts)
 async function scrubbedHead(out: ShOut, head: Uint8Array, size: number, counted: (c: Record<string, number>) => void): Promise<ShOut> {
     if (out.error !== undefined || !head.length || binaryKind(head)) return out;
     const whole = head.length >= size;
-    const s = await forModel(new TextDecoder("utf-8", { fatal: false }).decode(head));
+    // A cut head stops before a character the cut split (utf8CutTail), and before a raw suffix that begins a registered
+    // form or a GitHub token, moved back past any hit the cut would split (headCut, on the RAW text). Its note names the
+    // raw offset where its text ends, so a read from there starts on the held bytes and finds every hit whole.
+    const body = whole ? head : head.subarray(0, head.length - utf8CutTail(head));
+    const full = new TextDecoder("utf-8", { fatal: false }).decode(body);
+    const cut = whole ? full.length : await headCut(full);
+    const s = await forModel(full.slice(0, cut));
     counted(s.counts);
     let text = s.text;
-    let kept = text.length;
-    if (!whole) {
-        kept = text.length - Math.max(heldTail(text, registrySubsNow()), tokenTail(text));
-        text = `${text.slice(0, kept)}… [first ${head.length} of ${size} bytes]`;
-    }
+    const kept = text.length;
+    if (!whole) text = `${text}… [first ${body.length - new TextEncoder().encode(full.slice(cut)).length} of ${size} bytes]`;
     const scrubbed = { ...out, text };
     // Kept beside the stream, never on it: the script gets the text and its markers, and only the worker follows them.
     const cuts = s.cuts.filter(([at, name]) => at + `[REDACTED:${name}]`.length <= kept);
@@ -664,11 +667,11 @@ function latin1(b: Uint8Array): string {
 }
 
 /**
- * The registry's substitutions as latin-1 strings of their UTF-8 bytes, for scrubbing bytes through {@link latin1}.
+ * Substitutions (the registry's or the config's) as latin-1 strings of their UTF-8 bytes, for scrubbing bytes through {@link latin1}.
  * @param subs the substitutions
  * @returns the same, byte for byte
  */
-function bytewise(subs: readonly RegistrySub[]): RegistrySub[] {
+function bytewise<T extends { find: string; put: string }>(subs: readonly T[]): T[] {
     const enc = new TextEncoder();
     return subs.map((x) => ({ ...x, find: latin1(enc.encode(x.find)), put: latin1(enc.encode(x.put)) }));
 }
@@ -698,6 +701,9 @@ export function releaseShOutputs(runId: string): void {
 /** The most one `ml.sh.read` returns: the host's read chunk. */
 export const SH_READ_MAX = READ_CHUNK;
 
+/** The least an `ml.sh.read` range may shrink to under the scrub's margin before the read is refused (a long config value). */
+export const SH_READ_MIN = 4096;
+
 /**
  * `ml.sh.read(pointer, { offset, length })`: a range of an output the host holds for THIS run. Text comes back as text;
  * binary as `{ $bytes }`, never decoded for the model.
@@ -719,11 +725,15 @@ export async function shRead(ctx: ShCallContext, args: readonly unknown[]): Prom
         const h = await shellHost();
         if (h.client !== x.client) { forgetClient(x.client); return refuse("Refused", `${ref}: the process host restarted, and the output went with it`); }
         await registryReady();
-        const subs = registrySubsNow();
-        // Widened by the longest registered form or GitHub token on each side, so a value the range cuts is still seen
+        const subs = registrySubsNow(), secrets = await configSecrets();
+        // Widened by the longest registered form, config field's form or GitHub token on each side, so a value the range cuts is still seen
         // whole and replaced where it overlaps (SECRET_HANDLES.md, "A cut never lets a prefix through"); the range
         // shrinks to keep the widened read inside the host's cap.
-        const m = margin(subs), want = Math.min(length, SH_READ_MAX - 2 * m);
+        const m = margin(subs, secrets);
+        // A config value long enough that its forms leave under SH_READ_MIN of the host's cap is refused, closed: a
+        // narrower margin would not see a form the range cuts whole (registered forms stop at 4,608 characters).
+        if (SH_READ_MAX - 2 * m < SH_READ_MIN) return refuse("Refused", `${ref}: a configured secret is too long to scrub a range of this output around; read it with ml.dereference`);
+        const want = Math.min(length, SH_READ_MAX - 2 * m);
         const lo = Math.max(0, offset - m);
         const r = await h.client.read(x.ptr, lo, want + (offset - lo) + m);
         const win = bytesOf(r.data);
@@ -731,7 +741,7 @@ export async function shRead(ctx: ShCallContext, args: readonly unknown[]): Prom
         const eof = r.eof && offset - lo + want >= win.length;
         const base = { offset, length: bytes.length, size: r.size, eof };
         if (binaryKind(bytes)) {
-            const sc = scrubRange(latin1(win), offset - lo, offset - lo + bytes.length, bytewise(subs));
+            const sc = scrubRange(latin1(win), offset - lo, offset - lo + bytes.length, bytewise(subs), bytewise(secrets));
             noteInnerCuts(ctx, sc.counts);
             const n = Object.values(sc.counts).reduce((a, b) => a + b, 0) + sc.tokens;
             const out = Uint8Array.from(sc.text, (c) => c.charCodeAt(0));
@@ -747,7 +757,7 @@ export async function shRead(ctx: ShCallContext, args: readonly unknown[]): Prom
         while (a > 0 && cont(a)) a--;
         while (cont(b)) b++;
         const from = dec(win.subarray(0, a)).length, to = dec(win.subarray(0, b)).length;
-        const sc = scrubRange(dec(win), from, to, subs);
+        const sc = scrubRange(dec(win), from, to, subs, secrets);
         const n = Object.values(sc.counts).reduce((a, b) => a + b, 0) + sc.tokens;
         const m2 = await forModel(sc.text);
         noteInnerCuts(ctx, addCounts(sc.counts, m2.counts));

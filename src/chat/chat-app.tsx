@@ -25,7 +25,7 @@ import type { ChatStore } from "./chat-store";
 import { mayCommand, resumableHere } from "./grants";
 import { noTabText, mayBringHere } from "./no-tab";
 import { ResumeSession, startableOn, type StartKind } from "./new-session";
-import { START_GRACE_MS, StartPage, useHeldTrue } from "./start-page";
+import { START_GRACE_MS, StartPage, startFieldShown, useHeldTrue } from "./start-page";
 import { AttentionButton, AttentionPage, useAttention, useOwnCert } from "./attention-page";
 import { attentionCount } from "./attention";
 import { setAppBadge } from "./app-badge";
@@ -37,7 +37,8 @@ import { MenuItem } from "./menu";
 import { SessionModelPicker } from "./model-picker";
 import { ChatSeesImages } from "./sees-images";
 import { DeleteConfirm, RenameDialog, SessionActions, usePeek } from "./row-menu";
-import { SessionSummaryDialog } from "./session-summary";
+import { SessionSummaryDialog, summaryFor, summaryTab } from "./session-summary";
+import { TasksPage, tasksPreset } from "./task-list";
 import { GearMenu, Rail, mainView, openSession } from "./nav";
 import { SearchPage } from "./search-page";
 import { SettingsPage, settingsAnchor, settingsPlace, settingsTab } from "./settings-page";
@@ -46,7 +47,7 @@ import { DockFrame, type DockPanel } from "./dock";
 import type { ChatExtras } from "./extras";
 import { clientUi, lightboxSrc, type ClientPlatform } from "./platform";
 import { PageChip, PagePick } from "./page-chip";
-import { FilesButton, FilesPanel, filesOpen, loadFilesOpen } from "./files-panel";
+import { FilesButton, filesButtonShown, FilesPanel, filesOpen, loadFilesOpen } from "./files-panel";
 import { SessionList } from "./session-list";
 import { useNarrow } from "./narrow";
 import { keepsFollow, pinGlide } from "./pin-glide";
@@ -89,6 +90,11 @@ function useHashRoute(): void {
             settingsAnchor.value = r.anchor ?? null;
             settingsPlace.value = r.panelTab || r.setting ? { panelTab: r.panelTab, section: r.section, setting: r.setting } : null;
             if (mainView.value !== (main ?? null)) mainView.value = main ?? null;
+            tasksPreset.value = main === "tasks" ? r.status ?? null : null;
+            // THE SUMMARY PAGE AND ITS TAB are part of the address (`s/<key>/summary/<tab>`): an address that names them
+            // opens it, and one that names the session alone closes the summary it had open (a back gesture).
+            if (key && r.summary) { summaryTab.value = r.summary; summaryFor.value = key; }
+            else if (key && summaryFor.value === key) { summaryFor.value = null; summaryTab.value = "summary"; }
         };
         read();
         addEventListener("hashchange", read);
@@ -98,6 +104,8 @@ function useHashRoute(): void {
     const key = v.name === "detail" ? v.hash : null;
     const main = mainView.value;
     const tab = settingsTab.value;
+    const summary = key && summaryFor.value === key ? summaryTab.value : undefined;
+    const preset = main === "tasks" ? tasksPreset.value ?? undefined : undefined;
     // The FIRST run is skipped: it sees the render before `read` above applied the address, so it would write the list's
     // address over the one the page was opened at, then push that one back once the state caught up. That wiped the hash
     // on every load and left a spurious history entry, which a quick back or a hash change then raced.
@@ -108,16 +116,19 @@ function useHashRoute(): void {
         // would put the older state's address over the newer one (a quick back then `#/search` landed on the list),
         // and the `hashchange` already queued would then read the overwritten address. The reader applies the new one.
         if (location.hash !== seenHash) return;
-        const want = formatRoute({ session: key ?? undefined, main: main ?? undefined, tab: main === "settings" ? tab : undefined });
+        const want = formatRoute({ session: key ?? undefined, summary, main: main ?? undefined, tab: main === "settings" ? tab : undefined, status: preset });
         if (location.hash === want || (!want && !location.hash)) return;
         const here = parseRoute(location.hash);
         // A step you go back from is pushed; rewriting the SAME place (an old `#s=` link, another settings tab) is not.
-        const same = formatRoute(here) === want || ((here.main === "settings" || !!here.setting) && main === "settings");
+        // Closing the summary page or switching its tab REPLACES: only opening it is a step Back undoes, so Back after
+        // a close does not open it again.
+        const sameSummary = !!here.summary && here.session === key && !here.main && !main;
+        const same = formatRoute(here) === want || ((here.main === "settings" || !!here.setting) && main === "settings") || sameSummary;
         if (!want) { history.replaceState(null, "", location.pathname + location.search); pushedEntry = false; }
         else if (same) history.replaceState(null, "", want);
         else { history.pushState(null, "", want); pushedEntry = true; }
         seenHash = location.hash;
-    }, [key, main, tab]);
+    }, [key, main, tab, summary, preset]);
 }
 
 /** What a session's composer draws beside send: a chat's "This model sees images" toggle (sees-images.tsx), an agent
@@ -127,8 +138,8 @@ function composerTools(store: ChatStore, rt: RuntimeInfo | undefined, summary: S
     if (!rt || !summary) return undefined;
     const eye = summary.kind === "chat" ? <ChatSeesImages store={store} rt={rt} model={summary.model ?? null} /> : null;
     const busy = summary.status === "running" || summary.status === "waiting";
-    const page = summary.kind === "agent" && rt.capabilities.detachedResume
-        ? <PagePick page={summary.page} busy={busy} onPick={mayCommand(rt, "session.resume", { key: sessionKey, summary }, store.host.self) ? onPick : undefined} />
+    const page = summary.kind === "agent" && (rt.capabilities.detachedResume || (rt.capabilities.detachTab && summary.page?.tabId != null))
+        ? <PagePick page={summary.page} busy={busy} detachTab={!!rt.capabilities.detachTab} onPick={mayCommand(rt, "session.resume", { key: sessionKey, summary }, store.host.self) ? onPick : undefined} />
         : null;
     const picker = modelBelow && summary.model ? <ModelTop store={store} rt={rt} model={summary.model} sessionKey={sessionKey} summary={summary} quiet /> : null;
     return eye || page || picker ? <>{eye}{page}{picker}</> : undefined;
@@ -500,12 +511,17 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
     // app draws none yet (`native`).
     const filesShown = !native && filesOpen.value && store.filesCount.value.has(sessionKey);
     const modelBelow = !narrow && !native && !!summary?.model && !!rt && canDrive && !canResume;
+    // WHAT SHARES THE TOP-RIGHT CORNER, as classes on this element rather than `:has()` rules on it: a `:has` anchored
+    // here is re-matched on every insert under it and restyles the whole transcript (docs/dev/chat-page.md, Traps).
+    const corner = bare && !native;
+    const cornerFiles = corner && filesButtonShown(store, sessionKey);
+    const waitingBar = !native && waiting && (gateAway || !calm.value);
     return (
-        <main class={`chat-main${filesShown ? " files-open" : ""}`} data-rev={r} data-session={sessionKey}>
+        <main class={`chat-main${filesShown ? " files-open" : ""}${corner ? " has-corner" : ""}${cornerFiles ? " has-corner-files" : ""}${waitingBar ? " has-waiting" : ""}`} data-rev={r} data-session={sessionKey}>
             {/* WIDE CALM HAS NO HEADER BAND to hang this off, and that is deliberate — but the session's own options
                 still need a door, or the calm view (the default) is the one with no way to export what is in it. A
                 single ⋮ in the corner is the least the page can put back and still answer "and this session?". */}
-            {bare && !native
+            {corner
                 ? <div class="chat-more-corner"><FilesButton store={store} sessionKey={sessionKey} /><SessionMenu store={store} s={summary} rt={rt} title={title} sessionKey={sessionKey} partial={partial} floating /></div>
                 : null}
             {bare
@@ -536,7 +552,7 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
                             <SessionMenu store={store} s={summary} rt={rt} title={title} sessionKey={sessionKey} partial={partial} />
                         </>}
                 </div>}
-            {!native && waiting && (gateAway || !calm.value) ? <button class="chat-waiting" onClick={jumpToApproval}>Waiting on your approval<span class="chat-waiting-go">Review ›</span></button> : null}
+            {waitingBar ? <button class="chat-waiting" onClick={jumpToApproval}>Waiting on your approval<span class="chat-waiting-go">Review ›</span></button> : null}
             <div class="view chat-transcript fade-edges" ref={scroller} onScroll={onScroll}
                 onWheel={markScroll} onTouchMove={markScroll} onPointerDown={markTap} onKeyDown={markTap}>
                 <div ref={content}>
@@ -570,7 +586,7 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
                     : <button class="chat-resume" onClick={() => setResuming(true)}>
                         <span class="chat-resume-what">The tab this run worked in has closed.</span><span class="chat-resume-go">Resume on a page</span>
                     </button>
-            ) : attaching && detached && id && rt ? <ResumeSession store={store} rt={rt} session={{ runtime: id.runtime, hash: id.hash }} extras={extras} attach
+            ) : attaching && (detached || !!rt?.capabilities.detachTab) && id && rt ? <ResumeSession store={store} rt={rt} session={{ runtime: id.runtime, hash: id.hash }} extras={extras} attach fromTab={summary?.page?.tabId != null && !!rt.capabilities.detachTab}
                 onResumed={() => setAttaching(false)} onCancel={() => setAttaching(false)} />
             : s && canDrive && !(noTab && canResume) ? <Composer s={s} multiline keys={{ learned: knowsKeys(keyUse.value), used: noteKeyUse }}
                 tools={composerTools(store, rt, summary, sessionKey, modelBelow, () => setAttaching(true))} />
@@ -811,7 +827,7 @@ export function ChatApp({ store, platform, extras }: { store: ChatStore; platfor
     const browserSettings = settingsRt ? extras?.settings?.(settingsRt.id) : null;
     const housekeeping = settingsRt ? extras?.housekeeping?.(settingsRt.id) : null;
     return (
-        <div class={`chat${narrow ? " narrow" : ""}${calm.value ? " calm" : ""}${!narrow && !listOpen.value ? " list-hidden" : ""}`}
+        <div class={`chat${narrow ? " narrow" : ""}${calm.value ? " calm" : ""}${!narrow && !listOpen.value ? " list-hidden" : ""}${startFieldShown.value ? " start-field" : ""}`}
             style={{ "--code-fs": `${codeSize.value}px`, "--panel-fs": `${panelSize.value}px` }}>
             <ContextMenu />
             <CursorTipLayer />
@@ -820,6 +836,7 @@ export function ChatApp({ store, platform, extras }: { store: ChatStore; platfor
             <DockFrame panels={panels} narrow={narrow}>
             {main === "search" && (!narrow || !key) ? <SearchPage store={store} narrow={narrow} />
                 : main === "attention" ? <AttentionPage items={att.items} extras={extras} />
+                : main === "tasks" ? <TasksPage store={store} />
                 : main === "settings" ? <SettingsPage browser={browserSettings} housekeeping={housekeeping} pairing={platform.pairing} store={store} />
                 : (starting || (!key && !narrow)) && canStart ? (
                     <main class="chat-main chat-home">

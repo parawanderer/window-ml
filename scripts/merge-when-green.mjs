@@ -55,7 +55,7 @@ import path from "node:path";
 export const PIN_SUPPORT = "MERGE_WHEN_GREEN_ROOT";
 const ROOT = process.env[PIN_SUPPORT] || path.resolve(import.meta.dirname, "..");
 const SELF = path.relative(path.resolve(import.meta.dirname, ".."), import.meta.filename).split(path.sep).join("/");
-const REPO = "parawanderer/window-ml";
+const REPO = "wanderdev0/window-ml";
 const POLL_MS = 60_000, POLL_LIMIT = 90;
 /** How long a merging arm waits before re-reading a BLOCKED merge state GitHub may not have recomputed yet. */
 const BLOCKED_RECHECK_MS = 20_000;

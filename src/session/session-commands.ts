@@ -165,6 +165,13 @@ export interface CommandDeps {
      * `fromUrl`: the page it was last on, which the model's note names (the payload's `pageUrl` when absent).
      */
     resumeDetached?(hash: string, history: SessionHistory, fromUrl?: string): Promise<"held" | "on-tab" | "none">;
+    /**
+     * Detach a run this worker holds on an open tab, the tab left open (`AgentTarget` `detached` with `fromTab`,
+     * TABLESS_RUN.md "As built, part 5"): `"detached"` once it has no tab (or had none), `"not-held"` when the worker
+     * holds no such run (a saved session: resumed with no tab as `resumeDetached` does), or why it was refused. Between
+     * turns only. Absent where the runtime offers none (`capabilities.detachTab`).
+     */
+    detachFromTab?(hash: string): Promise<"detached" | "not-held" | { refused: string }>;
     /** note in the session's own transcript that it has been picked up on another page, or with none (`url` and `tabId`
      *  absent) */
     noteResumed(hash: string, tabId: number | undefined, note: { id: string; url?: string; fromUrl?: string; afterMs: number; dropped: string[]; kept?: string[] }): void;
@@ -560,6 +567,14 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
             // it a tab would not make it more resumable, it would give it a page it does not use.
             if (pagelessChat(s.id.hash)) return fail("unsupported", "a chat with no page resumes on its next message; it needs no tab");
             if (summary.status === "running" || summary.status === "waiting") return fail("conflict", "that session is still going; it does not need resuming");
+            // DETACH (TABLESS_RUN.md, "As built, part 5"): only the page chip's "No tab" row sets `fromTab`, so a plain detached
+            // resume from a stale row never pulls a run off the tab it is on (that still answers `conflict`, below).
+            const target = c.target as { kind?: unknown; fromTab?: unknown } | undefined;
+            if (target?.kind === "detached" && target.fromTab === true && deps.detachFromTab) {
+                const d = await deps.detachFromTab(s.id.hash);
+                if (d === "detached") return ok({ session: s.id });
+                if (d !== "not-held") return fail("conflict", d.refused);
+            }
             if (!summary.saved) return fail("not-found", "that session was not saved, so there is nothing to continue from");
             const history = await deps.history(s.id.hash);
             if (!history) return fail("not-found", "this browser kept no history for that session");

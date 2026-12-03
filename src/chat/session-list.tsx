@@ -17,7 +17,7 @@ import { Stamp, Dot, cursorTipOn } from "../sidebar/ui-kit";
 import type { ChatStore } from "./chat-store";
 import { useFadeEdges } from "./fade-edges";
 import { mayCommand, speaksOurContract } from "./grants";
-import { openSession, mainView, openSearch } from "./nav";
+import { openSession, mainView, openSearch, TasksButton } from "./nav";
 import { startableOn, type StartKind, StartMenu } from "./new-session";
 import { PageChip } from "./page-chip";
 import { isPinned, RowMenu } from "./row-menu";
@@ -231,6 +231,7 @@ export function SessionList({ store, activeKey, narrow, onStart, gear, gearWide 
                 <button class={`tt hbtn${mainView.value === "search" ? " on" : ""}`} aria-label="Search sessions" onClick={() => openSearch()}>
                     <IconSearch /><span class="tt-pop" role="tooltip">Search sessions</span>
                 </button>
+                <TasksButton store={store} />
                 <StartMenu store={store} onPick={onStart} icon={<IconCompose />} />{narrow ? gear : null}
             </div>
             <div class="view chat-list-scroll fade-edges" ref={listScroll}>
