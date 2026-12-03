@@ -126,8 +126,8 @@ says WHERE it goes. It applies to every embed, not only artifacts.
 ## The artifact realm
 
 RULED in direction (2026-10-24): the model never writes a script that the browser runs. The scripts are data, run by
-the read-only dialect's evaluator (`docs/dev/readonly-exec.md`) in a fourth realm beside the page, the worker and the
-policy realms. The evaluator is our own code, loaded in the frame as `'self'` and run in a WORKER the frame starts
+the read-only dialect's evaluator (`docs/dev/readonly-exec.md`) in a realm of its own beside the page, the worker and
+the policy realms (the three built ones; a view realm is proposed too, [`PROVENANCE_TEMPLATES.md`](PROVENANCE_TEMPLATES.md)). The evaluator is our own code, loaded in the frame as `'self'` and run in a WORKER the frame starts
 from a blob (spike), so the frame's CSP keeps `script-src 'self'`, no model text is ever compiled, and an escape of
 the evaluator lands in a scope with no document, no `top` and no network (see [the frame](#the-frame-the-second-wall)).
 
