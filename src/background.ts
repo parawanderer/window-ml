@@ -21,7 +21,7 @@ import { googleSheetId } from "./dom/dom";
 import { browserInfo, cropDataUrl } from "./util";   // the fork's settings scheme (page-context Browser line); cropDataUrl for the test-only __mlWorkerCropForTest
 import { workerRaster } from "./raster";
 import { ensureDebuggerAttached, releaseDebugger, cdpClick, cdpScreenshot, cdpShadowResolve } from "./sw/sw-cdp";   // CDP/debugger layer (strict-CSP exec, trusted click/type, host-grant-free screenshot)
-import { CAPTURE_RETRIES, CAPTURE_RETRY_MS, captureOwnTab, NOT_SHOWING } from "./sw/sw-capture";
+import { CAPTURE_RETRIES, CAPTURE_RETRY_MS, captureOwnTab, captureShowingTab, NOT_SHOWING } from "./sw/sw-capture";
 import { buildWorkerTools, workerSpend, runChat } from "./sw/worker-tools";
 import { captureRunTab, workerShot, workerVisionChat, dropAllVisionMemory } from "./sw/worker-vision";   // the worker's vision pieces, test-only until a tool uses them
 import { workerVisionHost, onWorkerHost, useRasterForTest } from "./sw/worker-vision-host";   // the worker's vision host: the verify uses it; the hook below drives it directly
@@ -1516,7 +1516,7 @@ function route(message: any, sender: chrome.runtime.MessageSender, sendResponse:
         // whatever its window shows, which for a tab in the background is another site.
         const doCapture = () => sender.tab
             ? (sender.tab.id != null ? captureOwnTab(sender.tab.id) : Promise.reject(new Error(NOT_SHOWING)))
-            : chrome.tabs.captureVisibleTab({ format: "png" });
+            : captureShowingTab();
         (async () => {
             const cfg = await getConfig();
             const tabId = sender.tab?.id;

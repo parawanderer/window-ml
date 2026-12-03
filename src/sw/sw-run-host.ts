@@ -97,6 +97,7 @@ import { approvalFor, cancelReasons, gatePageTurn, noteRunEnd, noteRunStart, per
 import { pageTurnText } from "../agent-start";
 import { toPageUi } from "./sw-side-panel";
 import { checkInstall, installApproved, installRequest, judgeAnswer, noteInstallOutcome, type PkgCheck } from "./sw-pkg-install";
+import { PrivacyRefused, privacyRefusal, tabCovered } from "./sw-privacy";
 
 // The model-facing cap cdpEval clips its console to (exec's default per-slot cap) — the UI keeps far more, so
 // `seen` marks where the model's copy stopped, exactly like the main-world exec path.
@@ -738,6 +739,12 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
         if (isNoTab(tabId) && needsPage(payload.name, payload.args, p.tools.some((t) => t.name === payload.name && !!t.remote))) {
             if (payload.renderOnly || payload.precheck || payload.readonlyTry) throw new Error("the run has no page");
             return { result: noPageText(payload.name, p.tools.some((t) => t.name === "navigate")) };
+        }
+        // Nor anything to a tab privacy mode covers (PRIVACY_MODE.md, gate 1): the same shape as a run with no tab, answered
+        // with the fixed text. The worker's own tools run as ever. `delegateSend` decides again at the send and on the answer.
+        if (!isNoTab(tabId) && needsPage(payload.name, payload.args, p.tools.some((t) => t.name === payload.name && !!t.remote)) && await tabCovered(tabId)) {
+            if (payload.renderOnly || payload.precheck || payload.readonlyTry) throw new PrivacyRefused("delegate");
+            return { result: privacyRefusal("delegate", { tabId, runId }) };
         }
         // A call built for the page-built run, whose run is the worker's now: built again (`againIfHandedOver`).
         const handedSince = (): void => { if (pageRouted && byWorker()) throw new HandedOverMidCall(); };

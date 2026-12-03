@@ -18,6 +18,7 @@ import type { ShotRects } from "../sidebar/shell-shot";
 import type { VisionMemory } from "../contract/contract-render";
 import type { GroundCache } from "../tools/builtin-tools";
 import { defineState } from "../state-registry";
+import { refuseIfCovered } from "./sw-privacy";
 
 /**
  * How long a debugger screenshot may take before the own-tab capture is tried instead. A shot of a showing tab, attach
@@ -51,6 +52,9 @@ const cdpFailedNotShowing = (err: string): string => `Can't screenshot this tab:
  * @throws {@link NOT_SHOWING} (or its debugger-failed variant) for a tab not showing; the browser's error otherwise
  */
 export async function captureRunTab(tabId: number, opts: { cdpTimeoutMs?: number } = {}): Promise<Required<Shot>> {
+    // Privacy mode (gates 2 and 3) first: a refusal is the fixed text, never folded into "the debugger failed, and the
+    // tab is not showing", which would say whether the covered tab is in front.
+    await refuseIfCovered("capture", tabId);
     const cfg = await getConfig();
     let cdpErr = "";
     if (cfg.cdp) {
@@ -121,6 +125,8 @@ async function askRects(tabId: number, documentId: string, ms: number, watch: { 
  * @throws when the document changed, the shell did not answer in time or unreadably, or the mask covers most of the shot
  */
 export async function workerShot(tabId: number, opts: { rectsMs?: number; cdpTimeoutMs?: number; documentId?: string } = {}): Promise<Required<Shot>> {
+    // Privacy mode, before the shell of a covered tab is asked anything (SHOT_RECTS is a send of its own, outside gate 1).
+    await refuseIfCovered("capture", tabId);
     const doc = await topDocument(tabId);
     if (!doc) throw new Error("Can't screenshot this tab: the browser does not say which page it holds.");
     // A shot asked for one document (a vision call whose geometry came from it) is of that document or of nothing.

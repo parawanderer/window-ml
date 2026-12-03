@@ -7,6 +7,7 @@ import { clipOut } from "../dom/dom";
 import { isOwnUiId } from "../ids";
 import { OUTPUT_CEILING, ceilingNote, pageWorldResult, CONSOLE_FORWARDS } from "../agent/output-clip";
 import { noteRunMechanic } from "./sw-runs";
+import { coveredBy, onPrivacyChange, privacyRefusal, tabCovered } from "./sw-privacy";
 import { cdpClickPlan, cdpTypePlan } from "../input-dispatch";
 
 /** Is the `debugger` permission held? It's declared at INSTALL time (in `permissions`, not optional) —
@@ -44,6 +45,9 @@ export async function ensureDebuggerAttached(tabId: number): Promise<{ ok: true 
     // Every outcome here goes in the run's log (sw-run-log.ts). A model that reached for CDP and was refused
     // explains a step that otherwise reads as an inexplicable failure, and "the debugger is not granted" is a
     // thing only the person can fix — so it must be somewhere they can see it, not only in the tool's error.
+    // Privacy mode (PRIVACY_MODE.md, gate 2): first, so a covered tab is told apart from nothing else (a permission, a
+    // DevTools client already on it). Every CDP click, type, eval, screenshot and the CDP world attach here.
+    if (await tabCovered(tabId)) return { error: privacyRefusal("cdp", { tabId }) };
     if (!(await hasDebuggerPermission())) {
         noteRunMechanic(tabId, { subsystem: "cdp", kind: "refused", level: "error", reason: "permission", detail: { tab: tabId } });
         return { error: "The `debugger` permission isn't granted — enable \"Debugger-based actions (CDP)\" in window.ml Settings → Advanced.", needsPermission: true };
@@ -79,6 +83,10 @@ export function releaseDebugger(tabId: number): void {
     noteRunMechanic(tabId, { subsystem: "cdp", kind: "detached", detail: { tab: tabId } });
     try { void chrome.debugger.detach({ tabId }).catch(() => {}); } catch { /* already gone / tab closed */ }
 }
+// Turning privacy mode on lets go of every covered tab the debugger is on (gate 2): a command already queued on it fails,
+// and the next one is refused at the attach above.
+onPrivacyChange((s) => { for (const tabId of [...attachedDebuggees]) if (coveredBy(s, tabId)) releaseDebugger(tabId); });
+
 /** Reset the idle-detach timer after a CDP op — a run detaches eagerly in its finally, but a standalone
  *  CDP_CLICK (no run) relies on this so the debugger doesn't stay attached forever. */
 export function touchDebugger(tabId: number): void {

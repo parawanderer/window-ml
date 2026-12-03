@@ -12,6 +12,7 @@ import type { PageReadRequest, PageToolEnvelope } from "../contract/contract-mes
 import { delegateSend } from "./delegate-send";
 import { topDocument } from "./worker-vision";
 import { isCurrentPage } from "../dom/dom";
+import { refuseIfCovered } from "./sw-privacy";
 
 /** How long the page has to answer: a large table is read from the DOM in well under a second. */
 export const PAGE_READ_MS = 15_000;
@@ -48,6 +49,8 @@ export type PageTableData = { kind: "rows"; columns: string[]; rows: (string | n
  * @throws a sentence when the page cannot be asked, is too slow, or changed meanwhile
  */
 async function ask(runId: string, tabId: number, req: PageReadRequest, ms: number, expectUrl?: string): Promise<NonNullable<PageToolEnvelope["pageRead"]>> {
+    // Privacy mode (gate 1) before the URL check below, whose refusal would say whether a covered tab is on a URL.
+    await refuseIfCovered("delegate", tabId, runId);
     const frame = await Promise.resolve(chrome.webNavigation?.getFrame?.({ tabId, frameId: 0 })).catch(() => null) as { documentId?: unknown; url?: unknown } | null;
     const documentId = typeof frame?.documentId === "string" ? frame.documentId : null;
     if (!documentId) throw new Error(PAGE_READ_NO_DOCUMENT);
