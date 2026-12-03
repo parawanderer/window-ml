@@ -76,7 +76,10 @@ own code, and a worker-driven loop is woken by things the person does not see.
      crash bubble, "restore window", History) is still caught. At the next new browser session a pending entry from
      the one before is dropped: a pending entry lasts one browser session.
   5. An entry whose tab id is still open at that query is kept on its id, not made pending: an extension reload or
-     update also empties `chrome.storage.session` while every tab keeps its id.
+     update also empties `chrome.storage.session` while every tab keeps its id. An entry kept on its id takes no part
+     in the match of point 3, so a reload covers exactly what was covered before it: another tab on the same URL that
+     was not covered stays uncovered. It rests on tab ids not recurring across a restart (measured above); if one
+     did, the entry would stay on that id.
   6. The cold-start gate waits for this query and match as it waits for the first read.
 
   The two costs, accepted by Shane (2026-12-03): every tab on the covered URL is covered, since two restored tabs on
@@ -224,10 +227,10 @@ URL; the transcript shows the step as refused by privacy mode.
   `tests/redteam.test.js`.
 - A cold worker: the first gated call after an eviction, with the switch on, is refused.
 - The upgrade: a profile with no key reads as off, and nothing changes for it.
-- A restart: a restored tab is covered under its new id; two restored tabs with the same URL
-  are both covered; a pending entry is caught by a late restore; an entry still unmatched is gone after the next
-  new browser session; an entry whose tab is still open after an extension reload stays on its id; a covered tab's
-  hash follows its navigations; `chrome.storage.local` holds no covered URL in the clear.
+- A restart: a restored tab is covered under its new id; two restored tabs with the same URL are both covered; a
+  pending entry is caught by a late restore; an entry still unmatched is gone after the next new browser session; an
+  entry whose tab is still open after an extension reload stays on its id, and an uncovered tab on the same URL stays
+  uncovered; a covered tab's hash follows its navigations; `chrome.storage.local` holds no covered URL in the clear.
 
 ## Build order (the coordinator, 2026-12-03)
 

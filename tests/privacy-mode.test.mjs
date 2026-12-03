@@ -257,6 +257,19 @@ test("restart: a listed tab whose id is still open is kept (an extension reload)
     assert.deepEqual(stored().pending, []);
 });
 
+test("restart: an entry kept on its id takes no part in the match, so a reload covers exactly what was covered", async () => {
+    const h = await stage(BANK);
+    // An extension reload: the marker is gone, tab 5 is still open on the bank, and tab 9 is an uncovered tab on the same URL.
+    openTabs = [{ id: 5, url: BANK }, { id: 9, url: BANK }];
+    assert.equal(await P.tabCovered(5), true);
+    assert.equal(await P.tabCovered(9), false, "a clone of a kept tab is not newly covered by the reload");
+    assert.deepEqual(stored(), on([5], { urls: { 5: h } }), "nothing is left pending for a later tab on that URL to match");
+    openTabs.push({ id: 11, url: BANK });
+    fire("created", { id: 11, url: BANK });
+    await flush();
+    assert.equal(await P.tabCovered(11), false);
+});
+
 test("restart: with the session marker present nothing is re-matched", async () => {
     const h = await stage(BANK);
     S[MARK] = true;
