@@ -405,14 +405,19 @@ test("RED TEAM: an enable that never answered neither delays the detach nor keep
     assert.deepEqual(sentToPage, [], `a late enable answer sent a pause or terminate after the release: ${JSON.stringify(methods())}`);
     x.settle({ result: "late" });
 
-    // The settle that does this is module-local, so its shape is pinned here: the run's end calls it, releases in the
-    // timeout AND the cancel's finally, and the bound before that release is at least a cancel's whole worst case.
+    // The settle that does this is module-local, so its shape is pinned here: the run's end hands its turn-end cancel to
+    // releaseDebuggerAfter, which releases when the cancel settles AND on a bounded fallback, and the bound before that
+    // release is at least a cancel's whole worst case.
     const host = readFileSync(join(ROOT, "src", "sw", "sw-run-host.ts"), "utf8");
     const fn = host.slice(host.indexOf("function endTurnTasksThenRelease"), host.indexOf("/** A thrown value as an execution-log"));
     assert.ok(fn.length > 100, "endTurnTasksThenRelease moved: review where a settled run releases the debugger");
     assert.match(fn, /if \(!turnTasksRunning\(runId\)\) \{ releaseDebugger\(tabId\); return; \}/, "a turn with no task no longer releases at once");
-    assert.match(fn, /setTimeout\(release, EXEC_CANCEL_BOUND_MS\)/, "the fallback release no longer uses the cancel's bound");
-    assert.match(fn, /endTurnTasks\(runId\)[\s\S]*\.finally\(release\)/, "the release no longer follows the turn-end cancel");
+    assert.match(fn, /releaseDebuggerAfter\(tabId, endTurnTasks\(runId\), EXEC_CANCEL_BOUND_MS\)/, "the fallback release no longer uses the cancel's bound");
+    const cdp = readFileSync(join(ROOT, "src", "sw", "sw-cdp.ts"), "utf8");
+    const after = cdp.slice(cdp.indexOf("export function releaseDebuggerAfter"), cdp.indexOf("/** Reset the idle-detach timer"));
+    assert.ok(after.length > 100, "releaseDebuggerAfter moved: review what bounds a settled run's release");
+    assert.match(after, /const bound = setTimeout\(go, boundMs\);/, "the release lost its bounded fallback");
+    assert.match(after, /void work\.then\(go, go\);/, "the release no longer follows the work it was given");
     assert.match(host, /const settle = \(\): void => \{[^\n]*endTurnTasksThenRelease\(runId, tabId\)/, "settle no longer releases through endTurnTasksThenRelease");
     assert.ok(EXEC_CANCEL_BOUND_MS >= EXEC_PAUSE_WAIT_MS + 2 * EXEC_TERMINATE_MS, `the bound ${EXEC_CANCEL_BOUND_MS} is shorter than a cancel's worst case`);
 });
