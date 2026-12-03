@@ -654,3 +654,11 @@ always coarse; the background-hosted loop calls `focusLineFor` directly. Both re
   start on one that never claimed a problem breaks every run on it. The block applies only where the run would use
   the runtime's DEFAULT page: once a URL is named by the client the question has been answered, and going on blocking
   it makes the way out unreachable.
+- **A CDP exec HOLDS the debugger while its evaluate is pending** (`holdDebugger`, sw-cdp.ts). The idle timer
+  (`DEBUGGER_IDLE_MS`, 20 s) starts at the END of a CDP op, and a detach rejects a pending `Runtime.evaluate` at once
+  ("Detached while handling command.") while the script runs on in the page. So an exec that began within 20 s of an
+  earlier CDP op answered "failed" at ~20 s and kept running (`tests/e2e/cdp-exec-hold.spec.mjs`). The hold is
+  bounded: the main-world fallback (`cdpEval`) is awaited at most `CDP_EXEC_CAP_MS` (120 s), and says the call is no
+  longer awaited, never that it stopped; an isolated world (`runInCdpWorld`) ends with the run, a Stop, a navigation or
+  the tab's closing, which all detach. Each hold is a TOKEN in the tab's set, never a count: `releaseDebugger` drops
+  the set, so an exec on the old attachment that settles late cannot release a hold taken on the next one.

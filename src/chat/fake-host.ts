@@ -716,7 +716,12 @@ export class FakeHost implements SessionHost {
                 // url, the row keeping its last page without a tab, and the run held with none until a tab is picked.
                 if (c.target.kind === "detached") {
                     if (!caps.detachedResume) return fail("unsupported", "this runtime cannot resume a session with no tab");
-                    if (h.summary.page?.tabId != null) return fail("conflict", "that session is on a tab; bring it to another tab instead");
+                    if (h.summary.page?.tabId != null) {
+                        if (!c.target.fromTab || !caps.detachTab) return fail("conflict", "that session is on a tab; bring it to another tab instead");
+                        // DETACHED FROM ITS TAB, the tab left open: no tab afterwards, the run held with none.
+                        this.updateSummary(key, { page: { url: h.summary.page.url }, background: { running: h.summary.background?.running ?? 0, waiting: h.summary.background?.waiting ?? 0, noTab: true } });
+                        return ok({ session: c.session });
+                    }
                     this.emit(key, {
                         ...base, id: `${c.session.hash}-r${now}`, kind: "session-resumed",
                         ...(h.summary.page?.url ? { fromUrl: h.summary.page.url } : {}),

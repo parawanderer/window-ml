@@ -2423,6 +2423,13 @@ the code the cell runs.**
   exports carry each module's text once, by hash (the "log carries what the model saw" rule).
 - **Open.** A module in `/shared/lib/` other sessions depend on can be broken by an edit: accepted at first, since
   every load is logged with its hash, with immutable versions on a move to `/shared/` if breakage shows up.
+- **Templates (cross-referenced 2026-12-03).** The model may save a provenance template, and a helper it calls, in
+  `/files/lib/` with no approval (decided, Shane, 2026-12-03; proposed: a `.tsx` file and a `.js` module in the
+  template expression subset). A source outside that subset does not compile, with no card to approve it:
+  [`PROVENANCE_TEMPLATES.md`](PROVENANCE_TEMPLATES.md), "Scopes: where a template lives". Older specs that had a
+  model-written module or skill proposed and approved before it runs are amended to this section (Shane, 2026-12-03:
+  [`AGENT_SKILLS.md`](AGENT_SKILLS.md), [`PERSISTENT_RUNTIME_SPEC.md`](PERSISTENT_RUNTIME_SPEC.md),
+  [`STATE_INSPECTOR.md`](STATE_INSPECTOR.md)).
 
 ### `ml.fs` (rulings 22 and 23)
 

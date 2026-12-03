@@ -96,6 +96,10 @@ export interface SidebarServices {
     /** Bring one of {@link bringable} to this tab: moved when the runtime holds it, resumed here when it is saved. `queued` is
      *  the worker's sentence when the run's turn is running: it moves at its next step boundary, not now. */
     bringHere?(session: string): Promise<{ ok: true; queued?: string } | { error: string }>;
+    /** Detach a run from the tab this surface sits in, so it goes on with no tab (DETACH_RUN, TABLESS_RUN.md): the person talks to
+     *  it on the chat page after. `queued` is the worker's sentence when the run's turn is going: it detaches when the current step
+     *  ends. Only the HUD, which sits in the run's own tab, has it. */
+    detachRun?(session: string): Promise<{ ok: true; queued?: string } | { error: string }>;
     /**
      * Would the runtime still ACT on this session? Named for the fact rather than for one action, because two
      * controls depend on it and they fail differently: stopping is REFUSED ("the session is not running"), while
@@ -149,6 +153,14 @@ export interface SidebarServices {
      *  panel's own view, or on the HUD card the chat page at that view. Null or absent where this surface can open
      *  neither, and then such a link renders as its label. */
     openAddress?: ((route: import("../link-address").PanelRoute) => void) | null;
+    /** The background tasks of {@link SidebarServices.tasksRuntime}, every session's, as the worker's task table answers
+     *  (docs/spec/CHAT_PAGE.md, "Background tasks"). Absent where nothing reaches a task table: the list then says the
+     *  runtime does not report tasks, and nothing polls. */
+    tasks?: (() => Promise<import("../chat/task-rows").TaskFeed>) | null;
+    /** Stop one task. `confirmed: false` when the runtime could not say it stopped; the row then shows as not confirmed. */
+    cancelTask?: ((session: string, run: string, id: string) => Promise<{ confirmed: boolean }>) | null;
+    /** The runtime `tasks` answers for: the nav's count sums only its sessions' running tasks. */
+    tasksRuntime?: string | null;
     /** persist a display preference (the bench's state, and the like) */
     savePref(key: string, value: unknown): void;
     /** Hand a finished file to the person: a download in a browser, the share sheet on a phone. The EXPORTS go
