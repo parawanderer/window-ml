@@ -24,7 +24,7 @@ import { hydrateTasks, rehydratedCellTask } from "./sw-tasks";
 import { plainPyOutcome } from "./sw-python-late";
 import { dialectLibraries } from "./sw-libraries";
 import type { DialectLibrary } from "../python/python-dialect-run";
-import type { CellCancel } from "../python/py-lease";
+import type { CellCancelAnswer } from "../python/py-lease";
 import { defineState } from "../state-registry";
 import { DEFAULT_CONFIG, filesQuotaBytes } from "../contract/contract-config";
 import { idleMinutes } from "../python/py-reap";
@@ -643,13 +643,14 @@ export function pythonStarted(message: any, sender: chrome.runtime.MessageSender
  * Cancel a leased cell: its interrupt, then its sandbox's kill if the interrupt has not ended it in time
  * (offscreen.ts `interruptCell`). With no offscreen document listening, nothing is running.
  * @param cell the cell's id
- * @returns how it ended
+ * @returns how it ended, and for a kill why the sandbox's interrupt did not end it
  */
-export async function cancelPyCell(cell: string): Promise<CellCancel> {
+export async function cancelPyCell(cell: string): Promise<CellCancelAnswer> {
     try {
-        const r = await chrome.runtime.sendMessage({ type: "PY_CANCEL", cell }) as { how?: CellCancel } | undefined;
-        return r?.how ?? "ended";
-    } catch { return "ended"; }
+        const r = await chrome.runtime.sendMessage({ type: "PY_CANCEL", cell }) as CellCancelAnswer | undefined;
+        if (!r?.how) return { how: "ended" };
+        return { how: r.how, ...(r.why ? { why: r.why } : {}) };
+    } catch { return { how: "ended" }; }
 }
 
 /**

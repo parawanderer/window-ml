@@ -45,9 +45,12 @@ let cellSeq = 0;   // state: plumbing — counts cells of this worker's one prin
 // are unpacked. Dies with the worker, whose site-packages dies with it; the next worker is given them again.
 const installedWheels = new Set<string>();   // state: plumbing — the sha256s unpacked into this worker's site-packages
 let sitePackages = "";   // state: plumbing — read once at boot, before the lockdown
-// The interrupt buffer the offscreen document sent (a bench Stop writes 2 into it), installed at boot. A stop written
-// while C code ran stays pending and fires on the NEXT bytecode, which would be the next script's: `clearInterrupt`
-// runs before a run touches the interpreter and again when it ends (docs/dev/python-sandbox.md, "Stopping a bench script").
+// The interrupt channel the offscreen document sent (a bench Stop writes 2 into its first slot), installed at boot. A
+// stop written while C code ran stays pending and fires on the NEXT bytecode, which would be the next script's:
+// `clearInterrupt` runs before a run touches the interpreter, and `endInterrupt` when it ends
+// (docs/dev/python-sandbox.md, "Stopping a bench script"). The channel's SECOND slot is ours alone (the interpreter
+// reads the first): `endInterrupt` sets it when a run ends with the stop never taken, so the offscreen's kill timer can
+// tell that ending from a cell that took the interrupt and kept running (`stopWhyOf`, docs/dev/async-calls.md).
 let interruptFlag: Int32Array | null = null;   // state: plumbing — set once, from the first message
 // `/files` (files-host.ts): the channel's memory, posted once before the runtime boots, to a worker-hosted run's worker only.
 let filesShared: FilesShared | null = null;   // state: plumbing — set once, from the offscreen document
@@ -58,6 +61,15 @@ let filesWords: ((on: boolean) => void) | null = null;   // state: plumbing — 
 /** Drop a stop that did not land: no run may be interrupted by a Stop meant for the one before it. */
 function clearInterrupt(): void {
     if (interruptFlag) Atomics.store(interruptFlag, 0, 0);
+}
+
+/** The run is over: a stop still pending in the SIGINT slot was never taken by the interpreter. Say so in the channel's
+ *  second slot (the offscreen's kill timer reads it: the cell ended by itself, so there is nothing to kill), then
+ *  clear the first, so it cannot fire on the next Python entry. The slot is reset when an interrupt is written. */
+function endInterrupt(): void {
+    if (!interruptFlag) return;
+    if (interruptFlag.length > 1 && Atomics.load(interruptFlag, 0) === 2) Atomics.store(interruptFlag, 1, 1);
+    Atomics.store(interruptFlag, 0, 0);
 }
 
 type RunMsg = { id: number; code: string; image: string | null; hardened: boolean; stream?: boolean; env?: boolean; complete?: { line: number; column: number; bench?: "readonly" | "full" }; persist?: boolean; benchReset?: boolean; wire?: boolean; inside?: boolean; bridges?: boolean; run?: string | null; deleteRun?: string; takeDropped?: boolean; libraries?: DialectLibrary[]; library?: { op: "shape" | "load"; lib: DialectLibrary }; wheels?: WheelBytes[] };
@@ -426,7 +438,7 @@ async function run(code: string, image: string | null, hardened: boolean, onStdo
         if (kept) { try { keptCatch = { bench: { id: kept.id, vars: benchVars(py, ns) } }; } catch { /* the namespace is unreadable */ } }
         return timed({ ok: false, stdout: cancelled?.out ?? "", error: String((e && e.message) || e) + (cancelled?.refusal ? `\n${cancelled.refusal}` : ""), ...keptCatch });
     } finally {
-        clearInterrupt();
+        endInterrupt();
         if (!kept) injectInputs(ns, null, harness);
         if (wire) { try { ns.delete("_ml_send"); } catch { /* the wrapper dropped it */ } }
         if (onStdout) { try { py.setStdout({}); } catch { /* ignore */ } }
