@@ -2820,7 +2820,7 @@ version and reason when it pushes; the coordinator surfaced that reading to Shan
     parts 1 and 2 (registry and Settings; the looser match with its false-positive measurement), is small-fixes' PR
     after the mask; bench measures the marker's read rate by text size on the three local models. RELAYED: deepseek
     flash is measured later, the GPU runs first.
-  - **The coordinator's rulings 135 to 162 (2026-11-29 to 12-02).** Numbered here in date order; each was ruled in
+  - **The coordinator's rulings 135 to 163 (2026-11-29 to 12-03).** Numbered here in date order; each was ruled in
     the coordinator's session and is the coordinator's call, surfaced to Shane, unless it says otherwise.
     - 135 (11-29). A config change moves a retired form's fakes with it (D3): a stated limit, no reorder (#2205).
     - 136 (11-29). The host refuses a store to a target the mask decided unless the call says `mask: true`; the worker
@@ -2893,6 +2893,15 @@ version and reason when it pushes; the coordinator surfaced that reading to Shan
       queue", with `TEST_SLOT_DIR`, in #2246.
     - 162 (12-02). #2241: no timing assertion at either bound (the coordinator withdrew its 1x row: flaky on CI); the
       measuring spec is `notebooks/ui/measure-two-execs.spec.mjs`.
+    - 163 (12-03 13:55Z, amended 13:56Z). The tooltip sweep's code-line gloss (the notes in
+      `src/sidebar/code-block.tsx`, line 120 then) is a NAMED exception to ruling 160, listed with its reason in the
+      guard and enumerated in the guard's test: ruling 160 covers external text in a surface not opened as model
+      content, and the gloss is neither. As first ruled it stayed Markdown through `mdInline` on condition that the
+      notes trace to the model's own argument only (any page or tool path goes plain). small-fixes traced them (the
+      lane's account): one writer, the Explain side call's reply (utility model, 120 characters, 8 notes), whose prompt
+      carries up to 600 characters of the step's output. AMENDED: the gloss stays Markdown with math, with links and
+      images OFF in it; a row asserts that a link, an autolink, a `window-ml:` link and an image each draw as text while
+      a formula still draws. The step's output stays in the annotator's prompt. Built in #2256 (merged, below).
   - **Standing rules (the coordinator's, 2026-12-01).** No `git stash` in any worktree of Shane's main clone (bench's
     stash, 17:43Z, was cleaned up on Shane's yes in bench's session). A lane arms merge-when-green only after the
     review comment is posted, with `--read`. An unpushed branch older than a day is pushed as a backup, with no PR.
@@ -3024,6 +3033,64 @@ version and reason when it pushes; the coordinator surfaced that reading to Shan
     - Chat Page's "undefined" kind (`src/chat/task-rows.ts`, line 52); async's "(undefined)" gloss.
     - The stale worktrees and the unclaimed clones; the clone inventory rebuilt; the queue file refreshed; the list
       of files worth refactoring, for Shane; the janitors' queues.
+  - **Privacy mode (2026-12-03; owner small-fixes; spec [`PRIVACY_MODE.md`](../../spec/PRIVACY_MODE.md)).** Shane asked
+    small-fixes for a switch, off / this tab / all tabs, that keeps every run off the person's pages; the coordinator
+    gave the lane the work. CONFIRMED by Shane in the coordinator's session (16:36Z, "Your other rulings are fine", in
+    the coordinator's reading, told to Shane): a covered call is refused at once with the fixed text (no URL, title or
+    tab id); "all tabs" also blocks rendered fetch, credentialed fetch and Sheets; the switch lasts until it is turned
+    off; "this tab" follows the tab; a tab opened from a covered tab is covered; a covered page gets the
+    unapproved-origin refusal (gate 9), never the fixed text. REJECTED by Shane: a "this tab" entry becoming "all tabs"
+    at a browser restart ("Randomly changing this to all tabs would be irritating as a user"). The replacement, a match
+    of the restored tab by a salted hash of its URL, was measured by small-fixes (the lane's account: no Chrome API ties
+    a restored tab to its old id, and no tab id recurred across 14 restarts) and CONFIRMED as measured by Shane at
+    18:44Z ("Your ruling is fine"), with its two costs. The rule is six points in the spec's "Lifetime" section as #2260
+    writes it; on main the point still reads PROPOSED until #2260 merges. Merged: #2254, the spec, and #2255, the
+    confirmations. Open: #2260, the state and gates 1 to 9 with no control; the red-team pass is assigned to redteam-e3,
+    rows as its own commits on the branch. The build order (the coordinator's, in the spec): no control or badge ships
+    until all nine gates and the two unclassified paths are closed; the AGENTS.md invariant and the
+    `docs/dev/site-access.md` line land with step 2, in #2260. A named limit (in #2260's spec): a script already running
+    in a user-scripts world is not stopped when its tab is covered, and can act on the page until it ends; it is served
+    nothing, its stream is dropped and its result replaced by the fixed text. Noted to Shane, recommendation: accept; no
+    answer recorded.
+  - **A run after a browser restart (CONFIRMED by Shane in the coordinator's session, 2026-12-03 18:47Z).** A run
+    snapshot from an earlier browser session is never bound to a tab; the session shows as interrupted; the person
+    resumes it from the Chat Page (no tab) or brings it to a tab. URL matching for runs is REJECTED ("I think your
+    recommendation is better"). small-fixes' probe (its account, a fake model): 0 of 6 restarts resumed the run (clean
+    and crash, one and two tabs on the URL); the snapshot is kept and hydrated under the dead tab id, and nothing
+    resumes it but strict tab id equality; the session row vanishes from the Chat Page after a restart, cause not yet
+    read, so today a run live at a restart is lost to the person. Not measured: the 5 minute expiry, a real installed
+    extension. Owner move-run, queued after D2: it reads why the row vanishes first, and an amendment to
+    [`TABLESS_RUN.md`](../../spec/TABLESS_RUN.md) comes to the coordinator before any build. Not built.
+  - **`merge-when-green --wait` can hang (2026-12-03).** async's first watcher on #2248 went silent after "running
+    main's copy" while the PR was green; a second arm merged it in minutes (async's account). Cause unknown; it may
+    have been armed during the GitHub Actions outage. Sent to flaky-ci as a finding (the cause, a reproducing row, a
+    line per poll), queued after PY_CANCEL (#2258) and the seeded generator. A PR touching
+    `scripts/merge-when-green.mjs` is merged by Shane by hand.
+  - **The Secrets section's arm texts (2026-12-03).** The search and pointer texts for the Secrets section of
+    agent_api_docs existed nowhere when bench needed them; small-fixes rewrote them and the coordinator accepted them
+    with two edits (the spelling list removed from the REDACTED:NAME bullet; the star sentence becomes "A run of * is
+    part of a hidden value too."). The section stays behind the bench-only define `__SECRETS_DOCS__`; the default
+    build is unchanged. The three-arm sweep's harness (`none`, `search`, `pointer`; GPU only, no deepseek) is #2259,
+    OPEN, carrying the texts byte for byte. Shipping the section on main is a later small-fixes PR after the sweep's
+    result. bench's finding (its account): a stream cut mid-turn is not retried by the worker and ends the run with
+    `network error`. The sweep classes that bare `network error` as transport, a change to the 2026-12-01
+    classification rule: noted to Shane, recommendation: accept; not confirmed.
+  - **Exec mode 1 (2026-12-03 19:14Z, the coordinator's rulings to async).** RELAYED: async resumed it on Shane's word
+    in its own session. Rulings: an unconfirmed task-tool cancel settles ORPHANED, not cancelled; a delayed release of
+    the debugger must not detach a new turn's attachment (a guard and a failing-first row before the PR); Stop on an
+    attached exec cancels the exec, never a task (a doc sentence and a row); the PROMPT_BUDGET estimates are accepted.
+    The lane's account: the tail line ends "await the task for its output"; the spec and doc say the tail is fed only
+    while streaming. State: branch `feat/exec-mode1`, at 459e6361 with redteam-e3's rows (the seven boundary rows, the
+    lifetimes row, the settle row) as commits on it; no PR yet. The token measurement and the panel wait on Shane's yes
+    in async's own session.
+  - **Merged, verified with `gh` (2026-12-05):** #2246 (6353f11d), the test queue's clock, lost runs and environment
+    key; #2248 (a6005a17), a CDP-routed exec holds the debugger; #2249 (dc47606b), one scan of the raw text for every
+    secret shape (ruling 157); #2254 (90f60e8a), the privacy mode spec; #2255 (54a0b071), its rulings confirmed;
+    #2256 (89148baa), the tooltip sweep (rulings 160 and 163); #2257 (89b64dab), the HUD bring list.
+  - **Open (2026-12-05, `gh`).**
+    - #2258 (flaky-ci, `@python`): a killed cancel names why the interrupt did not end the cell; head 38abeb08.
+    - #2259 (bench, `@agent,@bench`): the secrets sweep's harness and the two arm texts; head 6ce28410.
+    - #2260 (small-fixes, `@agent,@ui,@security`): privacy mode's state and gates 1 to 9, no control; head 87846486.
 - **The canvas session's fork merges (`[window-ml canvas]`, on Shane's word, 2026-10-24).** wanderdev0/cpython#10
   (59d015a5): `risky_regex` tells an exact count like `{3}` from a choice inside a repeated group, and refuses `{0,1}` like
   `?`, window-ml's `riskyRegex` change ported. cpython#11 (1e35340b): the read-only Python dialect's regex check also walks
