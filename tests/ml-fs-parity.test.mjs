@@ -336,7 +336,7 @@ test("the callback form fs.readFile(p, cb) throws ERR_ML_FS_UNSUPPORTED at the c
     assert.equal(called, false);
 });
 
-test("members ml.fs does not have throw ERR_ML_FS_UNSUPPORTED at the call", T, async () => {
+test("members ml.fs does not have throw ERR_ML_FS_UNSUPPORTED at the call; the file-system operations it lacks answer an errno", T, async () => {
     // Node: createWriteStream opens a write stream; watch an FSWatcher; chmod/symlink act; readlink reads a link;
     // mkdtemp makes a directory; statfs reports the volume. Run the harmless ones on the temp directory.
     const w = nodeFs.createWriteStream(NODE_P("agent/out.txt"));
@@ -353,11 +353,43 @@ test("members ml.fs does not have throw ERR_ML_FS_UNSUPPORTED at the call", T, a
     const f = ML_P("attached/h1/notes.txt");
     refusedAtTheCall(() => mine.createWriteStream(ML_P("agent/out.txt")), "createWriteStream");
     refusedAtTheCall(() => mine.watch(ML_P("agent")), "watch");
-    refusedAtTheCall(() => mine.chmod(f, 0o600), "chmod");
-    refusedAtTheCall(() => mine.symlink(f, ML_P("agent/link")), "symlink");
-    refusedAtTheCall(() => mine.readlink(f), "readlink");
     refusedAtTheCall(() => mine.mkdtemp(ML_P("agent/t-")), "mkdtemp");
+    // A file system with no modes and no links (FILE_ATTACHMENTS.md, "Narrower than Node"): an errno with the path.
+    await assert.rejects(mine.chmod(f, 0o600), { code: "EROFS", syscall: "chmod", path: f });
+    await assert.rejects(mine.chown(f, 1, 1), { code: "EROFS", syscall: "chown", path: f });
+    await assert.rejects(mine.symlink(f, ML_P("agent/link")), { code: "EPERM", syscall: "symlink", path: f, dest: ML_P("agent/link") });
+    await assert.rejects(mine.readlink(f), { code: "EINVAL", syscall: "readlink", path: f });
     refusedAtTheCall(() => mine.statfs(ML_P("")), "statfs");
+});
+
+test("where Node and a file system without modes or links agree, ml.fs answers as Node: ENOENT, EINVAL, EEXIST", T, async () => {
+    for (const [call, args] of [
+        ["chmod", (P) => [P("attached/nope"), 0o600]], ["chown", (P) => [P("attached/nope"), 1, 1]], ["lchown", (P) => [P("attached/nope"), 1, 1]],
+        ["utimes", (P) => [P("attached/nope"), 1, 1]], ["lutimes", (P) => [P("attached/nope"), 1, 1]],
+        ["readlink", (P) => [P("attached/h1/notes.txt")]], ["readlink", (P) => [P("attached/h1")]], ["readlink", (P) => [P("attached/nope")]],
+        ["symlink", (P) => [P("attached/h1/notes.txt"), P("attached/h1/notes.txt")]], ["symlink", (P) => [P("attached/h1/notes.txt"), P("attached/h1")]],
+        ["link", (P) => [P("attached/nope"), P("agent/l")]], ["link", (P) => [P("attached/h1/notes.txt"), P("attached/h2/utf8.txt")]],
+    ]) {
+        const n = await outcome((fs, P) => fs[call](...args(P)), nodeFsp, NODE_P);
+        const m = await outcome((fs, P) => mine[call](...args(P)), mine, ML_P);
+        assert.deepEqual(m, n, `${call} ${args(ML_P).join(" ")}`);
+        assert.ok(n.err, `${call}: Node refused it too`);
+    }
+});
+
+test("a relative path: Node with its working directory in agent/, ml.fs in /files/agent, answer alike", T, async (t) => {
+    const was = process.cwd();
+    try { process.chdir(NODE_P("agent")); } catch { t.skip("this runner cannot change directory"); return; }
+    try {
+        await both((fs) => fs.readFile("../attached/h1/notes.txt", "utf8"));
+        await both((fs) => fs.readFile("./../attached/h2/../h1/notes.txt"));
+        await both(async (fs) => sorted(await fs.readdir("..")));
+        await both(async (fs) => sorted(await fs.readdir("../attached")));
+        await both((fs) => fs.stat("."));
+        await both((fs) => fs.readFile("missing.txt"));
+        await both((fs) => fs.readdir(""));
+        await both((fs) => fs.stat("../attached/h1/notes.txt/"));
+    } finally { process.chdir(was); }
 });
 
 // --- createReadStream: the async-iterable part of Node's ReadStream ---
