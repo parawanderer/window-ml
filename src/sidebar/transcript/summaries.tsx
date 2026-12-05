@@ -212,6 +212,8 @@ export function IntentSentence({ intent }: { intent: Intent }) {
  * The card's line for a fetch whose URL names this machine or a local network: such a target is fetched like any other
  * approved URL, under the extension's host permissions, so it reaches what the page itself cannot. Drawn on the
  * approval and on the step's In render.
+ * @group approval
+ * @gallery {"host": "127.0.0.1:8080"}
  */
 export function LocalAddressLine({ host }: { host: string }) {
     return <div class="action-xorigin"><IconWarn /><span><b>This reaches your machine or local network</b>: <b class="xorigin-host">{host}</b> is not a public address.</span></div>;
