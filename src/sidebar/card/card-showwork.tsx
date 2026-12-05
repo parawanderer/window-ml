@@ -28,7 +28,7 @@ export function ShowWork({ run }: { run: Session }) {
     // Drop empty groups — a turn carrying only a usage sample (final-answer token counts), no thought /
     // reasoning / tool — which otherwise render as a blank block in the trace (the same filter AgentRunView
     // uses). KEEP a reasoning-only turn (the final-answer turn shows its thinking).
-    const turns = groupTurns(run.steps || []).filter(t => t.thought || t.reasoning || t.tools.length);
+    const turns = groupTurns(run.steps || []).filter(t => t.thought || t.reasoning || t.tools.length || t.neverStarted?.length);
     // "N steps" = the number of loop iterations actually shown (turn-groups across ALL turns), not just the
     // tool calls — a thinking-only step is still a step, and the old tool-only count undercounted multi-turn runs.
     const n = turns.length;

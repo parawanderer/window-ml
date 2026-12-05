@@ -550,7 +550,7 @@ export function buildRunBlocks(run: Session): RunTaskBlock[] | null {
     // the block PROMPT must index the CONTINUATIONS — indexing all says shifts every message into the wrong
     // (previous) block the moment a steer exists. Steers render INLINE with the turns, at their step.
     const continuations = says.filter(s => !s.id);
-    const turns = groupTurns(run.steps || []).filter(t => t.thought || t.reasoning || t.tools.length);
+    const turns = groupTurns(run.steps || []).filter(t => t.thought || t.reasoning || t.tools.length || t.neverStarted?.length);
     const blocks: RunTaskBlock[] = [];
     let prev = -Infinity;
     for (let i = 0; i < answers.length; i++) {
@@ -597,6 +597,7 @@ export function maybeGenerateTitles(): void {
 // `localStep` is the PER-TURN step shown in the pill — maxSteps is a per-turn budget, so a follow-up run
 // counts 1/N again, not 18/20. (Falls back to `step` for a pre-localStep event.)
 export interface AgentTurnGroup { step: number; localStep: number; thought?: string; /** when the thought was said (its step's stamp) */ thoughtTs?: number; reasoning?: string | null; /** COUNTED thinking tokens, from the turn's usage */ reasoningTokens?: number; tools: AgentStep[];
+    /** Calls of a cut reply that never started, from a step of its own (no `tool`); the ones on a call's step ride that step. */ neverStarted?: string[];
     /** Set only by `foldStreaks`, which splits a turn that said something from the calls it made: "prose" is what it said (and its thinking), "tools" the calls. */
     half?: "prose" | "tools"; }
 /** Split a run's steps into TURNS — one model call and the tool calls it decided on all share a `step`.
@@ -611,6 +612,7 @@ export function groupTurns(steps: AgentStep[]): AgentTurnGroup[] {
         if (st.reasoning != null) t.reasoning = st.reasoning;
         if (st.usage?.reasoningTokens != null) t.reasoningTokens = st.usage.reasoningTokens;
         if (st.tool) t.tools.push(st);
+        else if (st.neverStarted?.length) t.neverStarted = [...(t.neverStarted ?? []), ...st.neverStarted];
     }
     return order.map(s => byStep.get(s)!);
 }

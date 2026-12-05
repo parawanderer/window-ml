@@ -1146,6 +1146,18 @@
             "$ref": "#/$defs/ReusedGrant"
           }
         },
+        "resumeResult": {
+          "description": "True when this step's `result` was written by the RESUME, not the tool: the run was stopped (a worker eviction, a restart) while the call ran, and `result` is the line the model was given instead. The call may or may not have taken effect. Absent on every other step.",
+          "type": "boolean",
+          "const": true
+        },
+        "neverStarted": {
+          "description": "Tool names of calls from the same model reply that never started and were left out of what the model was sent after the resume. On the `resumeResult` step, or on a step of its own with no `seq` and no `tool`. Absent when none.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "asks": {
           "description": "Nested asks: calls made from inside this step while it ran that needed the person, each with the facts it was judged on, how it was answered and when (docs/spec/ML_WIRE.md, \"Per-call asking\").",
           "type": "array",
