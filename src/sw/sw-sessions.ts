@@ -52,6 +52,7 @@ import { attentionCodes, recomputeAttention, refreshBackendAttention, watchAtten
 import { appendSnapshot, measureEvents, summarizeStore, type StorageReport, type StorageSnapshot, type StoreBytes } from "../session/session-storage-stats";
 import { captureOwnTab, NOT_SHOWING } from "./sw-capture";
 import { shellCapabilities, refreshShell, onShellStatus, hostMissing, hostIsOutdated, SHELL_KEYS } from "./sw-shell";
+import { folderRecordFits, type SessionFolder } from "../shell/session-folder";
 import { keptEvent } from "./sw-asks";
 import { onRegistryChanged } from "./sw-secret-registry";
 
@@ -683,7 +684,7 @@ export const sessionStore = (() => {
             archive: {
                 enabled: () => archiveOn,
                 move: async (row, events, history) => {
-                    await archiveCall<boolean>("put", { input: { summary: row.summary, events, history, split: row.split, bytes: row.bytes }, archivedTs: Date.now() });
+                    await archiveCall<boolean>("put", { input: { summary: row.summary, events, history, split: row.split, bytes: row.bytes, folder: row.folder ?? null }, archivedTs: Date.now() });
                     scheduleFolderSync();
                 },
             },
@@ -1143,9 +1144,12 @@ export async function liveHeldSessions(): Promise<(session: string) => boolean> 
  */
 export async function unarchiveSession(hash: string): Promise<boolean> {
     if (!sessionStore) return false;
-    const got = await archiveCall<{ summary: SessionSummary; events: MlDebugEvent[]; history: SessionHistory | null } | null>("read", { hash }).catch(() => null);
+    const got = await archiveCall<{ summary: SessionSummary; events: MlDebugEvent[]; history: SessionHistory | null; folder?: SessionFolder | null } | null>("read", { hash }).catch(() => null);
     if (!got) return false;
-    await sessionStore.restoreSession(got.summary, got.events, got.history, Date.now());
+    // Its own folder comes back with it, so its next mount finds that folder again. Checked against the id the row is
+    // kept under, which is the summary's and not the archive's key: a file could carry two different ones.
+    const folder = folderRecordFits(got.summary.id.hash, got.folder) ? got.folder : null;
+    await sessionStore.restoreSession(got.summary, got.events, got.history, Date.now(), folder);
     // A chat resumes from its `ml_session_` record, which the archive does not hold as such: put it back, never over a live one.
     await restoreChatRecord(hash, got.history, {
         get: async (k) => (await chrome.storage.local.get(k))[k],

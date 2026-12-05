@@ -13,6 +13,7 @@ import type { MlDebugEvent } from "../contract/contract-debug";
 import type { SessionSummary } from "../session/session-host";
 import type { SessionHistory } from "../session/session-store";
 import type { SessionBytes } from "../session/session-storage-stats";
+import { folderRecordFits, type SessionFolder } from "../shell/session-folder";
 
 /** A value SQLite will store or hand back. */
 export type SqlValue = string | number | null | Uint8Array;
@@ -112,6 +113,11 @@ export function migrate(db: ArchiveDb, schema = "main"): void {
     // "changed" and merges every file once.
     if (S === "main") db.exec("CREATE TABLE IF NOT EXISTS main.folder_files (month TEXT NOT NULL, form TEXT NOT NULL, size INTEGER NOT NULL, mtime INTEGER NOT NULL, PRIMARY KEY (month, form)) WITHOUT ROWID");
     db.exec(`CREATE TABLE IF NOT EXISTS ${S}.removed (hash TEXT PRIMARY KEY, month TEXT NOT NULL, ts INTEGER NOT NULL) WITHOUT ROWID`);
+    // A session's own folder on disk (session-folder.ts), so a session archived and brought back mounts the folder it
+    // had (FILE_ATTACHMENTS.md, "One folder per session"). A table of its own and not a column: rows travel between
+    // the archive and its month files as `SELECT *`, so a column would break an older file read here and a newer file
+    // read by an older build. `ARCHIVE_SCHEMA` is not bumped, as for `removed`.
+    db.exec(`CREATE TABLE IF NOT EXISTS ${S}.session_folder (hash TEXT PRIMARY KEY, root TEXT NOT NULL, name TEXT NOT NULL) WITHOUT ROWID`);
     const have = Number(db.selectValue(`SELECT value FROM ${S}.meta WHERE key = 'schema'`) ?? 0);
     if (have > ARCHIVE_SCHEMA) throw new Error(`this archive was written by a newer version (schema ${have}); update the extension to read it`);
     db.exec({ sql: `INSERT OR REPLACE INTO ${S}.meta(key, value) VALUES ('schema', ?)`, bind: [String(ARCHIVE_SCHEMA)] });
@@ -134,6 +140,8 @@ export interface ArchiveInput {
     history?: SessionHistory | null;
     split?: SessionBytes;
     bytes: number;
+    /** the session's own folder on disk, from its live row (`StoredSessionRow.folder`); absent when it has none */
+    folder?: SessionFolder | null;
 }
 
 /** A session prepared for writing: images pulled out, events rewritten, text extracted. */
@@ -261,6 +269,14 @@ export function writeSession(db: ArchiveDb, p: PreparedSession, archivedTs: numb
         db.exec({ sql: "DELETE FROM events WHERE hash = ?", bind: [hash] });
         db.exec({ sql: "DELETE FROM event_text WHERE hash = ?", bind: [hash] });
         db.exec({ sql: "DELETE FROM image_refs WHERE hash = ?", bind: [hash] });
+        db.exec({ sql: "DELETE FROM session_folder WHERE hash = ?", bind: [hash] });
+        const folder = p.input.folder;
+        if (folderRecordFits(hash, folder)) {
+            // One folder, one session. This record comes from the live store, so a row another hash holds for the same
+            // folder (only a file can have put one there) gives way to it.
+            db.exec({ sql: "DELETE FROM session_folder WHERE root = ? AND name = ? AND hash != ?", bind: [folder.root, folder.name, hash] });
+            db.exec({ sql: "INSERT INTO session_folder(hash, root, name) VALUES (?, ?, ?)", bind: [hash, folder.root, folder.name] });
+        }
         db.exec({
             sql: `INSERT OR REPLACE INTO sessions(hash, runtime, kind, title, task, model, created_ts, last_ts, archived_ts, events, bytes, pinned, summary, history, split)
                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -328,8 +344,13 @@ function toBase64(data: Uint8Array): string {
     return btoa(bin);
 }
 
-/** An archived session read back: its row, its events with images restored, and what it would be continued from. */
-export function readArchived(db: ArchiveDb, hash: string): { summary: SessionSummary; events: MlDebugEvent[]; positions: number[]; history: SessionHistory | null } | null {
+/**
+ * An archived session read back: its row, its events with images restored, what it would be continued from, and its
+ * own folder on disk. The folder is handed back only when {@link folderRecordFits} takes it for this session and no
+ * other archived session holds the same folder: a month file or a backup is read from outside, and a record naming
+ * another session's folder would mount that one.
+ */
+export function readArchived(db: ArchiveDb, hash: string): { summary: SessionSummary; events: MlDebugEvent[]; positions: number[]; history: SessionHistory | null; folder: SessionFolder | null } | null {
     const row = db.selectObjects("SELECT summary, history FROM sessions WHERE hash = ?", [hash])[0];
     if (!row) return null;
     const images = new Map<string, string>();
@@ -341,7 +362,11 @@ export function readArchived(db: ArchiveDb, hash: string): { summary: SessionSum
         JSON.parse(String(r.body), (_k, v) => (typeof v === "string" && v.startsWith(IMG_MARK) ? images.get(v.slice(IMG_MARK.length)) ?? v : v)) as MlDebugEvent);
     // The positions come back too: a copy holding a WINDOW of a long session needs to say where its first event sits
     // in the history, and that number is what pages the rest back.
-    return { summary: JSON.parse(String(row.summary)), events, positions: rows.map((r) => Number(r.pos)), history: row.history ? JSON.parse(String(row.history)) : null };
+    const f = db.selectObjects("SELECT root, name FROM session_folder WHERE hash = ?", [hash])[0];
+    // One folder, one session: a record another hash also holds is refused, and the session makes its own next name.
+    const shared = f && Number(db.selectValue("SELECT count(*) FROM session_folder WHERE root = ? AND name = ? AND hash != ?", [f.root as string, f.name as string, hash])) > 0;
+    const folder = f && !shared && folderRecordFits(hash, f) ? { root: f.root as string, name: f.name as string } : null;
+    return { summary: JSON.parse(String(row.summary)), events, positions: rows.map((r) => Number(r.pos)), history: row.history ? JSON.parse(String(row.history)) : null, folder };
 }
 
 /** Remove a session from the archive, and any image no other session still references. Its month's folder file is then
@@ -365,7 +390,7 @@ export function removeArchived(db: ArchiveDb, hash: string, now = Date.now()): b
 
 /** Delete a session's rows (events, text, image references) and any image no session references now. */
 function dropSessionRows(db: ArchiveDb, hash: string): void {
-    for (const t of ["sessions", "events", "event_text", "image_refs"]) db.exec({ sql: `DELETE FROM ${t} WHERE hash = ?`, bind: [hash] });
+    for (const t of ["sessions", "events", "event_text", "image_refs", "session_folder"]) db.exec({ sql: `DELETE FROM ${t} WHERE hash = ?`, bind: [hash] });
     db.exec("DELETE FROM images WHERE sha NOT IN (SELECT sha FROM image_refs)");
 }
 
@@ -493,6 +518,7 @@ export function copyMonth(db: ArchiveDb, into: string, month: string, now = Date
         db.exec(`INSERT INTO ${into}.event_text(hash, pos, text) SELECT t.hash, t.pos, t.text FROM main.event_text t JOIN ${into}.sessions s ON s.hash = t.hash`);
         db.exec(`INSERT INTO ${into}.image_refs SELECT r.* FROM main.image_refs r JOIN ${into}.sessions s ON s.hash = r.hash`);
         db.exec(`INSERT OR IGNORE INTO ${into}.images SELECT i.* FROM main.images i WHERE i.sha IN (SELECT sha FROM ${into}.image_refs)`);
+        db.exec(`INSERT INTO ${into}.session_folder(hash, root, name) SELECT f.hash, f.root, f.name FROM main.session_folder f JOIN ${into}.sessions s ON s.hash = f.hash`);
         db.exec({ sql: `INSERT INTO ${into}.removed SELECT * FROM main.removed WHERE month = ? AND ts >= ?`, bind: [month, now - REMOVED_TTL_MS] });
     });
     return Number(db.selectValue(`SELECT count(*) FROM ${into}.sessions`));
@@ -583,6 +609,12 @@ function importSessions(db: ArchiveDb, from: string, only: readonly string[] | u
     db.exec(`INSERT OR IGNORE INTO main.image_refs SELECT * FROM ${from}.image_refs WHERE hash IN (SELECT hash FROM temp.import_new)`);
     // Only the images the imported sessions reference: a file's unreferenced blobs are not this archive's to hold.
     db.exec(`INSERT OR IGNORE INTO main.images SELECT * FROM ${from}.images WHERE sha IN (SELECT sha FROM ${from}.image_refs WHERE hash IN (SELECT hash FROM temp.import_new))`);
+    // A session's folder, from a file that has the table (one written before it has none: the session comes in with no
+    // folder, as it was). Copied as stored, except a folder another session here already holds (one folder, one
+    // session); `readArchived` decides whether the rest is this session's.
+    const folders = Number(db.selectValue(`SELECT count(*) FROM ${from}.sqlite_master WHERE type = 'table' AND name = 'session_folder'`)) > 0;
+    if (folders) db.exec(`INSERT OR REPLACE INTO main.session_folder(hash, root, name) SELECT f.hash, f.root, f.name FROM ${from}.session_folder f
+        WHERE f.hash IN (SELECT hash FROM temp.import_new) AND NOT EXISTS (SELECT 1 FROM main.session_folder m WHERE m.root = f.root AND m.name = f.name AND m.hash != f.hash)`);
     // What came in was archived after its entry (a blocking entry would have kept it out): the delete is superseded.
     let dropped = 0;
     if (travel) {
