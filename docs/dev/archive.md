@@ -41,7 +41,7 @@ here instead. Decided with Shane on 2026-09-19; the design and the probe behind 
   `readArchived`, `copyMonth` and `importSessions` copy `sessions` rows with `SELECT *`, so a new column would break
   every month file and backup written before it, and every one written after it for an older install. A table an old
   file lacks is simply absent (`importSessions` checks for it), and an old install never reads it; `ARCHIVE_SCHEMA`
-  stays 1, as when `removed` was added. A row is written and read back only when `folderRecordFits` (session-folder.ts)
+  stays 1, as when `removed` was added. A row is written and read back only when `folderRecordFits` (folder-record.ts)
   takes it for that session's hash, because a month file or a backup is outside the extension and the record names the
   folder a mount uses (FILE_ATTACHMENTS.md, "Sessions and mounts"). One folder, one session: an import skips a row
   naming a folder another hash already holds, `readArchived` hands back none for a folder two rows hold, and
