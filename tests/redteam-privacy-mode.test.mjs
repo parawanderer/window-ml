@@ -8,11 +8,12 @@
 // chrome.storage.local itself. The gate must not depend on how the value got there: it reads storage, and a control
 // only writes it.
 //
-// What this build makes REACHABLE, and so how each row is written (measured on a9f5801b, 2026-12-05):
+// What this build makes REACHABLE, and so how each row is written (measured on 3b897ad1, 2026-12-05):
 // - A task-woken run cannot start on a covered tab: the wake's `userRunAction("continue")` adopts the run through
-//   `delegateSend`, gate 1 raises `PrivacyRefused`, and sw-tasks.ts parks the task with `not-started start-refused`
-//   without a model call. The task row therefore asserts that stronger fact, and the gates a live turn CAN reach are
-//   driven by a turn whose switch is flipped while its model call is held (nobody present at that point).
+//   `delegateSend`, gate 1 raises `PrivacyRefused`, and sw-tasks.ts parks the task with `not-started privacy`, says
+//   the placement sentence in the run's step list, and calls no model. The task rows therefore assert that stronger
+//   fact, and the gates a live turn CAN reach are driven by a turn whose switch is flipped while its model call is
+//   held (nobody present at that point).
 // - The `exec` of a read-only script in a worker-built run runs in the worker's mediated interpreter and never touches
 //   the page, so gate 4's end-to-end row is the isolated harness's world (`runOn`) and the CDP world below, not a live
 //   turn. Gates 2, 3 and 5 are unreachable by a model behind gate 1 (each has its own unit rows in
@@ -306,7 +307,7 @@ test("a page's answer that arrives after the switch never reaches the model", T,
     assert.ok(!read.includes("PAGE-SECRET"), "the page's answer reached the model");
 });
 
-test("a page's answer that arrives after the switch reads the fixed text alone", { ...T, todo: "open: the run host's catch wraps the late refusal as `Error: could not reach the page to run \"pageInfo\" (<fixed text>).` (src/sw/sw-run-host.ts:1549-1551), which reads as transient reachability and invites the retry the fixed text forbids; a PrivacyRefused from the send should answer the fixed text as gate 1 does" }, async () => {
+test("a page's answer that arrives after the switch reads the fixed text alone", T, async () => {
     const r = await liveTurn({ tool: "pageInfo", args: {}, onPageTiming: "before-answer" });
     assert.equal(toolTexts(r.body).at(-1), PRIVACY_REFUSAL);
 });
@@ -347,11 +348,11 @@ test("a task waking a run on a covered tab starts no turn, calls no model, and s
     assert.deepEqual(sent.filter((ty) => ty === "RUN_TOOL_IN_PAGE" || ty === "ADOPT_RUN_NOW"), [], "the wake sent the covered page a run or an adopt");
     assert.ok(!JSON.stringify(pageSends.slice(sends)).includes("vault.test") && !JSON.stringify(pageSends.slice(sends)).includes("built 3 files"), "the wake's payload named the covered page or the task's result");
     const log = JSON.parse(JSON.stringify(await bg.context.__mlRunLog.all()));
-    assert.ok(log.some((e) => e.run === hash && e.subsystem === "task" && e.kind === "not-started" && e.reason === "start-refused"), `the run log does not say the task did not start: ${JSON.stringify(log.filter((e) => e.run === hash).slice(-6))}`);
+    assert.ok(log.some((e) => e.run === hash && e.subsystem === "task" && e.kind === "not-started" && e.reason === "privacy"), `the run log does not say privacy mode stopped the task: ${JSON.stringify(log.filter((e) => e.run === hash).slice(-6))}`);
     assert.ok(!JSON.stringify(pageSends).includes("PAGE-SECRET"));
 });
 
-test("the person is told WHY a task-woken turn did not start", { ...T, todo: "open: sw-tasks.ts parks the task with `not-started start-refused` (a run-log line naming no reason) and takes the result back with `takeBack(\"none\")`, so neither the transcript nor the run log says privacy mode is on; the wake's refusal should reach the person's surface as the placement sentence" }, async () => {
+test("the person is told WHY a task-woken turn did not start", T, async () => {
     const completions = [];
     const bg = loadBackground({
         siteGate: true,
@@ -377,6 +378,8 @@ test("the person is told WHY a task-woken turn did not start", { ...T, todo: "op
     const log = await bg.context.__mlRunLog.all();
     const shown = JSON.stringify(log.filter((e) => e.run === hash));
     assert.ok(shown.includes("Privacy mode is on"), `nothing the person can see says why: ${shown.slice(-300)}`);
+    const notes = bg.tabMessages.map(([, m]) => m).filter((m) => m.type === "ML_DEBUG_TO_PAGE" && m.event?.kind === "agent-note" && m.event.id === hash);
+    assert.ok(notes.some((m) => String(m.event.text ?? "").includes("Privacy mode is on")), `the run's step list did not say why: ${JSON.stringify(notes.map((m) => m.event.text))}`);
 });
 
 // --- "this tab" across events, in the built worker ----------------------------------------------------------------
@@ -606,10 +609,11 @@ test("the composer: a cancel is still sent to the covered tab", T, async () => {
     assert.ok(pageSends.some(([, ty, action]) => ty === "ML_SESSION_TO_PAGE" && action === "cancel"), `the cancel was not relayed: ${JSON.stringify(pageSends)}`);
 });
 
-test("the composer: the person is answered when their message is not sent", { ...T, todo: "open: ML_SESSION_REMOTE's send branch (src/background.ts) returns without calling sendResponse after `toPage` drops the covered tab, so the composer's promise never settles and the person is shown nothing; it should answer with the placement sentence" }, async () => {
+test("the composer: the person is answered when their message is not sent", T, async () => {
     const { bg, HASH } = await boundSession();
     const got = await race(bg.send({ type: "ML_SESSION_REMOTE", tabId: 7, action: "send", hash: HASH, text: "hi" }, EXT), 400);
     assert.ok(!got.timeout, "the composer was never answered");
+    assert.match(String(got.answered?.refused ?? ""), /Privacy mode is on/, `the composer answered without the person's sentence: ${JSON.stringify(got.answered).slice(0, 200)}`);
 });
 
 test("a session command to a covered page-bound session sends nothing to the page; a cancel is sent", T, async () => {
@@ -626,7 +630,7 @@ test("a session command to a covered page-bound session sends nothing to the pag
     assert.ok(pageSends.some(([, ty, action]) => ty === "ML_SESSION_TO_PAGE" && action === "cancel"), `the cancel was not relayed: ${JSON.stringify(pageSends)}`);
 });
 
-test("a session command's answer names privacy mode, not a false reachability", { ...T, todo: "open: session-commands.ts `viaPage` catches every throw from sw-sessions.ts `toPage` and answers `fail(\"unavailable\", \"the page this session ran on is not reachable (reloaded, or the extension cannot run there)\")`, so the placement refusal `toPage` raises is replaced by a reachability claim that is false; the answer should carry the person's privacy sentence" }, async () => {
+test("a session command's answer names privacy mode, not a false reachability", T, async () => {
     const { bg, HASH } = await boundSession();
     const port = bg.connect("ml-sessions", EXT);
     port.send({ type: "sessions" });
