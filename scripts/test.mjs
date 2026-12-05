@@ -216,7 +216,7 @@ const GENRES = {
     // scripts the CI gates fetch binaries with (fetch-hub's retry and fallback, fetch-host's pin).
     fetch: {
         about: "the fetch surface: the page's cache and the ladder's presentation, and the release downloads fetch-hub and fetch-host retry and pin",
-        files: ["fetch-cache.test.mjs", "fetch-ladder.test.mjs", "fetch-hub-asset.test.mjs", "fetch-host-pin.test.mjs"],
+        files: ["fetch-cache.test.mjs", "fetch-ladder.test.mjs", "fetch-hub-asset.test.mjs", "fetch-host-pin.test.mjs", "local-address.test.mjs"],
     },
     // The runner's own tools: the queue, the test finders and the timing warnings. One subject, four files by name prefix.
     runner: {
