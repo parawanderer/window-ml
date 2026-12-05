@@ -1353,6 +1353,8 @@ test("session.resume onto a tab carries `python` too", T, async () => {
 
 /** The no-tab note the model read at the head of the request, or "". */
 const noteOf = (body) => readText(body).match(/\[this session was resumed with no tab:[^\]]*\]/)?.[0] ?? "";
+/** Every no-tab note in the request, in order: a note given on an earlier resume stays in the run's history. */
+const notesOf = (body) => [...readText(body).matchAll(/\[this session was resumed with no tab:[^\]]*\]/g)].map((m) => m[0]);
 
 test("the no-tab resume note names the stored loss in the model's words and tells it: the next cell carries no `loss`", T, async () => {
     const at = 1700000000000;
@@ -1376,10 +1378,15 @@ test("the no-tab resume note of a run already told of the loss gets the plain cl
     const e = await boot({ indexedDB: r.indexedDB, from: r.bg, hash: r.hash, py: { ...NO_PAGE_PY } });
     assert.ok(await until(() => e.rows().get(e.hash)));
     await resumeHeld(e);
-    await cellTurn(e);
-    const note = noteOf(e.bodies()[0]);
-    assert.ok(note.includes(" Its Python namespace was not kept: names defined in earlier cells are gone."), note);
-    assert.ok(!note.includes("reset at"), note);
+    assert.equal((await cellTurn(e)).loss, undefined, "told already, so no cell supplies it");
+    // The first resume's note stays in the run's history, so the request holds every note given so far: none names the
+    // reset. A note naming it would be appended after the first one, so reading only the first would not see it.
+    const notes = notesOf(e.bodies()[0]);
+    assert.ok(notes.length >= 1, "the request holds the no-tab note");
+    for (const note of notes) {
+        assert.ok(note.includes(" Its Python namespace was not kept: names defined in earlier cells are gone."), note);
+        assert.ok(!note.includes("reset at"), note);
+    }
 });
 
 test("a stored record and a note on a run with no record: the plain clause, and no `loss` on its cells", T, async () => {
