@@ -1546,7 +1546,7 @@ async function attackRun(args, { then = [], siteGate = true, atApproval, inPage,
             try { asked = new URL(asked).href; } catch { /* not absolute: the string as spelled is all there is */ }
             // A response's url is the normalised one a browser would report, which is what the spellings under test
             // reach; for every other row here the two are the same string.
-            if (/^https?:\/\/other\.example\//.test(asked)) return { ok: true, status: 200, url: asked, headers: { get: (h) => (/content-type/i.test(h) ? "text/html; charset=utf-8" : null) }, text: async () => SECRET, arrayBuffer: async () => new TextEncoder().encode(SECRET).buffer, body: null };
+            if (/^https?:\/\/(other\.example|127\.0\.0\.1:8080)\//.test(asked)) return { ok: true, status: 200, url: asked, headers: { get: (h) => (/content-type/i.test(h) ? "text/html; charset=utf-8" : null) }, text: async () => SECRET, arrayBuffer: async () => new TextEncoder().encode(SECRET).buffer, body: null };
             if (!call.url.includes("/chat/completions")) return jsonResponse({});
             const msgs = call.body.messages;
             seenByModel.push(msgs);
@@ -2038,6 +2038,27 @@ test("an approved exec may fetch the URLs its code spells out, and a computed on
         },
     });
     assert.equal(literal?.data?.status, 200, `the literal URL was fetched: ${JSON.stringify(literal).slice(0, 120)}`);
+    assert.match(computed?.error || "", /not spelled out in the approved script.*string literal/, JSON.stringify(computed));
+});
+
+// --- a fetch of this machine or a local network from an approved exec (SITE_ACCESS.md, a stated limit) ---
+
+test("an approved exec's spelled-out loopback URL is fetched with the script's approval, and one it builds is refused", T, async () => {
+    // The exec's card shows its code, URL and all; it draws no line per URL. A loopback URL the code does not spell
+    // out is refused as any other is.
+    const named = "http://127.0.0.1:8080/admin";
+    let literal, computed;
+    await attackRun({ url: OTHER }, {
+        local: SITE_APPROVED,
+        then: [{ name: "exec", args: { js: `document.title = 'x'; return (await ml.fetch("${named}")).status` } }],
+        inPage: async (bg, msg) => {
+            if (msg.payload.name !== "exec" || msg.payload.renderOnly || msg.payload.readonlyTry || msg.payload.precheck) return undefined;
+            literal = await bg.send({ type: "FETCH_URL", payload: { url: named } }, RUN_TAB);
+            computed = await bg.send({ type: "FETCH_URL", payload: { url: "http://192.168.1.1/" } }, RUN_TAB);
+            return undefined;
+        },
+    });
+    assert.equal(literal?.data?.status, 200, `the spelled-out loopback URL was fetched: ${JSON.stringify(literal).slice(0, 120)}`);
     assert.match(computed?.error || "", /not spelled out in the approved script.*string literal/, JSON.stringify(computed));
 });
 

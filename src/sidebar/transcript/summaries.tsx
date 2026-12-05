@@ -8,6 +8,7 @@ import type { AgentStep } from "../store";
 import { stepKey } from "../ui-kit";
 import { truncate } from "../format";
 import { IconWarn } from "../icons";
+import { localHostOf } from "../../local-address";
 import { NOTES_SCHEMA, notesMessages, parseNotes, type LineNote } from "../code/annotate";
 
 // Utility-model auto-summaries (card title, code/action approval summaries) are gated on BOTH the host being able
@@ -148,7 +149,7 @@ export const CODE_INTENT: Record<string, { verb: string; kind: string }> = {
 };
 /** WHAT A PENDING CALL WILL DO, deterministically: the verb, what it acts on, and the facts that change what
  *  approving it MEANS — reaching into a cross-origin frame, leaving this machine, or going out as the user. */
-export interface Intent { verb: string; kind?: string; target?: string; selector?: string; input?: string; note?: string; submit?: boolean; crossOrigin?: string; offMachine?: string; asYou?: string; link?: boolean; }
+export interface Intent { verb: string; kind?: string; target?: string; selector?: string; input?: string; note?: string; submit?: boolean; crossOrigin?: string; offMachine?: string; asYou?: string; link?: boolean; local?: string; }
 /** WHAT THIS CALL WILL DO, for the approval card — deterministic, from the tool's own `action` render
  *  rather than from a model's description of itself. Null when the tool supplies none, which is when the
  *  utility model is asked to paraphrase instead. */
@@ -202,8 +203,34 @@ export function IntentSentence({ intent }: { intent: Intent }) {
             {intent.asYou
                 ? <div class="action-xorigin"><IconWarn /><span><b>This runs as you</b> — it sends your cookies for <b class="xorigin-host">{intent.asYou}</b>, so it reads whatever you can read there while signed in.</span></div>
                 : null}
+            {intent.local ? <LocalAddressLine host={intent.local} /> : null}
         </div>
     );
+}
+
+/**
+ * The card's line for a fetch whose URL names this machine or a local network: such a target is fetched like any other
+ * approved URL, under the extension's host permissions, so it reaches what the page itself cannot. Drawn on the
+ * approval and on the step's In render.
+ * @group approval
+ * @gallery {"host": "127.0.0.1:8080"}
+ */
+export function LocalAddressLine({ host }: { host: string }) {
+    return <div class="action-xorigin"><IconWarn /><span><b>This reaches your machine or local network</b>: <b class="xorigin-host">{host}</b> is not a public address.</span></div>;
+}
+
+/**
+ * The host a `fetch_url` step's card names as not public, from the URLs alone: the render's target and the call's
+ * `url`, either of them, so a render a page built cannot leave the line off by naming another URL or omitting a field.
+ * @param st the step
+ * @returns the host, or undefined for a public target or another tool
+ */
+function localTargetOf(st: AgentStep): string | undefined {
+    if (st.tool !== "fetch_url") return undefined;
+    const ri = st.renderIn;
+    const urls = [typeof st.arguments?.url === "string" ? st.arguments.url : "", ri && ri.type === "action" && typeof ri.target === "string" ? ri.target : ""];
+    for (const u of urls) { const h = u ? localHostOf(u) : null; if (h) return h; }
+    return undefined;
 }
 
 export function intentFor(st: AgentStep): Intent | null {
@@ -217,7 +244,9 @@ export function intentFor(st: AgentStep): Intent | null {
     const ri = st.renderIn;
     // `link` renders the target as a significant URL (warm-yellow + dotted, like navigate/submit) rather than
     // "the element …" — a fetch's URL is leaving-the-page-worthy, so style it the same as navigate's.
-    if (ri && ri.type === "action") return { verb: ri.verb, kind: ri.kind, target: ri.target, selector: ri.selector, input: ri.input, note: ri.note, submit, crossOrigin: ri.crossOrigin, offMachine: ri.offMachine, asYou: ri.asYou, link: st.tool === "navigate" || st.tool === "fetch_url" };
+    if (ri && ri.type === "action") return { verb: ri.verb, kind: ri.kind, target: ri.target, selector: ri.selector, input: ri.input, note: ri.note, submit, crossOrigin: ri.crossOrigin, offMachine: ri.offMachine, asYou: ri.asYou, link: st.tool === "navigate" || st.tool === "fetch_url", local: localTargetOf(st) };
+    // A fetch whose render is not an action (a page-built run supplies its own): the sentence from the call's URL.
+    if (st.tool === "fetch_url" && typeof st.arguments?.url === "string") return { verb: "fetch", target: st.arguments.url, link: true, local: localTargetOf(st) };
     if (ri && ri.type === "elements" && ri.items[0])   // an older/other target render still gives a target + selector
         return { verb: st.tool === "click" ? "Click" : st.tool === "type" ? "Type" : `Run ${st.tool}`, target: ri.items[0].text || ri.items[0].path, selector: ri.items[0].path, submit };
     const sel = typeof st.arguments?.selector === "string" ? (st.arguments.selector as string) : undefined;
