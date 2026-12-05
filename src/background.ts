@@ -22,7 +22,8 @@ import { browserInfo, cropDataUrl } from "./util";   // the fork's settings sche
 import { workerRaster } from "./raster";
 import { ensureDebuggerAttached, releaseDebugger, cdpClick, cdpScreenshot, cdpShadowResolve } from "./sw/sw-cdp";   // CDP/debugger layer (strict-CSP exec, trusted click/type, host-grant-free screenshot)
 import { CAPTURE_RETRIES, CAPTURE_RETRY_MS, captureOwnTab, captureShowingTab, NOT_SHOWING } from "./sw/sw-capture";
-import { sessionCovered, tabCovered } from "./sw/sw-privacy";
+import { placementRefusal, placementText, PrivacyRefused, sessionCovered } from "./sw/sw-privacy";
+import { PlacementRefused } from "./privacy-placement";
 import { buildWorkerTools, workerSpend, runChat } from "./sw/worker-tools";
 import { captureRunTab, workerShot, workerVisionChat, dropAllVisionMemory } from "./sw/worker-vision";   // the worker's vision pieces, test-only until a tool uses them
 import { workerVisionHost, onWorkerHost, useRasterForTest } from "./sw/worker-vision-host";   // the worker's vision host: the verify uses it; the hook below drives it directly
@@ -461,14 +462,15 @@ function route(message: any, sender: chrome.runtime.MessageSender, sendResponse:
         // NAMED fields, not a spread: this forwards a message from an extension page to a content script, and
         // copying the whole thing would carry anything the panel happened to put on it. The cost is that a new
         // field must be added HERE too — a step budget added everywhere else still arrived undefined until it was.
-        const toPage = (): void => {
+        /** Hand the message to the page-hosted loop; resolves to the sentence the person was told when it was refused. */
+        const toPage = async (): Promise<string | undefined> => {
             // A run the worker holds is never a page's to drive, and the person's message for it goes to no page: not to
             // the panel's tab when the run is on another (userRunAction answers null there), and not when that failed.
-            if (typeof message.hash === "string" && isWorkerRun(message.hash)) return;
+            if (typeof message.hash === "string" && isWorkerRun(message.hash)) return undefined;
             // A page frames text files only: a PDF's bytes never go to one, and a message carrying one is refused, not
             // sent without it.
             const pdf = (sentFiles ?? []).find(isPdfFile);
-            if (pdf) { if (typeof message.hash === "string") noteRefusedTurn(message.hash, pdfToPageRun(pdf.name)); return; }
+            if (pdf) { if (typeof message.hash === "string") noteRefusedTurn(message.hash, pdfToPageRun(pdf.name)); return pdfToPageRun(pdf.name); }
             const files = textFiles(sentFiles);
             // Privacy mode (gate 9): a page-hosted loop on a covered tab is not handed the person's message, which would
             // set it reading the page again.
@@ -476,24 +478,34 @@ function route(message: any, sender: chrome.runtime.MessageSender, sendResponse:
                 try { void chrome.tabs.sendMessage(message.tabId, { type: "ML_SESSION_TO_PAGE", action: message.action, hash: message.hash, text: message.text, images: message.images, ...(files ? { files } : {}), ...(message.surface ? { surface: message.surface } : {}), ...(typeof message.maxSteps === "number" ? { maxSteps: message.maxSteps } : {}) }).catch(() => {}); } catch { /* tab gone */ }
             };
             // A cancel still goes, at once: stopping the loop is the safe direction.
-            if (message.action === "cancel") relay();
-            else void tabCovered(message.tabId).then((covered) => { if (!covered) relay(); });
+            if (message.action === "cancel") { relay(); return undefined; }
+            const why = await placementRefusal(message.tabId);
+            if (!why) { relay(); return undefined; }
+            // Not relayed, and said: the person's message does not vanish (F1, PRIVACY_MODE.md gate 9).
+            if (typeof message.hash === "string") noteRefusedTurn(message.hash, why, message.tabId);
+            return why;
         };
         const sentFiles = cleanFiles(message.files);
         // A run the worker built is driven from here: the page never carries the person's message (sw-run-start.ts).
         if ((message.action === "send" || message.action === "continue") && typeof message.hash === "string") {
             // The person's exemption tokens ("send as is", ruling 39) only from an extension page's sender; never to a page.
             const asIs = isExtensionSender(sender) ? asIsTokens(message.asIs) : undefined;
+            // Answered on every outcome: the composer is told what became of the message, and `refused` carries only the
+            // person's sentence (a PDF to a page run, privacy mode's placement), never the model's fixed text.
+            const answer = (data: unknown, refused?: string): void => { try { sendResponse({ data: data ?? null, ...(refused ? { refused } : {}) }); } catch { /* the asker is gone */ } };
             void userRunAction(message.hash, message.action, { text: message.text, images: message.images, ...(message.files != null ? { files: message.files } : {}), surface: message.surface, maxSteps: message.maxSteps, ...(asIs ? { asIs } : {}) }, message.tabId)
-                .then((mine) => { if (!mine) toPage(); }, (e) => {
+                .then(async (mine) => { if (mine) return answer(mine); answer(null, await toPage()); }, async (e) => {
                     // As on USER_RUN_ACTION: a refused turn is said in the run's step list, never handed to the page.
                     // A store that cannot be read holds the message (ruling 44): said, never handed to the page unscrubbed.
-                    if (e instanceof ImagesRefused || e instanceof FilesRefused || e instanceof PageGone || e instanceof TurnUnreadable) { noteRefusedTurn(message.hash as string, e.message, typeof message.tabId === "number" ? message.tabId : undefined); return; }
-                    toPage();
+                    if (e instanceof ImagesRefused || e instanceof FilesRefused || e instanceof PageGone || e instanceof TurnUnreadable) { noteRefusedTurn(message.hash as string, e.message, typeof message.tabId === "number" ? message.tabId : undefined); return answer(null, e.message); }
+                    // Privacy mode covers the tab (gates 1, 7): the person reads their own switch as the reason, never the
+                    // model's fixed text, and nothing goes to the page.
+                    if (e instanceof PrivacyRefused || e instanceof PlacementRefused) { const why = await placementText(message.tabId); noteRefusedTurn(message.hash as string, why, message.tabId); return answer(null, why); }
+                    answer(null, await toPage());
                 });
-            return;
+            return true;   // async: answered above
         }
-        toPage();
+        void toPage();
         return;
     }
     // PDF export prints from a REAL browser tab, not the sidebar app's own frame: window.print() is
@@ -1036,6 +1048,11 @@ function route(message: any, sender: chrome.runtime.MessageSender, sendResponse:
             // Images the run may not be sent (vision not known, no reader): said in the run's step list, since this
             // surface has no other place to say it, and answered as handled so the shell does not hand it to the page.
             if (e instanceof ImagesRefused || e instanceof FilesRefused || e instanceof PageGone || e instanceof TurnUnreadable) { noteRefusedTurn(p.hash as string, e.message, sender.tab?.id); sendResponse({ data: null, refused: e.message }); return; }
+            // Privacy mode covers the tab: refused with the person's sentence, so the shell does not hand it to the page.
+            if (e instanceof PrivacyRefused || e instanceof PlacementRefused) {
+                void placementText(sender.tab?.id ?? null).then((why) => { noteRefusedTurn(p.hash as string, why, sender.tab?.id); sendResponse({ data: null, refused: why }); });
+                return;
+            }
             sendResponse({ data: null });
         });
         return true;

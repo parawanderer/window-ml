@@ -49,6 +49,15 @@ own code, and a worker-driven loop is woken by things the person does not see.
   the restart match first, so an event that arrives before any gate cannot fill the copy from storage and skip the
   match. A listener queues nothing when the copy is loaded and covers no tab and matches no URL, so with the switch
   off a tab event reads no storage.
+- Turning the gates on changes no ordering on a run's path while the switch is off or the tab is not covered. A gate
+  waits on the queue only while a write is in it; with none, it settles in the turns of the read alone, the same turns
+  as before the queue existed. A run's start and end are ordered in microtasks (the send that arrives as a turn ends
+  answers "busy", `run-start.test.mjs`), and a gate that waited on an empty queue moved that send past the turn's end,
+  where it started a new turn instead. Row: `privacy-mode.test.mjs`, "with no write queued a gate settles in the turns
+  of the read alone". The ordering rests on that turn count. With a write IN the queue as a turn ends (the person
+  covers another tab just then) the order holds too: the person's message (`USER_RUN_ACTION`, not page-started) meets
+  no gate before its busy check, and the gates that wait for the write are on the run's side, which keeps the turn open
+  longer, never shorter. Row: `privacy-run-order.test.mjs`, the write held in the queue across the message.
 - A bad value fails closed. A `privacyMode` that is present but not the switch's shape (`parsePrivacy`, sw-privacy.ts)
   reads as "all tabs", and the worker never rewrites it: it stays so until the person sets the switch. A read of
   storage that fails reads as covered, for every tab, until a read succeeds. A path that cannot wait (a stream's chunk)
@@ -205,6 +214,24 @@ meets it, and it explains itself ([`PROMPT_BUDGET.md`](PROMPT_BUDGET.md)).
 
 The run log records each refusal (`subsystem: "privacy"`, `kind: "refused"`) with the tab id and the gate, never the
 URL; the transcript shows the step as refused by privacy mode.
+
+A refusal decided after the call left (the answer arrived once the tab was covered) is the fixed text ALONE, never
+wrapped as "could not reach the page": that reads as a passing fault and invites the retry the text forbids.
+
+What the PERSON reads is their own switch, named (`placementRefusal`, sw-privacy.ts): "Privacy mode is on for this
+tab: no run can use it until it is turned off." or "Privacy mode is on for all tabs: no run can use a tab until it is
+turned off." The sentence names the switch as it was at the refusal: one said after the person has turned it off
+again still reads "is on" (`placementText`). Every surface that refuses on their behalf says it, with its own type (`PlacementRefused`,
+privacy-placement.ts) so no catch turns it into a reachability failure:
+
+- a message from the composer or the HUD to a run on a covered tab: not sent, and the sentence is noted in the run's
+  step list as a refused turn (and answered as `refused` to the shell, so it is not handed to the page);
+- a session command (the chat page, the phone, the hub): `forbidden`, with the sentence, never "not reachable";
+- a finished task whose wake is refused: no turn, the model is told nothing, and the person's step list reads
+  "task <id> <status>; it did not start a turn. <the sentence> Its result is read at your next message." The run log
+  records `{ subsystem: "task", kind: "not-started", reason: "privacy" }`.
+
+None of these reaches a page or names a URL.
 
 ## Surfaces
 

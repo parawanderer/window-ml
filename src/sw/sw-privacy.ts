@@ -58,6 +58,8 @@ let loading: Promise<PrivacyState> | null = null;
 
 // state: plumbing — writes the worker makes itself (a closed tab, a swapped id, an opened link), one at a time.
 let writes: Promise<unknown> = Promise.resolve();
+// state: plumbing — how many of those writes are queued or running; with none, a gate answers without touching the queue.
+let queued = 0;
 /**
  * The switch as it stands. On a cold worker this waits for the first read of storage before it answers, and a read
  * that fails answers ON for every tab.
@@ -65,8 +67,10 @@ let writes: Promise<unknown> = Promise.resolve();
  */
 export function privacyState(): Promise<PrivacyState> {
     // A tab event's write already queued (a link opened from a covered tab, a restored tab matched by URL) lands first:
-    // a gate that answered from before it would leave that tab open for as long as the write takes.
-    return writes.then(current);
+    // a gate that answered from before it would leave that tab open for as long as the write takes. With nothing queued
+    // the gate does not wait on the queue at all: a gate adds no turn to the path it sits on that the read itself does
+    // not, so turning the gates on reorders nothing on a run's start or end (PRIVACY_MODE.md, "State").
+    return queued ? writes.then(current) : current();
 }
 
 /**
@@ -127,8 +131,20 @@ export function privacyRefusal(gate: PrivacyGate, at: { tabId?: number | null; r
  */
 export async function placementRefusal(tabId: number | null): Promise<string | null> {
     const s = await privacyState();
-    if (s.all) return "Privacy mode is on for all tabs: no run can use a tab until it is turned off.";
-    return tabId != null && s.tabs.includes(tabId) ? "Privacy mode is on for this tab: no run can use it until it is turned off." : null;
+    if (s.all) return PLACEMENT_ALL;
+    return tabId != null && s.tabs.includes(tabId) ? PLACEMENT_TAB : null;
+}
+const PLACEMENT_ALL = "Privacy mode is on for all tabs: no run can use a tab until it is turned off.";
+const PLACEMENT_TAB = "Privacy mode is on for this tab: no run can use it until it is turned off.";
+
+/**
+ * The person's sentence for something a gate already refused: {@link placementRefusal}, or the tab's sentence when the
+ * switch was turned off since (the refusal happened; it is still said, never dropped).
+ * @param tabId the tab, or none
+ * @returns the sentence
+ */
+export async function placementText(tabId: number | null | undefined): Promise<string> {
+    return (await placementRefusal(tabId ?? null)) ?? PLACEMENT_TAB;
 }
 
 /** A call refused by privacy mode. Its message is the fixed text, so a caller that hands an error's message to the
@@ -156,6 +172,7 @@ export async function refuseIfCovered(gate: PrivacyGate, tabId: number | null | 
  * @returns when it is stored
  */
 function editState(edit: (s: PrivacyState) => PrivacyState | null | Promise<PrivacyState | null>): Promise<void> {
+    queued++;
     const run = writes.then(async () => {
         // On a cold worker the restart match runs first: an event's write must not stand in for it.
         await current();
@@ -165,7 +182,7 @@ function editState(edit: (s: PrivacyState) => PrivacyState | null | Promise<Priv
         if (!next) return;
         copy = next;
         await chrome.storage.local.set({ [PRIVACY_KEY]: next });
-    });
+    }).finally(() => { queued--; });
     writes = run.catch(() => undefined);
     return run;
 }

@@ -303,6 +303,25 @@ test("a gate asked right after a tab opens from a covered tab answers covered, w
     assert.equal(await P.tabCovered(7), true);
 });
 
+/** How many microtask turns `p` takes to settle, up to 200: past that it waits on a macrotask (storage), which a microtask
+ *  loop would starve forever. */
+const hops = async (p) => { let done = false, n = 0; p.then(() => { done = true; }, () => { done = true; }); while (!done && n < 200) { n++; await null; } return n; };
+/** The read alone, in the gate's shape: what a gate cost before the write queue existed. */
+const readAlone = () => (async () => (await Promise.resolve({ all: false, tabs: [] })).all)();
+
+test("with no write queued a gate settles in the turns of the read alone, switch off or covering another tab: turning the gates on reorders nothing on a run's path", async () => {
+    // The ordering a run's start and end rely on (a busy steer judged busy, run-start.test.mjs) is decided in microtasks:
+    // a gate that waited on an empty queue moved that send past the turn's end.
+    await P.privacyState();
+    assert.equal(await hops(P.tabCovered(5)), await hops(readAlone()), "switch off");
+    await setSwitch(on([3]));
+    assert.equal(await hops(P.tabCovered(5)), await hops(readAlone()), "on for another tab");
+    // Control: a write queued (a tab opened from the covered one) is waited for, so the same gate takes longer.
+    openTabs = [{ id: 3, url: BANK }];
+    fire("created", { id: 7, openerTabId: 3, pendingUrl: "https://bank.example/popup" });
+    assert.ok(await hops(P.tabCovered(5)) > await hops(readAlone()), "a queued write is waited for");
+});
+
 test("restart: a tab event before any gate on a cold worker does not stand in for the restart match", async () => {
     await stage(BANK);
     openTabs = [{ id: 9, url: BANK }];

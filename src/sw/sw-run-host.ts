@@ -1547,7 +1547,11 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                         } catch (e) {
                             if (e instanceof HandedOverMidCall) throw e;
                             const emsg = (e as Error)?.message || String(e);
-                            if (!CHANNEL_GONE.test(emsg)) {
+                            // Privacy mode (gate 1), decided at the send or on the answer: the fixed text ALONE. Wrapped as
+                            // "could not reach the page" it would read as a passing fault and invite the retry it forbids.
+                            // `delegateSend` already logged the refusal.
+                            if (e instanceof PrivacyRefused) { env = { result: emsg }; workerMade = true; }
+                            else if (!CHANNEL_GONE.test(emsg)) {
                                 env = { result: `Error: could not reach the page to run "${name}" (${emsg}).` }; workerMade = true;
                             } else {
                                 // The page navigated out from under the call. Its pageInfo may already be here (a fast
