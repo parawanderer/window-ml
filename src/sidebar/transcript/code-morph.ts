@@ -20,6 +20,14 @@ export const STREAMED_MIN_ARRIVALS = 3;
 export const STREAMED_MIN_MS = 300;
 
 /**
+ * How many times a live call grew, for {@link wasStreamed}: the pieces its runtime counted as they arrived, where it says
+ * (`LiveToolCall.fragments`), else the renders in which this surface saw it grow. The runtime's count is the one to trust:
+ * the live view is throttled and a loaded page draws less often, so fourteen pieces could reach the screen as two
+ * renders and a call written in fragments read as one sent whole.
+ */
+export const arrivalsOf = (fragments: number | undefined, rendered: number): number => fragments ?? rendered;
+
+/**
  * Whether the live block was watched being written. Some providers send a tool call as ONE block however the prose
  * streams: its live view stands for a frame at most, and flying characters out of something nobody saw is noise.
  */

@@ -165,6 +165,9 @@ export interface LiveToolCall {
     args?: string;
     /** How many characters of arguments have arrived. */
     chars: number;
+    /** How many pieces of argument text have arrived, counted where the stream is read, however few of them a surface got
+     *  to draw (the live view is throttled, and a loaded page draws less often). Absent from an older runtime. */
+    fragments?: number;
 }
 
 /** A model call is UNDERWAY. Emitted the instant the turn's request goes out, and again whenever the

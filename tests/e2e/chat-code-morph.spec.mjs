@@ -62,6 +62,14 @@ test("a call written QUICKLY (inside the minimum a live call stays up) is held, 
     expect(await flew({ call: "fragments", stream: true, delay: 40 }), "the characters flew after the hold").toBe(true);
 });
 
+test("a call written in fragments FASTER than the live view is drawn still flies: the runtime counts the pieces, not the page's renders", async () => {
+    test.setTimeout(120_000);
+    // 14 fragments 5 ms apart arrive inside one 90 ms throttle window of the live stream (sw-run-host.ts STREAM_EMIT_MS), so
+    // the page draws the live call once or twice: what a loaded runner did to the 40 ms row above. Counted by renders,
+    // that read as a call sent whole and nothing flew.
+    expect(await flew({ call: "fragments", stream: true, delay: 5 }), "the characters flew though the page drew the call only once or twice").toBe(true);
+});
+
 test("a call a provider sends as ONE block never flies, though the run streams", async () => {
     test.setTimeout(120_000);
     expect(await flew({ call: "whole", stream: true }), "nothing was watched being written").toBe(false);
