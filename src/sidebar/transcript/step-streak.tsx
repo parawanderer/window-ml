@@ -277,7 +277,7 @@ function liftTrailingThinking(items: (AgentTurnGroup | ToolStreak)[], finals: re
  */
 function splitProse(groups: AgentTurnGroup[]): AgentTurnGroup[] {
     return groups.flatMap((t) => t.thought && t.tools.length
-        ? [{ ...t, tools: [], neverStarted: undefined, half: "prose" as const }, { step: t.step, localStep: t.localStep, tools: t.tools, ...(t.neverStarted ? { neverStarted: t.neverStarted } : {}), half: "tools" as const }]
+        ? [{ ...(({ neverStarted: _n, ...rest }) => rest)(t), tools: [], half: "prose" as const }, { step: t.step, localStep: t.localStep, tools: t.tools, ...(t.neverStarted ? { neverStarted: t.neverStarted } : {}), half: "tools" as const }]
         : [t]);
 }
 
