@@ -11,19 +11,19 @@ own clone. Read this file, then your lane file, then the specs it names, before 
 One row per live session: the thread it belongs to and what it holds today. The records paragraph at the end of this
 file has the detail; this table is the map. The rows of 2026-11-13 are in this file's history.
 
-| Session | Thread | Holds today (2026-12-05 09:38Z) |
+| Session | Thread | Holds today (2026-12-05 09:45Z) |
 | --- | --- | --- |
 | `[window-ml small-fixes]` | the scrubbers, privacy mode, UI fixes | #2260 (privacy mode, gates 1 to 9) repairing two fail-open races; then e3's rows and the review; then F1, page chats in their own namespace (ruling 173); then the mask's detail kind (ruling 134) |
-| `[window-ml async]` | the three async modes, detached tasks | #2263 (exec mode 1) with reviews-2; then the cut-stream retry (rulings 166, 167); then the panel follow-up (ruling 170); then its queue (below) |
+| `[window-ml async]` | the three async modes, detached tasks | #2263 (exec mode 1): reviews-2 asked a change; writing the rows for eight surviving mutants; then the cut-stream retry (rulings 166, 167); then the panel follow-up (ruling 170); then its queue (below) |
 | `window-ml-flaky-ci` | CI flakes, the merge tooling, the test queue | #2258 (PY_CANCEL) open; then the seeded generator; then the `merge-when-green --wait` hang |
 | `[window-ml move-run]` | moving a run between tabs, detach (D1 to D6) | #2262 (D2) with reviews-1; then the cut call, PR A (ruling 168); then the restart build, PR B (rulings 164, 165) |
-| `[window-ml Chat Page]` | the chat page | #2265 (the resume dialog) with reviews-1; then the chat-code-morph flake; then the file viewer; then pinned messages (ruling 175) |
+| `[window-ml Chat Page]` | the chat page | #2265 (the resume dialog) with reviews-1; then the chat-code-morph flake; then the file viewer, with the panel category (ruling 179); then pinned messages (ruling 175) |
 | `[window-ml files-host]` | the host side of `/files` | as of 12-03: v0.12.0 and the extension's pin |
 | `[window-ml session-store]` | the session store, the folder sync | #2264 (the archive keeps the folder record) with reviews-2 and redteam-e4; then the log vs register spec PR (rulings 171, 172); then the pinned replies spec, contract and store (ruling 174) |
 | `[window-ml packages]` | Python packages, the fakes (ruling 133) | as of 12-03: the fetch PR next |
 | `[window-ml bench]` | the benchmark matrix, the secrets sweep | #2259 merged; the secrets-arms sweep running (qwen first); then sampling, then the corpus |
 | `window-ml-redteam-e3`, `e4` | red-team rows for every lane | e3: #2260's rows, then F1's PR; e4: #2264's rows |
-| `reviews-1`, `reviews-2` | general code review (since 2026-12-01) | reviews-1: #2262, then #2265; reviews-2: #2263, then #2264 |
+| `reviews-1`, `reviews-2` | general code review (since 2026-12-01) | reviews-1: #2262, then #2265; reviews-2: #2263 (change asked at 1b7d3518), then #2264 |
 | `window-ml-janitor-2`, `window-ml-janitor-3-bc` | reviewers before reviews-1 and reviews-2 | their queues; Shane may close janitor-3 |
 | `backfill` | backfill | Shane may close it |
 | `[mlbox infra/utils]` | the GPU box | as asked; bench tells it before and after the dsv4-flash sitting |
@@ -2820,7 +2820,7 @@ version and reason when it pushes; the coordinator surfaced that reading to Shan
     parts 1 and 2 (registry and Settings; the looser match with its false-positive measurement), is small-fixes' PR
     after the mask; bench measures the marker's read rate by text size on the three local models. RELAYED: deepseek
     flash is measured later, the GPU runs first.
-  - **The coordinator's rulings 135 to 177 (2026-11-29 to 12-05).** Numbered here in date order; each was ruled in
+  - **The coordinator's rulings 135 to 179 (2026-11-29 to 12-05).** Numbered here in date order; each was ruled in
     the coordinator's session and is the coordinator's call, surfaced to Shane, unless it says otherwise.
     - 135 (11-29). A config change moves a retired form's fakes with it (D3): a stated limit, no reorder (#2205).
     - 136 (11-29). The host refuses a store to a target the mask decided unless the call says `mask: true`; the worker
@@ -3008,10 +3008,8 @@ version and reason when it pushes; the coordinator surfaced that reading to Shan
       number; `ml.current.pins` is for exec only, with a ref pointer; only a person's action sets or clears a pin; a
       red-team pass at the PR. Owner session-store for the spec, contract and store; the UI is Chat Page's, after
       session-store's spec and Chat Page's own queue. Shane's yes covers the FEATURE only, not a placement. Where it
-      is drawn (RELAYED: Shane in Chat Page's session, 2026-12-05, not confirmed in the coordinator's session): Files
-      and every later calm panel, pinned messages included, are ordinary Dock panels (movable to any edge, tabbable,
-      splittable, resizable, like Resources or the bench); Files defaults to the right edge. An earlier placement, one
-      calm-view side panel with Pinned messages as its second tab, is WITHDRAWN.
+      is drawn is ruling 178 (CONFIRMED). An earlier placement, one calm-view side panel with Pinned messages as its
+      second tab, is WITHDRAWN.
     - 175 (12-05 09:32Z, the coordinator's call). Chat Page's order: #2265 (the resume dialog), the chat-code-morph
       flake, the file viewer, then pinned messages; the flake first because it costs every lane a rerun. The flake
       (Chat Page's reading, not reproduced): `tests/e2e/chat-code-morph.spec.mjs` counts arrivals per render in
@@ -3029,6 +3027,24 @@ version and reason when it pushes; the coordinator surfaced that reading to Shan
       things a hostile input must not get) as test-only commits on `feat/archive-folder`.
     - 177 (12-05 09:38Z, the coordinator's call). In #2265: a remembered start page of "No tab" never preselects
       Detach, and a detach is not remembered.
+    - 178 (CONFIRMED by Shane in the coordinator's session, 12-05: "Yes I asked for this panel stuff"; first RELAYED
+      from Chat Page's session). Files and every later calm panel, pinned messages included, are ordinary Dock panels
+      (movable to any edge, tabbable, splittable, resizable, like Resources or the bench); Files defaults to the right
+      edge. The canvas is an ordinary Dock panel too: the `{side}` hint asks for an embed to be shown in it, and never
+      picks the edge or moves a panel the person placed; a surface with no Dock draws inline plus "open beside"
+      (`docs/spec/ARTIFACTS.md`, "Showing one in an answer"; Shane's reason, relayed from Chat Page's session: "since
+      it's such a general purpose UI rendering component"). Owner of that spec text: the coordinator; no builder named
+      yet. Panels carry a category, user (Files, Pinned messages, the canvas) or dev (Resources, the bench, the run
+      log, run state); it decides only where a panel is opened from, whether the calm view offers it, and the tab
+      order in a shared group; moving, resizing and remembering are the same for both; no category reads as dev.
+    - 179 (12-05, the coordinator's call, surfaced to Shane in the same message, no objection). The category is built
+      in the file-viewer PR, not the pinned-messages PR, because Files is the first user panel: one field on the
+      panel's declaration with exactly two values, the three things derived from it, no category reads as dev, the
+      default with its own assertion, and nothing about moving, resizing or remembering branching on it. Added
+      conditions on the file-viewer PR: an upgrade fixture of a Dock layout saved before the new panel id (Files
+      appears at its default, nothing else moves); the Dock's move and split affordances in the calm view are a
+      design-language change, so they apply to `mobile/` too or the PR says why not; the "Where" amendment says what
+      a Dock panel becomes at a narrow width. Ruling 175's earlier conditions stand.
   - **Standing rules (the coordinator's, 2026-12-01).** No `git stash` in any worktree of Shane's main clone (bench's
     stash, 17:43Z, was cleaned up on Shane's yes in bench's session). A lane arms merge-when-green only after the
     review comment is posted, with `--read`. An unpushed branch older than a day is pushed as a backup, with no PR.
@@ -3220,7 +3236,8 @@ version and reason when it pushes; the coordinator surfaced that reading to Shan
     secret shape (ruling 157); #2254 (90f60e8a), the privacy mode spec; #2255 (54a0b071), its rulings confirmed;
     #2256 (89148baa), the tooltip sweep (rulings 160 and 163); #2257 (89b64dab), the HUD bring list.
   - **Merged, verified with `gh` (2026-12-05, later):** #2259 (453dd385b0039e90b0da37fa37aada6127b9a137), the secrets
-    sweep's harness and the two arm texts; #2261 (cb15782edd07c5771ed0faa0156a6bb4093ffd9b), this plan's ruling 163.
+    sweep's harness and the two arm texts; #2261 (cb15782edd07c5771ed0faa0156a6bb4093ffd9b), this plan's ruling 163;
+    #2266 (484db120104850252970b78e66c795492a9443df), this plan's rulings 164 to 177.
   - **Open (2026-12-05 09:38Z, states and heads `gh`-verified; where each stands is the coordinator's record).**
     - #2258 (flaky-ci, `@python`): a killed cancel names why the interrupt did not end the cell; head 38abeb08.
     - #2260 (small-fixes, `@agent,@ui,@security`): privacy mode's state and gates 1 to 9, no control; head 87846486.
@@ -3232,8 +3249,13 @@ version and reason when it pushes; the coordinator surfaced that reading to Shan
       code with reviews-1, six probes; move-run arms after reviews-1 names it.
     - #2263 (async, exec mode 1, `@agent,@exec,@security`): head 1b7d3518d4a6cb7ba991f3e1f39b55693686d463, one commit
       over f2b18172 (the hold spec's `expect_ms`, after its 25 s hold detached at the 15 s lease, and two
-      `docs/spec/ASYNC_CALLS.md` sentences). The docs named by the coordinator at that head; the code with reviews-2,
-      seven probes.
+      `docs/spec/ASYNC_CALLS.md` sentences). The docs named by the coordinator at that head. reviews-2's account
+      (12-05): eight mutants survive the PR's rows at 229 of 229. Check 3: `confirmedVerdict` with the orphaned test
+      removed, so an unconfirmed cancel settles as cancelled. Check 4: `cancelPageTasks` without the claimed mark, and
+      `endTurnTasks` starting a turn, where the "starts no turn" row sets no turn host. Check 6: the ignored note
+      removed on both routes in `src/sw/sw-run-host.ts`. Check 7: disarm without the user count, no lock, no re-enable
+      after an idle cancel. reviews-2 was told to post "change asked" at 1b7d3518; async is writing the rows, each
+      failing first against its mutant; a new head comes to the coordinator.
     - #2264 (session-store, `@core,@mobile,@docs,@security`): an archived session keeps its folder record; head
       a8c6cbf7b068867b2d3ddb588ce5f20355c79e52 (the lane's commit and a clean merge of main). The docs
       (`docs/dev/archive.md`, `docs/dev/backup.md`, `docs/spec/FILE_ATTACHMENTS.md`) named by the coordinator (comment
