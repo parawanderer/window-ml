@@ -117,11 +117,11 @@ are appended; a position whose object changed is put again; nothing else is writ
 **RULE: a message object is never mutated after it enters `messages`; a change replaces it.** Identity comparison is
 correct only under this rule, and the code today follows it: the resume scrub replaces (`messages[i] = { ...m, content
 }`, `sw-scrub.ts:539` and `:544`), and the archive and move notes are pushed as new objects
-(`sw-run-host.ts:1337-1348`). The test that enforces it: in the test build, at each checkpoint, the writer also keeps a
+(`sw-run-host.ts:1342-1353`). The test that enforces it: in the test build, at each checkpoint, the writer also keeps a
 content hash of every position it has written and recomputes it for each position whose identity is unchanged; a hash
 that differs under an unchanged identity fails the test, naming the position. Image compaction
-(`SessionStore.compactImages`, `session-store.ts:797`) is outside this rule's reach: it rewrites EVENTS, never `history`
-(`:784`, the rewrite at `:834`), and copy-on-write: `replaceImages` returns new objects along a changed path and the
+(`SessionStore.compactImages`, `session-store.ts:823`) is outside this rule's reach: it rewrites EVENTS, never `history`
+(`:810`, the rewrite at `:860`), and copy-on-write: `replaceImages` returns new objects along a changed path and the
 originals untouched (`image-compact.ts:39-57`).
 
 The `chrome.storage.local` resume snapshot (`persistRun`) stops carrying `messages` and names the store instead:
@@ -230,18 +230,18 @@ it writes the mark and never the entry (the pinned-replies spec).
 
 ### Every writer of the log that is not an append
 
-Read on main at cb63d75b. The store's one write (`backend.append`, `session-store.ts`) appends `events` at the row's
+Read on main at 44c2cd8a. The store's one write (`backend.append`, `session-store.ts`) appends `events` at the row's
 count, and puts `history` positions as `planHistory` decides: a position whose message changed is put again, and a
-history that came back shorter is cut (`write.cut`, `:710`). Every path that reaches a non-append, by class (append,
+history that came back shorter is cut (`write.cut`, `:736`). Every path that reaches a non-append, by class (append,
 redaction, image shrinking, form change, finding, the person's own act):
 
 | Writer | What it does to the log | Class |
 | --- | --- | --- |
-| Resume scrub: `forModelHistory` (`sw-scrub.ts:533`, called at `sw-run-host.ts:1332`), saved by the next step's checkpoint (`saveRunHistory`, `sw-run-host.ts:2376`, and at turn end, `:2445`) | Replaces each `history` position whose text held a secret with the placeholder | redaction |
-| Image compaction: `SessionStore.compactImages` (`session-store.ts:797`, the rewrite at `:834`) | Rewrites `events` in place, each PNG data URL as a lossless WebP | image shrinking |
-| The archive's backfill: `replacePngs` (`src/archive/db.ts:446`) | Replaces the archive's stored PNGs with lossless WebPs; every event pointing at one reads the WebP | image shrinking |
-| Budget eviction (`sessionStoreBudgetMB`) and retention expiry (`sessionRetentionDays`, off by default) with the archive off: `SessionStore.drop` (`session-store.ts:406`) | Removes WHOLE sessions, never part of one (`forget`); with the archive on they are moved instead. Each one is a housekeeping record, subsystem `sessions`, kind `evict`, `reason` `budget` or `retention` naming the setting, `outcome` `deleted` or `archived` (`sw-sessions.ts:658-661`) | the person's own act, by a standing setting |
-| The v1→v2 upgrade: `SessionStore.migrate` (`session-store.ts:721`) | Moves each old row's `history` field into `history` and `runmeta` records and rewrites the row without it; the content is unchanged | form change, checked by `tests/session-store-upgrade.test.mjs` (a version-1 database as the old code wrote it: the list and every history read the same before and after) |
+| Resume scrub: `forModelHistory` (`sw-scrub.ts:533`, called at `sw-run-host.ts:1337`), saved by the next step's checkpoint (`saveRunHistory`, `sw-run-host.ts:2381`, and at turn end, `:2450`) | Replaces each `history` position whose text held a secret with the placeholder | redaction |
+| Image compaction: `SessionStore.compactImages` (`session-store.ts:823`, the rewrite at `:860`) | Rewrites `events` in place, each PNG data URL as a lossless WebP | image shrinking |
+| The archive's backfill: `replacePngs` (`src/archive/db.ts:471`) | Replaces the archive's stored PNGs with lossless WebPs; every event pointing at one reads the WebP | image shrinking |
+| Budget eviction (`sessionStoreBudgetMB`) and retention expiry (`sessionRetentionDays`, off by default) with the archive off: `SessionStore.drop` (`session-store.ts:406`) | Removes WHOLE sessions, never part of one (`forget`); with the archive on they are moved instead. Each one is a housekeeping record, subsystem `sessions`, kind `evict`, `reason` `budget` or `retention` naming the setting, `outcome` `deleted` or `archived` (`sw-sessions.ts:679-682`) | the person's own act, by a standing setting |
+| The v1→v2 upgrade: `SessionStore.migrate` (`session-store.ts:747`) | Moves each old row's `history` field into `history` and `runmeta` records and rewrites the row without it; the content is unchanged | form change, checked by `tests/session-store-upgrade.test.mjs` (a version-1 database as the old code wrote it: the list and every history read the same before and after) |
 | `SAVE_SESSION` from a page | Saves under a hash the page names, so an approved page can write into a saved session's log (a reading, not reproduced) | finding, open: page saves get their own namespace (small-fixes) |
 | `session.delete` (the sidebar, the chat page, a paired device's command) | Removes the session's row, `events`, `history` and `runmeta` (`forget`) | the person's own act |
 | Archive and unarchive | Moves the whole log to the archive and back (`archive.move`, `unarchiveSession`); `restoreSession` writes only into an absent row | the person's own act (a move) |
@@ -250,7 +250,7 @@ redaction, image shrinking, form change, finding, the person's own act):
 | Retry of a failed turn (agent-detail.tsx, hud-card.tsx) | A resume of the run: the next turn is appended, and the failed one stays | append |
 | An unsaved run's `ml_bgrun_` snapshot deleted at hydrate (move-run, PR B) | None: an unsaved session has no stored log, and the snapshot is resume state, not the log | not a log writer |
 | The in-memory ring trimmed past its bound | None: the ring is a cache of the stored events | not a log writer |
-| Pinning (`pinSession`, `sw-sessions.ts:1130`) | None: the row's `pinned` and, with pinned replies, a mark beside the log | not a log writer |
+| Pinning (`pinSession`, `sw-sessions.ts:1177`) | None: the row's `pinned` and, with pinned replies, a mark beside the log | not a log writer |
 
 There is no edit-and-resend on main: nothing replaces a person's turn.
 
