@@ -864,30 +864,59 @@ fields on the stat result, under one key that cannot be mistaken for Node's: `st
 version. Node's own fields keep Node's meaning, and a field we cannot answer is ABSENT, never zero: no `ino`, `dev`,
 `uid`, `gid`, `nlink`, `blocks`; `atimeMs` is `lastReadMs` when we have it, else absent.
 
-**Paths.** One root, the session's files.
+**Paths.** One tree, as a file system has: `/` holds the roots, and `/files` is the session's files.
 
-- `/` is that root; `/files/` is the same directory, so `/files/x` and `/x` name one file, and a path a Python cell
-  printed works unchanged. AMENDED 2026-12-05 (the coordinator, not built): `/shared` becomes a root of its own, and
-  an absolute path outside `/files` and `/shared` answers `ENOENT` ("The principle" and "`/shared/packages/`", below).
-- A relative path resolves against `/files/agent/`, the working directory (AMENDED 2026-11-19, the coordinator's
-  layout call after ruling 86: this said `/files/`; "The layout"). `..` is resolved lexically and stops at the root:
-  `/files/../../etc/x` is `/etc/x` under the root, which does not exist.
+- `/` is a read-only folder that lists the roots, today `files` alone; `/files/x` is the session's file `x`, so a path
+  a Python cell printed works unchanged. An absolute path whose first segment is not a root, exactly, names nothing
+  and is `ENOENT`: `/x`, `/filesx`, `/agent/x`, `/etc/passwd`. `/shared` becomes a root when the packages lane serves
+  it ("`/shared/packages/`", below); until then it is `ENOENT` like any other name. The roots are one list,
+  `ML_FS_ROOTS` (`src/ml/ml-fs.ts`), so adding one moves no other path (a test row holds that). BUILT 2026-12-05 (the
+  coordinator's rulings of that day; "The principle", below). SUPERSEDED 2026-12-05: `/` was the session's files
+  themselves, so `/x` and `/files/x` named one file.
+- A relative path resolves against `/files/agent/`, the working directory, as a Python cell's does (AMENDED 2026-11-19,
+  the coordinator's layout call after ruling 86: this said `/files/`; "The layout"; BUILT 2026-12-05, until then the
+  code resolved against `/files/`). The empty path names nothing (`ENOENT`), as in Node. `..` is resolved lexically
+  and stops at `/`: `/files/../../etc/x` is `/etc/x`, which is under no root, so `ENOENT`; and `..` after a name that
+  does not exist still cancels it (`/shared/../files/x` is `/files/x`), where an operating system would answer `ENOENT`.
+- UPGRADE (2026-12-05): a script written for the old rules, read against a session stored before them, gets `ENOENT`
+  naming the path as it wrote it: `/agent/x`, `/attached/<handle>/<name>`, and a relative `agent/x` (now
+  `/files/agent/agent/x`). The session's files are where they were, at `/files/...`. No stored session holds a
+  `shared/` folder under `/files`: the root has refused a new entry since the mount was built (#2026), so `/files/shared`
+  and `/shared` cannot collide.
 - Anything that does not name a file in this session's files is `ENOENT`, with the same message whether or not
   something exists elsewhere: another session's file, a host path, an extension file. The error never says why.
 - No symlinks: `symlink`, `link` and `readlink` are missing members (below).
 
-**Narrower than Node, listed once.** Each throws, at the call, an `Error` with code `ERR_ML_FS_UNSUPPORTED` and a
-message naming the form that works, so a builder tests each:
+**Narrower than Node, listed once.** The rule (the coordinator's ruling on B.4, 2026-12-05, under "The principle"):
+a FORM of the JavaScript binding that `ml.fs` does not offer throws `ERR_ML_FS_UNSUPPORTED` at the call, naming the form
+that works, since Node itself answers its own argument errors with `ERR_*` codes; a FILE-SYSTEM OPERATION the store
+cannot do answers the errno a file system without that feature gives, with the path, never a code of ours:
+
+- `chmod`, `utimes` and `lutimes` on a writable node (under `agent/`) succeed and change nothing: a STATED LIMIT, a file
+  system without modes, whose stored mtime is the last commit's (AMENDED by the coordinator, 2026-12-05, so that
+  Python's `shutil.copy`, which calls `os.chmod` after writing, works in both REPLs and the Python mount answers alike).
+  On a read-only node (the root, `attached/`, `/`, later `/shared/packages/`) they reject with `EROFS`. Setting the
+  stored mtime from `utimes` is not built: the reader has no verb that changes a node's times without a commit;
+- `chown` and `lchown` reject with `EPERM`, `EROFS` on a read-only node;
+- each of these answers `ENOENT` first for a missing path, as Node's would, under Node's syscall name (`utimes` is
+  `utime`);
+- `symlink` and `link` reject with `EPERM` at a new path in `agent/`, `EROFS` in a read-only folder, `EEXIST` when the
+  new path exists, `ENOENT` or `ENOTDIR` when its folder does not (`link` first checks its source, `ENOENT`), with
+  Node's `path` and `dest`, as the Python mount answers a link with `EPERM`;
+- `readlink` of a path that exists rejects with `EINVAL`, as Node's does for a regular file, since nothing is a link;
+- `realpath` of an existing path answers the path, of a missing one `ENOENT`.
+
+BUILT 2026-12-05. SUPERSEDED 2026-12-05: those six members threw `ERR_ML_FS_UNSUPPORTED` at the call. The FORMS, each
+throwing at the call, an `Error` with code `ERR_ML_FS_UNSUPPORTED` and a message naming the form that works, so a
+builder tests each:
 
 - every `*Sync` member (`readFileSync`, `writeFileSync`, `existsSync`, …): "use `await ml.fs.readFile`";
 - every callback form (a function as the last argument): "use the promise form";
 - `createWriteStream`: "use `open()` with `handle.write()`". AMENDED 2026-11-20 (the coordinator's ruling):
   `createReadStream` left this list; it is a member, as "`ml.fs`" under rulings 22 and 23 has it;
 - `watch`, `watchFile`, `unwatchFile`;
-- `chmod`, `chown`, `lchown`, `utimes`, `lutimes`, `fchmod`;
-- `symlink`, `link`, `readlink`, `realpath` (`realpath` of an existing path answers the path; of a missing one,
-  `ENOENT`);
-- `mkdtemp`, `statfs`. AMENDED 2026-11-20: `cp` left this list; it is a member (the table above), since ruling 36's
+- `fchmod`, which `fs/promises` does not have;
+- `mkdtemp` until the write members land (then a member over `mkdir`, the coordinator's ruling on B.4), `statfs`. AMENDED 2026-11-20: `cp` left this list; it is a member (the table above), since ruling 36's
   dump and ML_TABLE.md's byte-exact copy are `ml.fs.cp`. `opendir` left it too (the coordinator's ruling): it is a
   member, paging its entries, as "`ml.fs`" under rulings 22 and 23 has it;
 - encodings: `utf8`, `utf-8`, `latin1`, `base64`, `hex` and none; any other: "supported: …".
@@ -2462,14 +2491,14 @@ What follows from it (the coordinator's reading, 2026-12-05):
 **Where today's code departs from it.** Read 2026-12-05 from the files named, not run; each is to check at build before
 anyone acts on it. Listed, not ruled, except where a ruling is named.
 
-- `ml.fs` reads an absolute path as a path under `/files`: `resolveFsPath` drops a leading `files` segment and keeps the
+- BUILT 2026-12-05 ("Paths", above). `ml.fs` read an absolute path as a path under `/files`: `resolveFsPath` dropped a leading `files` segment and kept the
   rest as the session-relative path (`src/ml/ml-fs.ts`). So `/x` and `/files/x` are one file, `/shared/...` lands under
   `/files`, and so does any other absolute path, where a Python cell's `/x` is the sandbox's `/x`. RULED (the
   coordinator, 2026-12-05): once `/shared` is a root, an absolute path outside `/files` and `/shared` answers `ENOENT`
   in `ml.fs`. This is a behaviour change, with an upgrade row: a survey that wrote `/agent/x` for `/files/agent/x` gets
   `ENOENT` naming `/agent/x`. What a listing of `/` shows then is to settle at build.
-- `ml.fs` resolves a relative path against `/files/` (`resolveFsPath`, `src/ml/ml-fs.ts`), where "The layout" and
-  Python's mount put the working directory at `/files/agent/`. One relative path names two files in two REPLs.
+- BUILT 2026-12-05 ("Paths", above). `ml.fs` resolved a relative path against `/files/` (`resolveFsPath`, `src/ml/ml-fs.ts`), where "The layout" and
+  Python's mount put the working directory at `/files/agent/`. One relative path named two files in two REPLs.
 - Python's mount gives every node write bits, files 0644 and directories 0755, whatever the folder allows (`modeOf`,
   `src/python/files-mount.ts`), because Emscripten checks the mode before it calls the mount and would answer `EACCES`
   where the refusal is `EROFS`. So a stat in `attached/` says writable, and a write there fails with `EROFS`.
@@ -2480,7 +2509,8 @@ anyone acts on it. Listed, not ruled, except where a ruling is named.
   `src/session/ranged-reader.ts`), and a listing carries `hidden: true`. The errno is a file system's; the word "hidden"
   and the listing field are ours.
 - A missing `ml.fs` member throws `ERR_ML_FS_UNSUPPORTED`, naming the form that works ("Narrower than Node, listed
-  once"). No file system has that code; whether it counts as a stated limit is not ruled.
+  once"). No file system has that code. RULED and BUILT 2026-12-05 (the coordinator, B.4): a form of the JS binding
+  keeps it; a file-system operation the store lacks answers an errno with the path ("Narrower than Node").
 - An `ml.sh` argv item the host cannot map fails with a sentence of its own, `/files is on disk while the host is
   connected: ~/...` (H9, as this spec writes it), not an errno.
 
@@ -2560,7 +2590,10 @@ and whether the OS could mount it read-only).
   `ENOENT` (the principle, above).
 - A session that already has a `shared/` folder under `/files` keeps it at `/files/shared/`, and the two never collide:
   an upgrade fixture. Since "The layout" lets nothing be made at the root, which such folder the fixture holds is to
-  settle at build.
+  settle at build. SETTLED 2026-12-05 (ml-fs, accepted by the coordinator): none can exist, since the reader lists the
+  root as `agent/` and `attached/` alone and refuses a new entry there; the fixture is a stored session read through
+  the old path forms ("Paths", the UPGRADE line). BUILT: the resolver's rule (`ML_FS_ROOTS`); `/shared` answers `ENOENT`
+  until the packages lane adds it to that list and serves it.
 - Reads through `ml.fs` and the viewer go through the same scrubbing reader as `/files` ("Python's view", above). The
   scrub is on every read path the model has, whatever the content. Python's own import is unchanged.
 
