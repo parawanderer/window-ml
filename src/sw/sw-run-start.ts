@@ -11,7 +11,7 @@ import type { ElementContext } from "../contract";
 import type { StartRunPayload } from "../contract/contract-messages";
 import { imagesRefusal, shortHash, type AttachedFile, type PromptDisplay, type PromptOrigin, type SentFile } from "../contract/contract-run";
 import { FilesRefused, checkFilesField, cleanFiles, isPdfFile, pdfToPageRun } from "../attached-files";
-import { PageGone, RunMoved, pageRouteFor } from "./page-route";
+import { PageGone, RUN_DETACHED, RUN_MOVED, RunMoved, pageRouteFor } from "./page-route";
 import { ImagesRefused } from "../image-gate";
 import { framePrompt } from "../agent/prompts";
 import { promptSurfaceOf } from "../agent/prompt-surface";
@@ -364,7 +364,7 @@ export async function userRunAction(hash: string, action: "send" | "continue", b
     const tabId = stored?.tabId ?? live?.tabId;
     // A run the worker drives (it built it, or took it over) is driven only from its own tab: from another, or one it no
     // longer holds, no page owns it either, so the message is refused rather than handed to the sending tab's page.
-    if (isWorkerRun(hash) && (tabId == null || (fromTabId != null && fromTabId !== tabId))) throw fromTabId != null && stored?.leftTabs?.includes(fromTabId) ? new RunMoved() : new PageGone();
+    if (isWorkerRun(hash) && (tabId == null || (fromTabId != null && fromTabId !== tabId))) throw fromTabId != null && stored?.leftTabs?.includes(fromTabId) ? new RunMoved(isNoTab(tabId) ? RUN_DETACHED : RUN_MOVED) : new PageGone();
     // A run or chat a PAGE built is the page's to drive only on the tab that built it, on the site that built it, while
     // that site may use window.ml (page-route.ts): its handle keeps the history in step. Anywhere else the page the tab
     // shows did not build it, so the worker takes the run over if it holds it, and refuses the message if it does not.

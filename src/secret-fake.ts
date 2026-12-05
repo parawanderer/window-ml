@@ -1,6 +1,6 @@
 // secret-fake.ts — the per-session fake that stands in for a secret in `/files` bytes, and the splice that puts the real bytes back when a fake or a marker is written to the file that holds them (rulings 100 and 101, SECRET_HANDLES.md).
 
-import { API_KEY_SLUG, GITHUB_TOKEN, type SecretField } from "./secret-scrub";
+import { API_KEY_SLUG, githubTokenSpans, type SecretField } from "./secret-scrub";
 import { valueForms } from "./secret-registry";
 import { byteString, foldAscii } from "./secret-mask";
 
@@ -203,8 +203,8 @@ export function fakeSecretBytes(bytes: Uint8Array, forms: readonly FakedForm[]):
         const fake = m.occurrence ? forms[m.form].fake : undefined;
         if (fake?.length === m.end - m.at) bytes.set(utf8.encode(fake), m.at); else bytes.fill(STAR, m.at, m.end);
     }
-    const tokens = [...s.matchAll(new RegExp(GITHUB_TOKEN))];
-    for (const t of tokens) bytes.fill(STAR, t.index, t.index + t[0].length);
+    const tokens = githubTokenSpans(s);
+    for (const [a, b] of tokens) bytes.fill(STAR, a, b);
     return matches.length + tokens.length;
 }
 

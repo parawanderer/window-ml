@@ -25,7 +25,7 @@ const T = { timeout: 20000 };
 const VALUE = "REALSECRET-4b1d-77";
 const NAME = "PLUG_PASSWORD";
 const MARK = "[a GitHub token]";
-/** GitHub's documented shapes (src/secret-scrub.ts, GITHUB_TOKEN): `ghp_` and 36 body characters, `github_pat_` and 22+ . */
+/** GitHub's documented shapes (src/secret-scrub.ts, GITHUB_TOKEN_SHAPES): `ghp_` and 36 body characters, `github_pat_` and 22+ . */
 const GH = `ghp_${Array.from({ length: 36 }, (_, i) => "Ab3dEf6hIj9lMn2pQr5tUv8xYz1Bc4De7Fg0H"[i % 36]).join("")}`;
 const PAT = `github_pat_${Array.from({ length: 30 }, (_, i) => "Zq7Wx1Kp9Vr3Tn5Bm8Lc2Hd6Jf4G"[i % 29]).join("")}`;
 

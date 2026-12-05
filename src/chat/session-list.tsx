@@ -13,11 +13,11 @@ import type { SessionStatus, SessionKey, RuntimeInfo, SessionSummary } from "../
 import { IconChevron, IconHistory, IconPin, IconPlus, IconSearch, IconCompose, IconInbox } from "../sidebar/icons";
 import { AgentBadge } from "../sidebar/transcript/reply";
 import type { Status } from "../sidebar/store";
-import { Stamp, Dot, cursorTipOn } from "../sidebar/ui-kit";
+import { Stamp, Dot, cursorTipOn, cursorTipPlain } from "../sidebar/ui-kit";
 import type { ChatStore } from "./chat-store";
 import { useFadeEdges } from "./fade-edges";
 import { mayCommand, speaksOurContract } from "./grants";
-import { openSession, mainView, openSearch } from "./nav";
+import { openSession, mainView, openSearch, TasksButton } from "./nav";
 import { startableOn, type StartKind, StartMenu } from "./new-session";
 import { PageChip } from "./page-chip";
 import { isPinned, RowMenu } from "./row-menu";
@@ -93,7 +93,7 @@ function IndexRow({ store, s, rt, active, unread, read, showRuntime, showPin, re
                             there is a count, the count IS the status and the word goes. */}
                         {s.pendingApprovals > 0 ? <span class="chat-appr-badge">{approvalsPending(s.pendingApprovals)}</span> : null}
                         {STATUS_LABEL[s.status] && !s.pendingApprovals ? <span class={`chat-status st-${s.status}`}>{STATUS_LABEL[s.status]}</span> : null}
-                        {taskMark ? <span class="chat-task-mark" {...cursorTipOn(TASK_MARK_TIP)}>{taskMark}</span> : null}
+                        {taskMark ? <span class="chat-task-mark" {...cursorTipPlain(TASK_MARK_TIP)}>{taskMark}</span> : null}
                         {/* A PIN TAKEN WHERE IT CANNOT MOVE THE ROW. Pinning from "Needs you" is real — it is stored,
                             and the row drops into Pinned once the gate is answered — but nothing moved at the time,
                             so the press read as a press that did nothing. */}
@@ -231,6 +231,7 @@ export function SessionList({ store, activeKey, narrow, onStart, gear, gearWide 
                 <button class={`tt hbtn${mainView.value === "search" ? " on" : ""}`} aria-label="Search sessions" onClick={() => openSearch()}>
                     <IconSearch /><span class="tt-pop" role="tooltip">Search sessions</span>
                 </button>
+                <TasksButton store={store} />
                 <StartMenu store={store} onPick={onStart} icon={<IconCompose />} />{narrow ? gear : null}
             </div>
             <div class="view chat-list-scroll fade-edges" ref={listScroll}>

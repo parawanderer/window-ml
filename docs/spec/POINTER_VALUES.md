@@ -159,6 +159,10 @@ Two kinds of reader, deliberately given different things:
 | `exec` / the read-only dialect | the value, **by the column or the slice** | it computes, but a page must never be handed the whole thing |
 | "copy all rows", "save as file", a column summary | the value | these are the features that currently lie |
 
+A compiled provenance view that iterates a table is a reader of the value, not the preview, so in the sidebar it needs
+the value store (PROPOSED, not built: [`PROVENANCE_TEMPLATES.md`](PROVENANCE_TEMPLATES.md), "Which values a view
+binds").
+
 ### Into Python — one copy, no parse
 
 The offscreen worker reads the `Blob` from IndexedDB (the store and Pyodide share the offscreen document's

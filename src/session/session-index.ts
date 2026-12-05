@@ -699,6 +699,18 @@ export class SessionIndex {
         return true;
     }
 
+    /** The person detached a run from its tab, the tab left open (TABLESS_RUN.md, "As built, part 5"): the row stops naming
+     *  that tab, as a closed tab's row of a run the worker carries on with no tab does, and nothing is interrupted.
+     *  Returns the changed row, or null when the session is not held or named no tab. */
+    leftTab(hash: string): SessionSummary | null {
+        const s = this.sessions.get(hash);
+        if (!s || (s.owner == null && s.summary.page?.tabId == null)) return null;
+        s.owner = undefined;
+        if (s.summary.page) delete s.summary.page.tabId;
+        s.summaryJson = "";
+        return this.refreshSummary(s) ?? s.summary;
+    }
+
     /** The tab's document went away (closed, or replaced by a new page). A run hosted by that document cannot finish,
      *  so it reads as interrupted; a background-hosted run carries on and reports its own end. A closed tab interrupts a
      *  background run too, unless it is in `noTab`: one the worker carries on with no tab. Returns changed rows. */

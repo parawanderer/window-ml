@@ -88,6 +88,13 @@ as in AGENTS.md — they are all under `src/`.
   caller that ran it in the background learns it finished; with `--serve` it first hands the page to a detached
   `serve.mjs <sweep dir>` on the same port, which serves the final state from `page.json` and gives the port back to
   the next sweep (`artifacts/bench/server.json` names it; `serve.mjs --stop` stops it).
+  A CONFIRMATORY sweep sets `reruns` (a failed cell rerun in the same invocation by its `failureClass`: transport
+  without limit after a growing wait, anything else at most N times, then final; counted over its history under its
+  key), `interleave` (its arms side by side, `cells.mjs`) and `preflight` (each sitting refused on a dirty tree, a commit
+  other than the first sitting's, or a changed model digest, served sampling default or named text; `sitting.mjs`,
+  `sittings.jsonl`). A stream cut mid-turn is NOT retried by the worker: the run ends at once with the bare `network
+  error`, which `failureClass` counts as transport. Checked against the fake by `check-sweep-harness.mjs`; the bench
+  skill, "A confirmatory sweep".
   With a bench store configured (`BENCH_STORE_*` in `.env`), a sweep then pushes its rows and run directories to it
   (`bench/sync.mjs`: S3, Parquet, at-least-once and deduped on read; `sync: false` keeps a spec's or task's traces here).
   `--hold all | failures | k=v` (or `hold` on a task) runs those cells in a detached `bench/hold.mjs` process each, which

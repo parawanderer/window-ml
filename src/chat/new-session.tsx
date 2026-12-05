@@ -19,7 +19,7 @@ import type { ChatStore } from "./chat-store";
 import { Dialog } from "../sidebar/dialog";
 import type { ChatExtras } from "./extras";
 import { mayStart } from "./grants";
-import { NO_TAB_TIP, TabPicker } from "./tab-picker";
+import { NO_TAB_ROW_DETACH, NO_TAB_TIP, NO_TAB_TIP_DETACH, TabPicker } from "./tab-picker";
 import { blankStartState } from "./blank-start";
 import { BlankStartDialog } from "./blank-start-dialog";
 import { IconInfo, IconWarn } from "../sidebar/icons";
@@ -119,9 +119,10 @@ export function firstTab(r: RememberedTarget | undefined, tabs: readonly TabInfo
 /** `remember`: offer the last tab picked on this runtime again (`lastTargets`) and remember each new pick. The start
  *  page and the resume dialog share it: either pick is where the person last wanted an agent on that machine. `noTab`: offer
  *  "No tab" too, where the runtime starts runs with no page (`capabilities.detached`); the start page's, since a resume
- *  with no tab is not built (TABLESS_RUN.md, step 4). */
-export function useTargetPick(store: ChatStore, rt: RuntimeInfo | undefined, enabled: boolean, extras?: ChatExtras, remember = false, noTab = false): TargetPick {
-    const offersNoTab = noTab && !!rt?.capabilities?.detached;
+ *  with no tab is not built (TABLESS_RUN.md, step 4). `fromTab`: the page chip's form for a run that HAS a tab: "No tab" is offered
+ *  where the runtime says `capabilities.detachTab`, as a full row, and chosen it targets `{ kind: "detached", fromTab: true }`. */
+export function useTargetPick(store: ChatStore, rt: RuntimeInfo | undefined, enabled: boolean, extras?: ChatExtras, remember = false, noTab = false, fromTab = false): TargetPick {
+    const offersNoTab = fromTab ? !!rt?.capabilities?.detachTab : noTab && !!rt?.capabilities?.detached;
     const [where, setWhere] = useState<"tab" | "blank" | "none">("tab");
     const [tabId, setTabId] = useState<number | null>(null);
     const [url, setUrl] = useState("");
@@ -147,9 +148,11 @@ export function useTargetPick(store: ChatStore, rt: RuntimeInfo | undefined, ena
             // The first list picks whichever is more recent: the last tab picked here (if still open) or the last tab
             // visited (`firstTab`), else the tab showing in the first window. A refresh NEVER moves a choice: a chosen tab that has closed stays chosen and says so (`closed`),
             // because silently switching to whichever tab is in front would start an agent on a page nobody picked.
-            // A remembered "No tab" counts only where it is still offered; elsewhere the usual first guess is made.
+            // A remembered "No tab" counts only where it is still offered; elsewhere the usual first guess is made. Never on
+            // the page chip's form for a run that HAS a tab (`fromTab`): there "No tab" is a detach, a different act from
+            // the start page's "start with no page", so one never becomes the other's default.
             const remembered = fresh && remember ? firstTab(lastTargets.peek()[rt.id], list) : null;
-            const back = remembered === "none" && !offersNoTab ? null : remembered;
+            const back = remembered === "none" && (!offersNoTab || fromTab) ? null : remembered;
             setTabId((id) => (typeof back === "number" ? back
                 : id != null && (!fresh || list.some((t) => t.tabId === id)) ? id : list.find((t) => t.active)?.tabId ?? list[0]?.tabId ?? null));
             if (fresh && back === "none") setWhere("none");
@@ -195,7 +198,7 @@ export function useTargetPick(store: ChatStore, rt: RuntimeInfo | undefined, ena
     // "No tab" chosen on a runtime that stopped offering it (a device switch, an older runtime): a new tab instead.
     const none = where === "none" && offersNoTab;
     return {
-        target: () => (none ? { kind: "detached" } : where === "tab" && tabId != null ? { kind: "tab", tabId } : { kind: "blank", ...(url.trim() ? { url: url.trim() } : {}) }),
+        target: () => (none ? (fromTab ? { kind: "detached", fromTab: true } : { kind: "detached" }) : where === "tab" && tabId != null ? { kind: "tab", tabId } : { kind: "blank", ...(url.trim() ? { url: url.trim() } : {}) }),
         ready: none || where === "blank" || where === "none" || (tabId != null && !closed),
         blank: where === "blank" || (where === "none" && !none),
         url: url.trim(),
@@ -226,7 +229,7 @@ export function useTargetPick(store: ChatStore, rt: RuntimeInfo | undefined, ena
         ) : null,
         inline: enabled ? (
             <>
-                <TabPicker tabs={tabs} groups={groups} value={none ? "none" : where === "tab" && tabId != null ? tabId : "blank"} noTab={offersNoTab}
+                <TabPicker tabs={tabs} groups={groups} value={none ? "none" : where === "tab" && tabId != null ? tabId : "blank"} noTab={offersNoTab} {...(fromTab ? { noTabRow: NO_TAB_ROW_DETACH } : {})}
                     onOpen={() => load(false)}
                     loading={wantsTabs && tabs === null}
                     runtime={rt?.id}
@@ -236,7 +239,7 @@ export function useTargetPick(store: ChatStore, rt: RuntimeInfo | undefined, ena
                     groupsHint="Group names and colours need a browser permission, given on the computer these tabs are on."
                     onChange={(v) => {
                         if (v === "blank" || v === "none") setWhere(v); else { setWhere("tab"); setTabId(v); }
-                        if (remember && rt) rememberTarget(rt.id, v === "blank" ? { blank: true } : v === "none" ? { none: true } : { tabId: v, url: tabs?.find((t) => t.tabId === v)?.url ?? "" });
+                        if (remember && rt && !(fromTab && v === "none")) rememberTarget(rt.id, v === "blank" ? { blank: true } : v === "none" ? { none: true } : { tabId: v, url: tabs?.find((t) => t.tabId === v)?.url ?? "" });
                     }} />
             </>
         ) : null,
@@ -245,7 +248,7 @@ export function useTargetPick(store: ChatStore, rt: RuntimeInfo | undefined, ena
         // cut to nothing so a placeholder could keep its width. It is also the rarest thing on the row now that a new
         // tab has a page to open without being told one, which makes it the wrong thing to charge the others for.
         // Said in the form, not only in the row's tip: what a run with no page gets is what decides whether to pick it.
-        urlField: enabled && none ? <p class="chat-pick-note" data-field="no-tab">{NO_TAB_TIP}</p>
+        urlField: enabled && none ? <p class="chat-pick-note" data-field="no-tab">{fromTab ? NO_TAB_TIP_DETACH : NO_TAB_TIP}</p>
             : enabled && (where === "blank" || where === "none") ? (
             <input class="chat-pick-url" type="url" value={url} aria-label="Page to open" placeholder="https://… (optional)"
                 onInput={(e: any) => setUrl(e.target.value)} />
@@ -254,6 +257,8 @@ export function useTargetPick(store: ChatStore, rt: RuntimeInfo | undefined, ena
 }
 
 /** What a resumed or attached run keeps and loses: the resume dialog's info tip, and its description. */
+/** The same text, for the page chip's "No tab" choice on a run that has a tab (`fromTab`): it leaves the tab rather than moving to another. */
+const DETACH_CARRIES = "The same run, not a new one: it keeps its hash and its history. The tab it leaves keeps its page and the approvals given in it; the run takes its Python names, its saved values and its own policies with it.";
 const RESUME_CARRIES = "The same run, not a new one: it keeps its hash and its history, and carries straight on from what it had said, on the page you pick. It does not carry over live references to elements on the old page, that page's state, cached fetches, tools a page script defined, or approval grants: consent belongs to the tab it was given in, and is asked again. The run's own policies (a URL you said to remember) come with it.";
 
 /**
@@ -266,7 +271,7 @@ const RESUME_CARRIES = "The same run, not a new one: it keeps its hash and its h
  * and the form used to take the transcript away to ask it — so deciding meant leaving, and changing your mind meant
  * finding the ×. It leaves the same way every other dialog here does (Escape, the backdrop, Cancel).
  */
-export function ResumeSession({ store, rt, session, onResumed, onCancel, extras, attach }: {
+export function ResumeSession({ store, rt, session, onResumed, onCancel, extras, attach, fromTab }: {
     store: ChatStore;
     rt: RuntimeInfo;
     session: { runtime: string; hash: string };
@@ -277,13 +282,17 @@ export function ResumeSession({ store, rt, session, onResumed, onCancel, extras,
     /** the page chip's form (TABLESS_RUN.md, "Resuming with no page"): put the run on the tab picked and take no turn,
      *  so no step budget is asked; the person's next message is the turn */
     attach?: boolean;
+    /** the run HAS a tab: the form also offers "No tab: the next turn runs with no page" (`capabilities.detachTab`), which sends
+     *  `target: { kind: "detached", fromTab: true }` */
+    fromTab?: boolean;
 }) {
     const [busy, setBusy] = useState(false);
     const [why, setWhy] = useState(false);
     // The budget it carries on with. A resume that re-homes a run and leaves it stopped is two presses for one
     // intention — you came here to make it go — so the form asks how far, and the answer is what makes it go.
     const [steps, setSteps] = useState<number>(STEP_BUDGETS[1]);
-    const pick = useTargetPick(store, rt, true, extras, true);
+    const pick = useTargetPick(store, rt, true, extras, true, false, !!fromTab);
+    const carries = fromTab && pick.target().kind === "detached" ? DETACH_CARRIES : RESUME_CARRIES;
     const [askingPage, setAskingPage] = useState(false);
     // THE SAME GATE THE START PAGE HAS. A resume lands on a page like any other run, so a runtime that may not open
     // the blank one cannot resume onto it either — and this dialog is where that bites hardest: a run whose tab has
@@ -309,7 +318,7 @@ export function ResumeSession({ store, rt, session, onResumed, onCancel, extras,
             <div class="chat-dialog-title">
                 <h2 id="chat-res-h">{attach ? "Pick a tab" : "Resume this run"}</h2>
                 <button type="button" class="appr-info" aria-label="What carries over" aria-expanded={why} aria-controls="chat-res-p"
-                    {...cursorTipOn(RESUME_CARRIES)} onClick={() => setWhy(!why)}><IconInfo /></button>
+                    {...cursorTipOn(carries)} onClick={() => setWhy(!why)}><IconInfo /></button>
             </div>
             {/* `inline`, not `fields`: the same pickers the start page uses, with the page's own icon on a tab and the
                 group rail down its list. The `fields` pair is a native `<select>` each, which reads as a different
@@ -338,11 +347,11 @@ export function ResumeSession({ store, rt, session, onResumed, onCancel, extras,
                         ))}
                     </div>
                 </div>}
-                <p id="chat-res-p" class="chat-resume-lost" data-field="lost" hidden={!why}>{RESUME_CARRIES}</p>
+                <p id="chat-res-p" class="chat-resume-lost" data-field="lost" hidden={!why}>{carries}</p>
             </div>
             <div class="chat-dialog-actions">
                 <button class="btn" onClick={onCancel}>Cancel</button>
-                <button class="btn primary" disabled={!ready || busy} onClick={() => void resume()}>{attach ? (busy ? "Attaching…" : "Attach") : busy ? "Resuming…" : "Resume and go"}</button>
+                <button class="btn primary" disabled={!ready || busy} onClick={() => void resume()}>{attach ? (fromTab && pick.target().kind === "detached" ? (busy ? "Detaching…" : "Detach") : busy ? "Attaching…" : "Attach") : busy ? "Resuming…" : "Resume and go"}</button>
             </div>
         </Dialog>
     );

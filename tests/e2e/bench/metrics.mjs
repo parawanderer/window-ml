@@ -369,6 +369,27 @@ export function tokenCost(events, before = []) {
  */
 export const isRateLimit = (error) => !!error && /rate.?limit|too many requests|\b429\b|requests per minute/i.test(String(error));
 
+/** A failure of the SERVER or the network, which measured nothing about the model: an unreachable server (sw-llm.ts's
+ *  offline error, after its own retries), a refused or reset connection, and a stream cut mid-turn, which the browser
+ *  reports as the bare `network error` (measured against the fake, specs/sweep-harness-check.bench.ts: no retry, 0.4 s).
+ *  The same patterns as make-secrets-section.py's TRANSPORT; tests/bench-failure-class.test.mjs holds the two equal. */
+export const TRANSPORT = /Couldn't reach the server at|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|NetworkError|network error|net::ERR_|socket hang up/i;
+/** The harness's own timeout: the run gave no agent-result within the cell's `timeoutMs`. */
+export const HARNESS_TIMEOUT = /timed out after \d+ ?ms with no agent-result/i;
+
+/**
+ * A failed run's class from its recorded error alone: `"transport"`, `"harness timeout"` or `"other"`; null for a run
+ * that did not fail. The class is what a sweep's reruns (cells.mjs `rerunDecision`) and an extract keep: never the text,
+ * which can carry the server's address.
+ * @param {unknown} error
+ */
+export function failureClass(error) {
+    if (!error) return null;
+    if (TRANSPORT.test(String(error))) return "transport";
+    if (HARNESS_TIMEOUT.test(String(error))) return "harness timeout";
+    return "other";
+}
+
 /**
  * Whether the run's model turns were streamed, from its events: what it asked for, how many live deltas
  * (`agent-stream`) it emitted, and how many of its turns reported usage. A streamed turn always ends with a delta (the

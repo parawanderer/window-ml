@@ -15,6 +15,7 @@ import { sessionFakeForms } from "./sw-fake-key";
 import { pipeStages } from "../pointers/token-pipe";
 import { recordRunLog, runLog } from "./sw-run-log";
 import { forModel, forModelHistory, forPage, forLive, forPerson, forStored, forTurn, redactedNote, withAsIs } from "./sw-scrub";
+import { withSecretsPointer } from "../tools/secrets-docs-arm";
 import { carryCuts } from "../secret-registry";
 import { eventsForRun, type RunLogEvent } from "../log/run-log";
 import { execCodeIn, expandPointers } from "../pointers/pointer-macro";
@@ -1387,7 +1388,8 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                     // only where the scrub recorded one (SECRET_HANDLES.md, "Where the scrub cut").
                     // A scrub inside the tool cut first (`inner`, SECRET_HANDLES.md "Cuts made inside a tool"): this one steps
                     // over its markers, and its cuts are carried into this text beside this scrub's own.
-                    return { text: r.text + redactedNote(r.counts), redactions: carryCuts(inner, result, r.text, r.cuts) };
+                    // A bench variant's count line names the Secrets section (secrets-docs-arm.ts); unchanged in what ships.
+                    return { text: r.text + withSecretsPointer(redactedNote(r.counts), modelTools), redactions: carryCuts(inner, result, r.text, r.cuts) };
                 },
                 scrubText: (text, live) => live ? forLive(text) : forPerson(text),
                 scrubStored: forStored,
