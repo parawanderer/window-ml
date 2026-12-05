@@ -27,7 +27,7 @@ import { currentTurnSteps, liveShownByTranscript, orbStatus } from "./orb-status
 import { fmtDur } from "../timestamps";
 import {
     FieldBusy, Code, CopyBtn, SheetChip, Stamp, Dot, InlineFold,
-    decideGate, decidedSteps, stepKey, grantHostPattern, inlineJson, inlineText, cursorTipOn, PointerChip, TipText,
+    decideGate, decidedSteps, stepKey, grantHostPattern, inlineJson, inlineText, cursorTipOn, cursorTipPlain, PointerChip, TipText,
 } from "../ui-kit";
 import { Disclosure } from "../disclosure";
 import { Hash } from "../copy-hash";
@@ -89,7 +89,7 @@ export function IoBlock({ label, tip, preview, render, raw, rawText, marks, rese
         <OutputCell text corner={rawText ? <CopyBtn text={rawText} tip="copy raw" /> : undefined}>{body}</OutputCell>);
     return (
         <details class="io" open>
-            <summary class="io-label" {...(tip ? cursorTipOn(tip) : {})}>{label}: <span class="io-preview">{preview}</span></summary>
+            <summary class="io-label" {...(tip ? cursorTipPlain(tip) : {})}>{label}: <span class="io-preview">{preview}</span></summary>
             <div class="io-body">
                 {/* The toggle is also rendered (DISABLED) while output is still streaming: the descriptor only
                     arrives when the step settles, and letting the row appear then pushed everything down — the
@@ -310,7 +310,7 @@ export const KEEP_HINT = (typeof navigator !== "undefined" && /Mac/i.test(naviga
 export function AskWhyLine({ why }: { why: import("../../contract").AskWhy }) {
     // A broken policy: the card says which and offers to open it for editing. It never offers "remember" (askedByPolicy).
     const edit = why.cause === "broken-policy" && why.policyId ? why.policyId : undefined;
-    return <div class="appr-note appr-askwhy" {...cursorTipOn(why.detail)}><IconWarn /><span>{why.line}</span>
+    return <div class="appr-note appr-askwhy" {...cursorTipPlain(why.detail)}><IconWarn /><span>{why.line}</span>
         {edit ? <button class="test-btn appr-askwhy-edit" onClick={() => services().openAddress?.({ tab: "permissions", section: "policies", policy: edit })} {...cursorTipOn("Open this policy in Settings, Permissions, Policies, ready to edit")}>Edit policy</button> : null}
     </div>;
 }
@@ -609,7 +609,7 @@ export function ToolStep({ st, hash, slot }: { st: AgentStep; hash?: string; slo
                 {saidTitle ? <span class="astep-said">“{saidTitle}”</span> : null}
                 {st.approval ? <ApprovalBadge approval={st.approval} /> : null}
                 {st.elements ? <span class="tt el-count">{st.elements} el<span class="tt-pop wrap" role="tooltip">DOM nodes returned (reach them in the console via onStep).</span></span> : null}
-                {issues ? <span class="arg-warn" {...cursorTipOn(issues.join("; "))}><IconWarn />{issues.length}</span> : null}
+                {issues ? <span class="arg-warn" {...cursorTipPlain(issues.join("; "))}><IconWarn />{issues.length}</span> : null}
                 {!open ? <span class="astep-preview">{cut ? <span class="dim">{awaiting ? "never ran" : "never finished"}</span> : awaiting || askWaiting ? <span class="dim">needs approval</span> : inFlight ? (st.streamOutput ? <span class="astep-livepreview">{collapsedPreview(st.streamOutput).text}</span> : <span class="dim">running…<RunningFor since={st.ts} /></span>) : collapsedPreview(st.result || "").text}</span> : null}
             </button>
             {open
@@ -961,7 +961,7 @@ export function CapDivider({ stoppedAt, granted, text }: {
     return (
         <div class="nav-divider cap-divider">
             <span class="nav-rule" aria-hidden="true" />
-            <span class="nav-label" {...cursorTipOn(text ? `It said: ${text}` : "The run stopped at its step cap here, and was continued.")}>
+            <span class="nav-label" {...cursorTipPlain(text ? `It said: ${text}` : "The run stopped at its step cap here, and was continued.")}>
                 <svg class="nav-ico" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 5v14M10 12h9m-4-4 4 4-4 4" /></svg>
                 stopped at <b class="nav-url">{stoppedAt} steps</b>
                 {granted != null ? <> · continued with <b class="nav-url">{granted}</b></> : <> · continued</>}

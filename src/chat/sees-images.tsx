@@ -4,7 +4,7 @@
 import { useEffect, useState } from "preact/hooks";
 import type { ModelChoice, RuntimeInfo } from "../session/session-host";
 import { IconEye, IconEyeOff } from "../sidebar/icons";
-import { cursorTipOn } from "../sidebar/ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../sidebar/ui-kit";
 import type { ChatStore } from "./chat-store";
 import { mayCommand } from "./grants";
 import { setVisionChoice, visionChoices } from "./view-mode";
@@ -31,7 +31,7 @@ export function claimsVision(rt: string, model: string | null | undefined): bool
 export function SeesImagesToggle({ on, chosen = true, onToggle }: { on: boolean; chosen?: boolean; onToggle: () => void }) {
     return (
         <button class={`cmp-vis${on ? " on" : ""}${chosen ? "" : " assumed"}`} type="button" aria-pressed={on} aria-label="This model sees images"
-            {...cursorTipOn(visionTip(on, chosen))}
+            {...cursorTipPlain(visionTip(on, chosen))}
             onClick={onToggle}>{on ? <IconEye /> : <IconEyeOff />}</button>
     );
 }

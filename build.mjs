@@ -136,6 +136,11 @@ if (!/^[1-9][0-9]*$/.test(DEFINES.__PY_DETACHED_MAX_MS__))
 DEFINES.__ML_LINKS_SENTENCE__ ??= JSON.stringify("on");
 if (![JSON.stringify("on"), JSON.stringify("off")].includes(DEFINES.__ML_LINKS_SENTENCE__))
     throw new Error(`__ML_LINKS_SENTENCE__ must be "on" or "off", got ${DEFINES.__ML_LINKS_SENTENCE__}`);
+// The bench-only Secrets section of agent_api_docs and its count-line pointer (src/tools/secrets-docs-arm.ts): "none"
+// (what ships) unless a bench variant of the three-arm secrets sweep says `--define __SECRETS_DOCS__='"search"'` or `'"pointer"'`.
+DEFINES.__SECRETS_DOCS__ ??= JSON.stringify("none");
+if (![JSON.stringify("none"), JSON.stringify("search"), JSON.stringify("pointer")].includes(DEFINES.__SECRETS_DOCS__))
+    throw new Error(`__SECRETS_DOCS__ must be "none", "search" or "pointer", got ${DEFINES.__SECRETS_DOCS__}`);
 
 // Core (injected/content/background/popup/sidebar-shell) is left UNminified so
 // injected.js stays readable when inspected in devtools. The sidebar app is a

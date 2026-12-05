@@ -36,8 +36,9 @@ import { createServer } from "node:http";
  *   `tool_calls` line is sent once after the last beat. Without `emit`, 8 fragments (fewer if the JSON is shorter).
  *
  * @typedef {object} StreamBeat
- * @property {"think" | "answer" | "call" | "pause"} kind which channel this beat comes out on; `pause` sends nothing
- *   for `ms`, a server gone quiet mid-turn
+ * @property {"think" | "answer" | "call" | "pause" | "drop"} kind which channel this beat comes out on; `pause` sends nothing
+ *   for `ms`, a server gone quiet mid-turn; `drop` destroys the connection there, a server or network lost MID-STREAM
+ *   (no final chunk, no `[DONE]`), and nothing after it is sent
  * @property {string} [text] the text, for `think` / `answer`
  * @property {number} [ms] how long a `pause` holds the stream
  *
@@ -182,6 +183,7 @@ export function startFakeLlm({ port = 0, model = "fake-model", streamDelayMs = 0
             let sent = 0;
             for (const beat of step.emit) {
                 if (beat.kind === "pause") { await sleep(beat.ms || 0); continue; }
+                if (beat.kind === "drop") { res.socket?.destroy(); return; }
                 if (beat.kind === "think") send({ [reasoningKey]: beat.text || "" });
                 else if (beat.kind === "answer") send({ content: beat.text || "" });
                 else if (calls) {
@@ -325,6 +327,7 @@ export function startFakeLlm({ port = 0, model = "fake-model", streamDelayMs = 0
             let sent = 0;
             for (const b of beats) {
                 if (b.kind === "pause") { await sleep(b.ms || 0); continue; }
+                if (b.kind === "drop") { res.socket?.destroy(); return; }
                 if (b.kind === "think") line({ role: "assistant", content: "", thinking: b.text || "" });
                 else if (b.kind === "answer") line({ role: "assistant", content: b.text || "" });
                 else if (deltas && tc) {
