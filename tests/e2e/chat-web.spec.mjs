@@ -2337,6 +2337,27 @@ test("phone (touch): tapping a step's dot opens its tip, and the tap still opens
             const tick = setInterval(() => log("box"), 50);
             setTimeout(() => clearInterval(tick), 3000);
         });
+        // TAP AFTER THE PAGE HAS ARRIVED. The approval card rises from nothing (`chat-ask-in`, --calm-reflow-ms, 420 ms,
+        // chat.css) and the transcript follows each frame of it with its glide, so a tap dispatched during that rise is
+        // aimed at a dot that keeps moving — and Playwright computes the point, then dispatches. Three CI runs caught
+        // exactly that: dot box [26,335,10,10], tap at [31,340], dot at [26,319..325,10,10] when the pointerdown arrived,
+        // `scrollTop` 7..10 mid-glide, hit `button.astep-head` under the finger (no tip for a control), and in one of
+        // them the up landed somewhere else again so the step never opened. Measured natively, the unwaited tap lands at
+        // 190-272 ms with `chat-ask-in` still running. So wait for the state the tap means: every FINITE animation done
+        // (the same idiom `popupCutoffs` uses below) and the transcript at its bottom, unchanged since the last frame,
+        // which is the follow with nothing left to do. Not a longer timeout: a page that never stops animating fails
+        // here instead of flipping a coin at the tap.
+        await page.waitForFunction(() => {
+            const moving = document.getAnimations().some((a) => a.effect?.getComputedTiming().iterations !== Infinity
+                && (a.playState === "running" || a.playState === "pending"));
+            if (moving) return false;
+            const t = document.querySelector(".chat-transcript");
+            if (!t) return false;
+            const snap = `${t.scrollHeight}/${t.clientHeight}/${t.scrollTop}`;
+            const was = window.__ttRest;
+            window.__ttRest = snap;
+            return was === snap && t.scrollHeight - t.clientHeight - t.scrollTop <= 1;
+        });
         await step.locator(".astep-head .dot").first().tap();
         const tip = page.locator(".tt-layer");
         // INSTRUMENT (flaky: the tip stays hidden): a failure carries the last pointer the tip rule saw.
