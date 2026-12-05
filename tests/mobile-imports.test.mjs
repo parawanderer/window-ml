@@ -70,6 +70,37 @@ function resolveLike(fromFile, spec) {
 }
 
 /**
+ * The specifiers of every VALUE import in a module's text, in order: static `import … from`, `export … from` and bare
+ * `import "…"`, and dynamic `import("…")` calls, which Metro resolves at bundle time like any other. Erased forms are
+ * left out: `import type`, a clause whose every member is marked `type`, and a dynamic import in a TYPE position
+ * (`typeof import("…")`, or `import("…").Name` used as a type query, where `Name` is anything but `then`/`catch`/
+ * `finally`).
+ * @param {string} text the module's source
+ * @returns {string[]}
+ */
+function valueImports(text) {
+    const out = [];
+    // A clause never runs past a line that starts another import or export: an `export type X = …` with no `;` would
+    // otherwise lazily swallow the next statement, and with it a value import, into its type-only match.
+    const clauseRe = /^(?:import|export)\s+(type\s+)?((?:(?!^(?:import|export)\b)[^;])*?)\s*from\s*"([^"]+)"|^import\s+"([^"]+)"/gm;
+    for (const m of text.matchAll(clauseRe)) {
+        const [, typeOnly, clause, spec, bareSideEffect] = m;
+        if (typeOnly) continue;
+        if (clause && /^\s*\{\s*(type\s+[^,}]+,?\s*)+\}$/.test(clause)) continue;   // every member marked `type`
+        out.push(spec ?? bareSideEffect);
+    }
+    // Comments name modules in prose (`import("./contract").X` in a JSDoc), so they are blanked before the dynamic scan.
+    const code = text.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+    for (const m of code.matchAll(/(typeof\s+)?(?<![\w$.])import\(\s*["'`]([^"'`]+)["'`]\s*\)(\s*\.\s*([A-Za-z_$][\w$]*))?/g)) {
+        const [, typeofKw, spec, , member] = m;
+        if (typeofKw) continue;
+        if (member && !["then", "catch", "finally"].includes(member)) continue;   // `import("x").T`: a type query
+        out.push(spec);
+    }
+    return out;
+}
+
+/**
  * Walk every VALUE import the phone's bundle reaches, from the app's own files into shared `src/` modules, and call
  * `visit(file, target, next)` for each: `target` the specifier, `next` the file a relative one resolves to (null for a
  * bare package or one that resolves to nothing). Type-only imports are erased before Metro sees them, so not walked.
@@ -83,13 +114,7 @@ function walkPhone(visit) {
         const file = queue.pop();
         if (seen.has(file)) continue;
         seen.add(file);
-        const text = readFileSync(file, "utf8");
-        // `export … from` pulls a module in exactly as an import does, so both forms are walked.
-        for (const m of text.matchAll(/^(?:import|export)\s+(type\s+)?([^;]*?)\s*from\s*"([^"]+)"|^import\s+"([^"]+)"/gm)) {
-            const [, typeOnly, clause, spec, bareSideEffect] = m;
-            const target = spec ?? bareSideEffect;
-            if (typeOnly) continue;
-            if (clause && /^\s*\{\s*(type\s+[^,}]+,?\s*)+\}$/.test(clause)) continue;   // every member marked `type`
+        for (const target of valueImports(readFileSync(file, "utf8"))) {
             const next = target.startsWith(".") ? resolveLike(file, target) : null;
             visit(file, target, next);
             // Only shared `src/` modules are followed: the app's own tree is already fully seeded above.
@@ -97,6 +122,30 @@ function walkPhone(visit) {
         }
     }
 }
+
+// --- what the walk counts as a value import ---
+// The graph rows below are only as good as this parser: a form it misses is an import the walk never follows.
+
+test("a dynamic import() is a value import the walk follows, whether awaited, bound or chained with then", () => {
+    assert.deepEqual(valueImports('const lazyFolder = () => import("../shell/session-folder");\n'), ["../shell/session-folder"]);
+    assert.deepEqual(valueImports('const m = await import( "../shell/a" );\nimport("../shell/b").then((x) => x);\n'), ["../shell/a", "../shell/b"]);
+});
+
+test("a dynamic import in a type position is erased, so the walk does not follow it", () => {
+    const text = [
+        'let f: import("../shell/session-folder").SessionFolder;',
+        'type H = typeof import("../shell/host-protocol");',
+        '/** Takes an `import("../shell/x").Y`. */',
+        '// see import("../shell/z")',
+        "",
+    ].join("\n");
+    assert.deepEqual(valueImports(text), []);
+});
+
+test("an export type with no semicolon does not swallow the value import on the next line", () => {
+    const text = 'export type Pair = { a: number }\nimport { folderRecordFits } from "../shell/session-folder"\nexport type { Q } from "../shell/q";\n';
+    assert.deepEqual(valueImports(text), ["../shell/session-folder"]);
+});
 
 test("nothing the phone reaches imports a package mobile/ does not depend on", () => {
     const ok = watched().map((d) => join(ROOT, "src", d));
