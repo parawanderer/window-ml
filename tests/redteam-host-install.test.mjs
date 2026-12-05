@@ -60,7 +60,7 @@ const GUESSES = [
 ];
 /** The payload every page shape is driven with: the shell's own field names, and the attention code itself. */
 const HOST_PAYLOAD = {
-    probe: true, refresh: true, check: true, install: true, host: "wmlhost", hostName: "com.parawanderer.window_ml_host",
+    probe: true, refresh: true, check: true, install: true, host: "wmlhost", hostName: "dev.wander.window_ml_host",
     path: "/bin/sh", code: "host-not-connected", attention: ["host-not-connected"], dismiss: "host-not-connected",
     action: "probe", id: "a".repeat(32), platform: { os: "linux", arch: "x86-64" },
 };
@@ -222,7 +222,7 @@ test("RED TEAM: with ml.sh off nothing starts the host at load, on the capabilit
     const bg2 = loadBackground({ config: { ...config, shellEnabled: true, shellRoots: ["/w/proj"] }, onNative: on.onNative, onFetch: () => jsonResponse({ data: [{ id: "default-model" }] }) });
     for (let i = 0; i < 50 && bg2.nativeConnects.length === 0; i++) await tick();
     assert.equal(bg2.nativeConnects.length, 1, "a worker with ml.sh on did not reconnect to the host it was configured with");
-    assert.deepEqual(bg2.nativeConnects, ["com.parawanderer.window_ml_host"], "the connection is not to the pinned host");
+    assert.deepEqual(bg2.nativeConnects, ["dev.wander.window_ml_host"], "the connection is not to the pinned host");
     const connects = bg2.nativeConnects.length;
     for (const type of [...PAGE_TYPES, "SHELL_STATUS"]) {
         await bounded(bg2, { type, payload: HOST_PAYLOAD }, tab(6), 60);

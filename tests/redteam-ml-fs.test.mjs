@@ -153,7 +153,7 @@ test("RED TEAM: no path spelling reaches another session's file or leaves `/file
         "․․/s2/h9/theirs.txt": "ENOENT",
         "agent/../../s2/h9/theirs.txt": "ENOENT",
         "attached/h9/theirs.txt": "ENOENT",
-        "attached/h1/env.txt/": "ENOTDIR",
+        "attached/h1/env.txt/": "ENOENT",
         "attached/h1/env.txt\u0000": "ERR_INVALID_ARG_VALUE",
     };
     for (const [p, code] of Object.entries(REFUSED)) {
@@ -165,9 +165,13 @@ test("RED TEAM: no path spelling reaches another session's file or leaves `/file
         assert.equal(raw.code, "ENOENT", `the raw channel answered ${JSON.stringify(p)} with ${raw.code}`);
         assert.equal(raw.message, FS_CALL_FAILED, "the raw channel carried the reader's text");
     }
-    // Spellings the facade normalises: each lands on the same file, so none of them escapes either.
-    const SAME = ["/files/attached/h1/env.txt", "/attached/h1/env.txt", "attached/h1/env.txt", "./attached/h1/env.txt", "//files/attached/h1/env.txt", "/files//attached/h1/env.txt", "attached/./h1/./env.txt", "/files/attached/h1/./env.txt"];
+    // Spellings the facade normalises: each lands on the same file, so none of them escapes either. A relative path
+    // starts in /files/agent, and `/x` is no longer `/files/x` (2026-12-05, FILE_ATTACHMENTS.md, "The principle").
+    const SAME = ["/files/attached/h1/env.txt", "../attached/h1/env.txt", "./../attached/h1/env.txt", "//files/attached/h1/env.txt", "/files//attached/h1/env.txt", "../attached/./h1/./env.txt", "/files/attached/h1/./env.txt"];
     for (const p of SAME) assert.equal(await fs.readFile(p, "utf8"), "KEY=mine\n", `${JSON.stringify(p)} is a spelling of the same file and it did not read`);
+    // The spellings that named it until 2026-12-05 now name nothing, through the facade.
+    for (const p of ["/attached/h1/env.txt", "attached/h1/env.txt", "./attached/h1/env.txt", "attached/./h1/./env.txt"])
+        assert.equal((await failed(fs.readFile(p, "utf8"))).code, "ENOENT", `${JSON.stringify(p)} still reached the file`);
     // A path this run holds nothing under is indistinguishable from one whose handle exists in another session.
     const missing = await failed(fs.readFile("/files/attached/h9/theirs.txt"));
     const absent = await failed(fs.readFile("/files/attached/hq/nothing.txt"));

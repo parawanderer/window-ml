@@ -535,8 +535,14 @@ ROOT C ([`docs/spec/PYTHON_DIALECT.md`](../spec/PYTHON_DIALECT.md), "The namespa
   `runPrincipals` lists on the killed worker, whether or not one of its cells ever returned a scope manifest; the run's
   next cell opens its stdout with `namespace reset at <ISO time>: <timeout|start-timeout|crashed|the interpreter
   crashed>` and the result carries `nsReset`. A cell refused as outside the dialect does not take the line: its result is
-  discarded and the cell is asked again outside, which gets it. The offscreen document closing loses the dict without a
-  record: the note comes only from a kill the document saw.
+  discarded and the cell is asked again outside, which gets it. The words for each reason are one table
+  (`nsResetWords`, ns-reset.ts), shared with the resume divider. The offscreen document closing loses the dict without
+  a record, and loses `nsLoss` with it: a loss recorded before it closed (a release's `tab-closed`) comes back from the
+  worker, which sends the session's stored record with the run's next own cell (`PY_RUN` `loss`) unless the run's
+  `nsToldAt` names it. The document takes it only when it holds no namespace and no `nsLoss` for the run, and the
+  result's `nsResetAt` tells the worker which loss was told.
+- **`PY_HAS_RUN`** answers `{ held, count? }`: whether some worker holds a dict for the run, and the number of names its
+  last cell reported (`runNsVars`), for the resume divider ("Python: kept 12 names"). The worker's word only.
 - **The kernel's death (ruling 26).** A fatal Pyodide error ends the interpreter, not the cell, in two shapes. A trap in a
   wasm call (pillow's `PIL._imagingtk`, "function signature mismatch") answers the cell, after which every call throws
   "Pyodide already fatally failed". A JS stack overflow in the parser never settles the cell's promise: the `RangeError`

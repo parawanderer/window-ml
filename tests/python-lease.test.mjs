@@ -19,6 +19,7 @@ const EXT = "ext-id";
 
 const sent = [];
 let cancelHow = "interrupted";
+let cancelWhy = null;   // what the offscreen document says about a kill (CellCancelWhy), or null for none
 let tailAnswer = { running: true, text: "" };
 let resultAnswer = { result: null };   // what the offscreen document answers PY_RESULT with
 let syncExtra = {};   // settings the mocked sync storage holds beyond the defaults
@@ -29,7 +30,7 @@ globalThis.chrome = {
         id: EXT, lastError: undefined, onMessage: { addListener() {} }, getURL: (p) => `chrome-extension://${EXT}/${p}`,
         sendMessage: async (m) => {
             sent.push(JSON.parse(JSON.stringify(m)));
-            if (m.type === "PY_CANCEL") return { how: cancelHow };
+            if (m.type === "PY_CANCEL") return { how: cancelHow, ...(cancelWhy ? { why: cancelWhy } : {}) };
             if (m.type === "PY_TAIL") return tailAnswer;
             if (m.type === "PY_RESULT") return resultAnswer;
             if (m.type === "PY_RUN" && pyRunHold) return pyRunHold;
@@ -337,14 +338,15 @@ test("task cancel sends PY_CANCEL for the cell; 'interrupted' says the names are
     await done(c);
 });
 
-test("task cancel answered 'killed' says the names are lost and names the interrupt bound", T, async () => {
+test("task cancel answered 'killed' with its why says the names are lost, names the interrupt bound and the cause the sandbox reported", T, async () => {
     const c = await detached();
-    cancelHow = "killed";
+    cancelHow = "killed"; cancelWhy = "unread";
     const text = await taskAction(c.runId, { op: "cancel", id: c.r.id });
-    cancelHow = "interrupted";
-    assert.equal(text, `task ${c.r.id}: ${pyCancelText("killed")}`);
+    cancelHow = "interrupted"; cancelWhy = null;
+    assert.equal(text, `task ${c.r.id}: ${pyCancelText({ how: "killed", why: "unread" })}`);
     assert.match(text, /names are lost/);
     assert.match(text, new RegExp(`within ${Math.round(PY_INTERRUPT_KILL_MS / 1000)} s of its interrupt`));
+    assert.match(text, /a C call held the thread/, "the why the sandbox read at kill time is the one told");
     assert.match(text, /terminated/);
     c.reject(new Error("worker terminated"));
     await until(() => c.inbox().length > 0);
@@ -352,10 +354,40 @@ test("task cancel answered 'killed' says the names are lost and names the interr
     await done(c);
 });
 
-test("a cancel answered 'killed' names no cause the sandbox did not report: a stop the script swallowed is not 'inside a C function'", { todo: "open (2026-12-01): PY_CANCEL's answer is `how` alone, so pyCancelText('killed') asserts 'most likely inside a C function' for every kill — including one the interpreter READ and the script's own SIGINT handler swallowed (signalmodule.c:1898; the python-bench-stop probe made both shapes deterministic). The offscreen document owns the interrupt flag and can tell the cases apart at kill time; the answer must carry that reason and this text use it. Owner: flaky-ci" }, () => {
-    const text = pyCancelText("killed");
-    assert.match(text, /names are lost/, "the cost stays stated");
-    assert.doesNotMatch(text, /inside a C function/, `the model's sentence names no cause the sandbox did not report: ${text}`);
+test("task cancel answered 'killed' with no why tells the model no cause either: the relay never invents one", T, async () => {
+    const c = await detached();
+    cancelHow = "killed"; cancelWhy = null;
+    const text = await taskAction(c.runId, { op: "cancel", id: c.r.id });
+    cancelHow = "interrupted";
+    assert.equal(text, `task ${c.r.id}: ${pyCancelText({ how: "killed" })}`, "the task's sentence is the bare one, not a cause the offscreen never named");
+    assert.doesNotMatch(text, /inside a C function|C call held|SIGINT|no way to interrupt|kept running|caught/, `and it names no cause of its own: ${text}`);
+    c.reject(new Error("worker terminated"));
+    await until(() => c.inbox().length > 0);
+    await done(c);
+});
+
+test("a cancel answered 'killed' with no why names no cause: the sandbox's answer is the only source of one", () => {
+    // Pinned exactly, not by what it lacks: "the sandbox has no way to interrupt a cell" matches none of the causes,
+    // so a doesNotMatch-only row let pyCancelText answer a missing why with the no-channel sentence.
+    const bare = `it did not stop within ${Math.round(PY_INTERRUPT_KILL_MS / 1000)} s of its interrupt, so the sandbox was terminated; this run's names are lost.`;
+    for (const answer of [{ how: "killed" }, "killed"]) {
+        const text = pyCancelText(answer);
+        assert.equal(text, bare, `the model gets the bare sentence exactly, with no cause filled in: ${text}`);
+        assert.match(text, /names are lost/, "the cost stays stated");
+    }
+    assert.equal(pyCancelText({ how: "killed" }), pyCancelText("killed"), "a bare string is an answer with no why");
+});
+
+test("each why the sandbox reports reaches the model as its own sentence: an interrupt the cell kept running past is neither a C call nor one cause", () => {
+    const unread = pyCancelText({ how: "killed", why: "unread" });
+    assert.match(unread, /a C call held the thread/);
+    const swallowed = pyCancelText({ how: "killed", why: "kept-running" });
+    assert.match(swallowed, /caught KeyboardInterrupt, or handles SIGINT itself/, "both causes the flag allows, the caught one first");
+    assert.doesNotMatch(swallowed, /inside a C function|C call held/, `a read interrupt is not a C call: ${swallowed}`);
+    const none = pyCancelText({ how: "killed", why: "no-channel" });
+    assert.match(none, /no way to interrupt/);
+    assert.doesNotMatch(none, /inside a C function|C call held|SIGINT/);
+    for (const t of [unread, swallowed, none]) assert.match(t, /names are lost/, `the cost stays stated: ${t}`);
 });
 
 test("task cancel answered 'ended' does not mark the task cancelled: a result that follows is a done task", T, async () => {
@@ -542,11 +574,12 @@ test("ringAppend keeps at most `max` characters, and cuts at a line start when o
 
 // --- which runs are offered task ---
 
-test("task is offered wherever a call can detach: ml.sh turned on, or python_exec among the run's tools; otherwise not", async () => {
+test("task is offered wherever a call can detach: ml.sh turned on, python_exec or exec among the run's tools; otherwise not", async () => {
     const { offersTask } = await import("../src/tools/task-tool.ts");
-    assert.equal(offersTask(true, ["exec"]), true, "the shell on");
-    assert.equal(offersTask(false, ["exec", "python_exec"]), true, "a python-only run, whose cell can detach");
-    assert.equal(offersTask(false, ["exec", "fetch_url"]), false, "neither: nothing can detach, and the description costs tokens");
+    assert.equal(offersTask(true, ["click"]), true, "the shell on");
+    assert.equal(offersTask(false, ["click", "python_exec"]), true, "a python-only run, whose cell can detach");
+    assert.equal(offersTask(false, ["exec", "fetch_url"]), true, "an isolated exec can detach (sw-exec-task.ts)");
+    assert.equal(offersTask(false, ["click", "fetch_url"]), false, "none of them: nothing can detach, and the description costs tokens");
     assert.equal(offersTask(false, []), false);
 });
 

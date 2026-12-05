@@ -131,7 +131,7 @@ test("an unknown command is answered unsupported", T, async () => {
     });
     // `detached`: `agent.start` takes a target with no tab at all (TABLESS_RUN.md), which needs nothing of the harness.
     // `detachedResume`: `session.resume` takes one too, for a saved run whose tab closed.
-    assert.deepEqual({ ...caps, blankStart: undefined }, { chat: true, agent: true, tabs: true, highlight: true, screenshots: true, sideCalls: false, persistence: false, resourcePanel: true, pythonBench: false, localSettings: true, switchModel: true, detached: true, detachedResume: true, detachTab: true, attachFiles: true, attachPdf: true, listFiles: true, blankStart: undefined });
+    assert.deepEqual({ ...caps, blankStart: undefined }, { chat: true, agent: true, tabs: true, highlight: true, screenshots: true, sideCalls: false, persistence: false, resourcePanel: true, pythonBench: false, localSettings: true, switchModel: true, detached: true, detachedResume: true, detachTab: true, releaseGraceMin: 10, attachFiles: true, attachPdf: true, listFiles: true, blankStart: undefined });
 });
 
 test("a live background run, driven from the chat page: steered while its gate is open, then approved through approval.answer", T, async () => {
@@ -436,6 +436,33 @@ test("an unarchived session comes back with no tab id: an archive has no live ta
     assert.ok(rows().has("arch0042"), JSON.stringify(answer));
     assert.equal(rows().get("arch0042").page.tabId, undefined, "tab 42 is another page now, and is not named");
     assert.equal(rows().get("arch0042").page.url, "https://example.com/42");
+});
+
+test("an archived session moves with its own folder, and comes back with it only when it is that session's", T, async () => {
+    const now = Date.now();
+    const summary = (hash) => ({ id: { runtime: "local", hash }, kind: "agent", status: "done", createdTs: now, lastTs: now, pendingApprovals: 0, saved: true });
+    const ws = "/Users/p/git/proj";
+    // arch0043's archive row (a month file edited by something else) names arch0044's folder; arch0045's summary
+    // carries another id than the key it was read under.
+    const held = {
+        arch0042: { summary: summary("arch0042"), events: [start("arch0042")], history: null, folder: { root: ws, name: "2026-11-20-q3-arch00" } },
+        arch0043: { summary: summary("arch0043"), events: [start("arch0043")], history: null, folder: { root: ws, name: "2026-11-20-q3-9f00aa" } },
+        arch0045: { summary: summary("f00d0045"), events: [start("f00d0045")], history: null, folder: { root: ws, name: "2026-11-20-q3-arch00" } },
+    };
+    const { IDBFactory } = require("fake-indexeddb");
+    const idb = new IDBFactory();
+    const bg = loadBackground({
+        config: { ...config, sessionArchive: true }, indexedDB: idb,
+        onArchiveOp: async (msg) => (msg.op === "read" ? { ok: true, result: held[msg.args?.hash] ?? null } : { ok: true, result: msg.op === "list" ? [] : null }),
+    });
+    const { port, rows } = openPage(bg);
+    for (let i = 0; i < 20; i++) await flush();
+    for (const [i, h] of ["arch0042", "arch0043", "arch0045"].entries()) port.send({ type: "cmd", id: 20 + i, command: { type: "session.unarchive", session: { runtime: "local", hash: h } } });
+    for (let i = 0; i < 100 && !(rows().has("arch0042") && rows().has("arch0043") && rows().has("f00d0045")); i++) await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 20; i++) await flush();
+    assert.deepEqual((await storedRow(idb, "arch0042")).folder, { root: ws, name: "2026-11-20-q3-arch00" });
+    assert.equal((await storedRow(idb, "arch0043")).folder, undefined, "another session's folder is not taken");
+    assert.equal((await storedRow(idb, "f00d0045")).folder, undefined, "checked against the id the row is kept under");
 });
 
 test("every command the contract defines reaches the handler through the port", T, async () => {
@@ -1290,4 +1317,25 @@ test("a start page the person TYPED is theirs, the old published URL included: k
     await flush();
     const caps = port.messages.filter((m) => m.runtime).at(-1)?.runtime.capabilities;
     assert.deepEqual([caps.blankStart.url, caps.blankStart.granted], [START_OLD, false]);
+});
+
+// --- the release grace the "No tab" tip states (`capabilities.releaseGraceMin`) ---
+
+test("the runtime reports closedRunGraceMin as releaseGraceMin, and a changed setting is announced without a reload", T, async () => {
+    const bg = loadBackground({ config });
+    const port = bg.connect("ml-sessions", PAGE);
+    await flush();
+    const last = () => port.messages.filter((m) => m.runtime).at(-1)?.runtime.capabilities.releaseGraceMin;
+    assert.equal(last(), 10, "the default when nothing is stored");
+    const before = port.messages.filter((m) => m.runtime).length;
+    bg.setSync({ closedRunGraceMin: 3 });
+    await flush();
+    assert.ok(port.messages.filter((m) => m.runtime).length > before, "runtimeChanged reached the connected client");
+    assert.equal(last(), 3);
+    bg.setSync({ closedRunGraceMin: 0 });
+    await flush();
+    assert.equal(last(), 0, "0 is reported as 0, not as absent");
+    bg.setSync({ closedRunGraceMin: 99999 });
+    await flush();
+    assert.equal(last(), 1440, "held to a day, like the release itself");
 });

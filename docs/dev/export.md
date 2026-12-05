@@ -130,6 +130,11 @@ absent and `fromUrl` still says where it was. Both exports write it as "resumed 
 `x-schemaVersion` stays 1; a consumer that generated models from the old file should regenerate, since the field becomes
 optional. `tests/export-json.test.mjs` and `tests/export-schema.test.mjs`, the UPGRADE and no-tab rows.
 
+**Schema widening, 2026-12-03 (no version bump).** `ExportResume.python` (optional) is the resume divider's Python
+line as text, its time as ISO ("Python: kept 12 names", "Python: started fresh at <ISO>, because …";
+TABLESS_RUN.md, "As built, part 6"); the Markdown export writes the same line under the divider. Absent for a run
+with no Python and for a resume recorded before it existed. `tests/resume-note-upgrade.test.mjs`.
+
 **Schema widening, 2026-10-22 (no version bump).** `scripts/gen-export-schema.mjs` used to drop `null` from a union of two or more other members, so `export.schema.json` rejected a value the exporter writes: a table cell that is `null` (`TablePreview.rows`, the `table` and `python-out.df` render descriptors, in `renderIn` and `renderOut`; pandas `to_json` writes NaN as null) and `DebugAgentConfig.vision` of `null` (auto). Those unions now carry a `null` branch in every generated schema. It only accepts more, so `x-schemaVersion` stays 1 (additive changes are free by the version rule); a consumer that generated models from the old file should regenerate, since those fields become nullable. `tests/export-schema.test.mjs`, section "a null the exporter can write is a value the schema accepts".
 
 **Schema widening, 2026-11-29 (no version bump).** `ExportStep.redactions` is new and optional: where the worker's scrub

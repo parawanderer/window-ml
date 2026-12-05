@@ -2,7 +2,8 @@
 
 **Status: Order item 2 built (2026-11-23): a closed tab's worker run goes on with no tab (§As built, part 1), and a
 run can start with none, "No tab" in the start form (§As built, part 2); `navigate` from no tab (§As built, part 3);
-resuming with no page, without the kernel line (§As built, part 4, 2026-11-28); the rest is a proposal (2026-11-14, from Shane's idea in the window-ml-9b session; the tab invariant read
+resuming with no page (§As built, part 4, 2026-11-28), its kernel line (§As built, part 6, 2026-12-03); detaching
+from an open tab (§As built, part 5); the rest is a proposal (2026-11-14, from Shane's idea in the window-ml-9b session; the tab invariant read
 by the `[window-ml move-run]` lane on move-run-b 0e0b6707; the build is that lane's, after MOVE_RUN slice 2, by the
 coordinator's ruling of 2026-11-16).** It changes a decision in [`CHAT_PAGE.md`](CHAT_PAGE.md) ("an agent chat needs a
 primary page") and extends [`MOVE_RUN.md`](MOVE_RUN.md) shape (a). It waits on that shape, not on shape (b). Resuming a
@@ -318,9 +319,8 @@ Shane asked for it by name (2026-11-23, through the coordinator), ahead of steps
   code or a token in them reaches the model. The URL is
   the page the session was last on, the row's (`summary.page.url`), as its divider's `fromUrl` is: the payload's
   `pageUrl` is the page it started on, and a resume of a saved session onto a tab does not move it.
-- **The kernel line is NOT built** (deferred, Order): the divider says nothing of a namespace. With it is deferred a
-  gap: a resume onto a TAB after a release tells the model nothing of its namespace (the release's `PY_DELETE_RUN`
-  writes no `nsLoss`, so no "namespace reset" line reaches it).
+- **The kernel line** was deferred here and is built in §As built, part 6, with the gap it closes: a loss after a
+  release whose offscreen document then closed reached no cell.
 - **The chat page** (chat-page.md, "Resuming a saved run on another page"): on a runtime with
   `capabilities.detachedResume` the closed-tab bar is gone and the composer stays; the first send resumes detached and
   then sends, and a refused resume sends nothing and leaves the text in the composer. The page chip beside send
@@ -422,6 +422,45 @@ same thing with the tab left open.
   Red-team rows (e3): a page posting `DETACH_RUN`, a card frame of tab A naming tab B's run, a page-built run, a
   `fromTab` resume from a page-relayed path, nothing of the run reaching the old tab's page after the detach.
 
+## As built, part 6 (2026-12-03): what a resumed run's Python kept
+
+- **The divider's line.** A `session-resumed` event carries `python` (`DebugSessionResumed`, contract-debug.ts), on a
+  resume with no tab and onto a tab alike: `kept` (with the count of names the run's last cell reported, offscreen.ts
+  `PY_HAS_RUN`), `reset` (not held, with the session's stored drop record, `nsDropped`), or `gone` (not held, no
+  record). A held namespace wins over a record, which is kept for good and older than the names held now. Absent when
+  the run does not offer `python_exec`, and on every event older code wrote: never "nothing kept". The worker builds it
+  (`pythonState`, sw-sessions.ts), asked once per resume for the divider and the model's note alike, and passes the
+  record's names and reason through `forStored` there, since `ingestSessionEvent` applies no scrub of its own. The
+  session index refuses a note whose `python` is malformed (`isResumePython`), whoever sent it.
+- **The words** (ns-reset.ts `nsResetWords`, one table for both readers). The model's are those offscreen.ts printed
+  before, byte for byte, but for `person`, which read as the bare slug and now reads "stopped by the person". The
+  person's: "Python: kept 12 names" ("1 name"; "kept, no names yet" for 0; "kept its names" with no count), "Python:
+  started fresh at <time>, because <why> (x, df, model and 9 more)" (at most three names, each cut at 40 characters;
+  no parenthesis with no names), "Python: started fresh at <time> (<slug>)" for a reason the table does not know, and
+  "Python: started fresh; why is not recorded". Drawn under the seam as text nodes, and written by both exports with
+  the time as ISO (the JSON export's `resumes[].python`).
+- **The model is told a loss once, even when the offscreen document closed.** The run's payload keeps `nsToldAt`, the
+  `at` of the last loss it was told (run state `run.nsToldAt`; a page cannot set it, `PAGE_STRIPPED_KEYS`). Each of
+  the run's own cells reads the session's record (`SessionStore.nsDropped`, the `runmeta` record alone) and, when its
+  `at` is not `nsToldAt`, sends it with the cell (`PY_RUN` `loss`). The offscreen document takes it only when it holds
+  no namespace for the run and no loss of its own (its own is the newer word), and prints it as its own: the line
+  `namespace reset at <ISO>: <words>`, the result's `nsResetAt` naming which loss. The worker then sets `nsToldAt` on
+  the held run, and the turn's end keeps it in the payload it stores (sw-run-host.ts `storedP`, which otherwise writes
+  the turn's start payload). A
+  cell refused as outside the dialect does not use the line up. A second release writes a new record, told again. A
+  resume with no tab names an untold record in its note ("Its Python namespace was not kept (reset at <ISO>: <words>):
+  …") and sets `nsToldAt`, so the next cell does not say it again; a run already told gets the plain clause.
+- **The detach tip states the figure.** The "No tab" row's tip (tab-picker.tsx `noTabTipDetach`) reads the release
+  grace from `capabilities.releaseGraceMin` (the person's `closedRunGraceMin`, 0 to 1440, re-sent to every client when
+  the setting changes): "If no one talks to it for 10 minutes, …", "… let go at once; …" for 0, and the old "for a
+  while" when a runtime does not report it.
+- Tests: `tests/ns-reset.test.mjs` (the words for every stored slug, the model column against the old line, each
+  divider form, the cuts); `tests/resume-note-upgrade.test.mjs` (a note from before `python` reduces and exports with
+  no line; the index's check); `tests/sidebar-agent-run.test.js` (the line under the seam, a name as text);
+  `tests/python-ns-dropped.test.mjs` and `tests/no-tab-run.test.mjs` (the worker's `loss`, told once, a second
+  release, both sides holding the loss, the resume's branches and its note); `tests/target-pick.test.mjs` and
+  `tests/background-sessions.test.js` (the tip and the capability).
+
 ## Order
 
 1. MOVE_RUN shape (a) on main.
@@ -429,8 +468,8 @@ same thing with the tab left open.
    A closed tab detaches its run, with the grace period: the async lane's task predicate first, then the release.
 3. `navigate` from the detached state, with its tests. Built (§As built, part 3).
 4. Resuming with no page: the closed-tab bar goes, the composer resumes detached, the kernel line, the person's tab
-   pick. It needs 2 and the async lane's release; the pick needs only 2. Built without the kernel line (§As built,
-   part 4).
+   pick. It needs 2 and the async lane's release; the pick needs only 2. Built (§As built, part 4); the kernel line
+   in §As built, part 6.
 5. The `ml.sh` bench, and a worker `exec` world only if it says so.
 6. Detaching a run from an open tab. Built (§As built, part 5).
 

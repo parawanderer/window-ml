@@ -52,7 +52,7 @@ test("the setting on and a host that answers: the clause, propose_manifest and t
 });
 
 test("a host that connects and never answers its hello counts as absent once the wait runs out", T, async () => {
-    const silent = (name) => (name === "com.parawanderer.window_ml_host" ? () => { /* never replies */ } : null);
+    const silent = (name) => (name === "dev.wander.window_ml_host" ? () => { /* never replies */ } : null);
     notOffered(await firstTurn({ configExtra: ON, onNative: silent }));
 });
 
@@ -62,7 +62,7 @@ test("a host answered earlier in this worker, its port closed idle, and a hello 
     // The idle close keeps the status it measured, so only the hello at the run's start may decide.
     const host = fakeNativeHost({ landlockAbi: null });
     let silent = false;
-    const onNative = (name, e) => (silent && name === "com.parawanderer.window_ml_host" ? () => { /* never replies */ } : host.onNative(name, e));
+    const onNative = (name, e) => (silent && name === "dev.wander.window_ml_host" ? () => { /* never replies */ } : host.onNative(name, e));
     const prepare = async (bg) => {
         // The port's idle close, which waits SHELL_IDLE_MS (five minutes), comes at once.
         const later = bg.context.setTimeout;

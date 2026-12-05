@@ -272,7 +272,7 @@ same buttons.
 
 | Element | Text |
 | --- | --- |
-| Note | A site here may answer its own approval prompts: its page's `approve()` stands in for the extension's card. It can run code, click and type for you, run Python with network access, and fetch pages with your logins, without asking you each time. Only add a site you control or fully trust. Each scheme and port is its own site. A bare host means `https://` on the default port, including `localhost` and other loopback hosts; type the full origin for `http://` or another port (Q19). Being here also allows the site to use window.ml and to start agents. |
+| Note | A site here may answer its own approval prompts: its page's `approve()` stands in for the extension's card. It can run code, click and type for you, run Python with network access, fetch pages with your logins, and reach addresses on your machine and local network, without asking you each time. Only add a site you control or fully trust. Each scheme and port is its own site. A bare host means `https://` on the default port, including `localhost` and other loopback hosts; type the full origin for `http://` or another port (Q19). Being here also allows the site to use window.ml and to start agents. |
 | Input placeholder | https://example.com |
 | Error | Enter a site, e.g. `https://docs.google.com`. |
 | Empty | No site approves its own actions. Every site's privileged agent calls go through the extension's approval card. |
@@ -290,8 +290,9 @@ Settings section in 1.4. That is all of it, as rule 5 of the spec requires.
 This is the spec's draft, unchanged except that it names the origin and states what the site gets in full.
 
 > **{origin} wants to approve its own actions.**
-> If you allow this, the site can run code, click and type on your behalf, run Python with network access, and fetch
-> pages using your logins, without asking you each time. Only allow this for a site you control or fully trust.
+> If you allow this, the site can run code, click and type on your behalf, run Python with network access, fetch pages
+> using your logins, and reach addresses on your machine and local network, without asking you each time. Only allow
+> this for a site you control or fully trust.
 > The site says: “{reason}”
 > **[Deny]** **[Allow]**
 

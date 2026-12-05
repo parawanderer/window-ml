@@ -2,6 +2,7 @@
 // predicate every tab-keyed helper asks before it pins, buffers, sends or attaches anything.
 
 import { builtinTool } from "../tools/tool-registry";
+import { nsResetLine } from "../python/ns-reset";
 
 /**
  * The tab id of a run that has no tab: the browser's own `chrome.tabs.TAB_ID_NONE`, which no tab ever has. A number, so
@@ -74,15 +75,24 @@ export const noteUrl = (url: string): string => {
 const NS_GONE_CLAUSE = " Its Python namespace was not kept: names defined in earlier cells are gone.";
 
 /**
+ * {@link NS_GONE_CLAUSE} naming the loss the session's record holds, which the run was not told: the cell line's own
+ * words (`nsResetLine`), so the note and the line read alike.
+ * @param loss the stored loss
+ * @returns the clause
+ */
+const nsGoneClause = (loss?: { at: number; reason: string }): string =>
+    loss ? ` Its Python namespace was not kept (${nsResetLine(loss.at, loss.reason).replace(/^namespace /, "")}): names defined in earlier cells are gone.` : NS_GONE_CLAUSE;
+
+/**
  * The note a run resumed with NO tab reads at the head of its next turn (TABLESS_RUN.md, "Resuming with no page"): its
  * page context still describes the page it was on, so it is told that tab is not open. A system message, the
  * worker's words, through the moved-note slot (move-run.ts `takeMovedNote`).
- * @param o the page it ran on (its URL, printed by {@link noteUrl}), whether its Python namespace is gone, and
- *   whether it has `navigate`
+ * @param o the page it ran on (its URL, printed by {@link noteUrl}), whether its Python namespace is gone, the stored
+ *   loss it was not told of (named in the clause), and whether it has `navigate`
  * @returns the note
  */
-export const resumedNoTabNote = (o: { fromUrl?: string; nsGone: boolean; navigate: boolean }): string =>
-    `[this session was resumed with no tab: the tab it ran on${o.fromUrl ? ` (${noteUrl(o.fromUrl)})` : ""} is not open. The tools that need a page answer that they need one; the others work.${o.nsGone ? NS_GONE_CLAUSE : ""}${o.navigate ? NO_TAB_NAV_CLAUSE : ""}]`;
+export const resumedNoTabNote = (o: { fromUrl?: string; nsGone: boolean; nsLoss?: { at: number; reason: string }; navigate: boolean }): string =>
+    `[this session was resumed with no tab: the tab it ran on${o.fromUrl ? ` (${noteUrl(o.fromUrl)})` : ""} is not open. The tools that need a page answer that they need one; the others work.${o.nsGone ? nsGoneClause(o.nsLoss) : ""}${o.navigate ? NO_TAB_NAV_CLAUSE : ""}]`;
 
 /**
  * A payload without the no-tab note it last gave the model (`StartRunPayload.noTabTold`): what every way onto a tab

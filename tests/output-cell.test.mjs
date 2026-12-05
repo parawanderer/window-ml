@@ -777,6 +777,19 @@ test("a call that arrived as one block, or stood for a frame, is not morphed", a
     assert.equal(morphInto({}), undefined);
 });
 
+test("a live call's growth is the runtime's count of pieces where it gives one, and this surface's renders where it does not", async () => {
+    const { arrivalsOf, wasStreamed } = await import("../src/sidebar/transcript/code-morph.ts");
+    assert.equal(arrivalsOf(14, 2), 14, "fourteen pieces drawn in two renders grew fourteen times");
+    assert.equal(wasStreamed(arrivalsOf(14, 2), 1200), true, "so it was watched being written");
+    assert.equal(arrivalsOf(1, 0), 1, "one piece: sent whole, whatever was drawn");
+    assert.equal(wasStreamed(arrivalsOf(2, 5), 1200), false, "two pieces stay too few, however many renders");
+    assert.equal(arrivalsOf(0, 0), 0, "a count of zero is a count, not an absence");
+    // The default: an older runtime gives no count, and the renders decide as before.
+    assert.equal(arrivalsOf(undefined, 7), 7);
+    assert.match(readFileSync(new URL("../src/sidebar/transcript/live-call.tsx", import.meta.url), "utf8"),
+        /wasStreamed\(arrivalsOf\(life\.current\.fragments, life\.current\.arrivals\)/, "the live call asks it");
+});
+
 // --- an http(s) address in plain output is a link (src/sidebar/output-links.ts) ---
 
 test("output links: an anchor with the host in the tip, a click that opens a tab and never navigates, in the gutter path and the plain one", async () => {

@@ -310,6 +310,16 @@ values, calls the worker's `folderForm` op and then starts a `sync` (`ARCHIVE_FO
   `needs-key` or `other-key` (one line, shown in the housekeeping log's jobs). It does not reach the attention
   codes (`sw-attention.ts` has no `blocked`, and a new code is a contract change); a state read does not clear it.
 
+### A session's folder record travels too
+
+A month file and a backup carry each session's folder on disk (`session_folder`: hash, root, name), the record a mount
+uses to find the session's folder again (FILE_ATTACHMENTS.md, "Sessions and mounts"). Like `removed`, it is a table, so
+`ARCHIVE_SCHEMA` stays 1: an older reader names the tables it copies and ignores it, and a file without it (from before
+it) imports with no records. An older install that rewrites the month drops the records, and those sessions make a new
+`-2` folder at their next mount. A record is taken from a file only for a session that import brings in, and is read
+back only when `folderRecordFits` takes it for that session and no other session holds the same folder (archive.md,
+"Why it is built this way").
+
 ### 3b. Deletes that travel
 
 - **A month file carries its month's `removed` entries** (a `removed` table in the file; `migrate` creates it for a

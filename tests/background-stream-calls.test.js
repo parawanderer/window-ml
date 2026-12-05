@@ -65,6 +65,7 @@ test("OpenAI fragments: agent-stream carries the call's name and its argument te
         assert.equal(e.calls[0].chars, e.calls[0].args.length);
     }
     assert.equal(withCalls.at(-1).calls[0].args, args, "the last preview holds the whole call, so it stays until the step replaces it");
+    assert.equal(withCalls.at(-1).calls[0].fragments, pieces.length, "and counts the pieces it came in, however few previews the throttle let through");
     assert.deepEqual(delegated, { text: "Step 1 of the long document" }, "what runs is the accumulated call, as before");
 });
 

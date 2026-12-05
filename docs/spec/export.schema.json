@@ -3780,6 +3780,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "python": {
+          "description": "What the run's Python namespace kept, as the divider says it (\"Python: kept 12 names\", \"Python: started fresh at <ISO>, because …\"). Absent when the run has no Python, or the resume was recorded before this was.",
+          "type": "string"
         }
       },
       "required": [
