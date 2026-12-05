@@ -162,6 +162,42 @@ waited for either: the loop races each call against the signal (`orStopped`), en
 saying so, and a read-only survey's interpreter is halted where it runs
 (docs/dev/readonly-exec.md, "Stopped by the run").
 
+## The cut call
+
+A worker-hosted run is snapshotted to `ml_bgrun_<runId>` as it goes (`persistRun`), so a worker evicted mid-run (MV3,
+~30 s idle) or a browser restart can resume it. A step can be cut anywhere: after the model's reply and before its first
+call, while a call runs, between two calls. The rule the resume keeps: **what the model is sent never holds a tool call
+without a result after it**, and the model is never told a call ran when it may not have.
+
+- **When the snapshot is written** (`checkpoint`, agent-host.ts): at the turn's start, at a step's thought, at each
+  call's START with `inFlight` (the call's tool name, never its arguments, and the step and seq its START was emitted
+  under), and after each result is in the history (`pushToolResult`). Not on a DONE or a stream delta: the result is not
+  in the history yet at either. The START write is the snapshot alone (the saved session's history does not change); the
+  others also write the saved session's history (`saveRunHistory`). Before, every emit that was not pending checkpointed
+  both, the DONE (which lacked the result) and each streamed-output chunk included. A step with text and one call now
+  writes three snapshots and two histories, against two and two plus two per streamed chunk.
+- **The step and seq a snapshot carries** are past every step and seq the turn has emitted so far (`reachedP`,
+  sw-run-host.ts). With the turn-start bases, a resurrected turn numbered its steps over the cut turn's, and the reducer,
+  which patches a row by seq, overwrote them.
+- **The call in flight** (`repairCut`, cut-call.ts): on a RESUME_RUN whose snapshot names a call (checked with
+  `isInFlightCall`: storage gives it back), and that call is the first unanswered one of the last reply with the same
+  tool, the resume APPENDS a result for it, `CUT_RESULT`: "no result: this call was in flight when the run stopped and may
+  or may not have taken effect: check before repeating it". The model keeps the call's arguments, so it can check. The
+  turn-start snapshot then stores the repaired history without the mark, so the result is written once.
+- **The calls that never started** stay in the history as written and are left out of what the model is sent by a
+  projection, `sendable` (cut-call.ts): a call with no result after it is dropped, and a reply left with no call keeps
+  its text (without its thinking) or is dropped when it has none. A pure function that builds new objects, so every
+  later turn, resume and fork sends the same thing. It runs in `prepareRequest` (sw-llm.ts), the one point every model
+  request passes (`fetchLLM`, `streamLLM`, `streamAgentTurn`; a page's `ml.step` too), and not in the agent loop: the
+  worker's `callModel` edits the history in place (the secret scrub, the archive and moved notes), and a copy taken
+  before it would lose those edits. A chat's tool calls stay inside one turn, so a chat is never cut between them.
+- **What a person sees**: the cut call's row is re-emitted under its own step and seq with `result: CUT_RESULT` and
+  `resumeResult: true`, and the calls that never started are named on it (`neverStarted`). With no call in flight, a
+  resurrected run names them on a row of its own (no seq). Both exports carry both fields.
+- **Not covered**: a saved session resumed from its stored history after its snapshot is gone has no mark, so no result
+  is written; its unanswered calls are only left out. The images a call returns (`pushToolImages`) are snapshotted at the
+  next thought.
+
 ## Rate-limit backoff
 
 - **Rate-limit backoff (`prepareRequest`'s `send`, `background.ts`).** A 429 with a `Retry-After`

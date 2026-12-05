@@ -277,6 +277,13 @@ function attachedRows(display?: PromptDisplay): [string, string][] {
     return rows;
 }
 
+/** What the sidebar says under a call whose result the resume wrote, word for word (the transcript and both exports). */
+const RESUME_RESULT_NOTE = "No result: the run stopped while this call ran, and the resume told the model so. It may or may not have taken effect.";
+/** The calls of a cut reply that never started, as a labelled block: tool names come from outside, so they are text in a block and never read as markdown. */
+function neverStartedBlock(st: { neverStarted?: string[] }, d: Sink): void {
+    if (st.neverStarted?.length) d.block("Never started — not sent to the model after the resume", st.neverStarted.join("\n"));
+}
+
 // --- the walk (one per session kind), written through a Sink ---------------
 function writeAgent(s: Session, d: Sink): void {
     d.title(`Agent run · ${s.model || "default"} · ${s.hash}`);
@@ -390,13 +397,16 @@ function writeAgent(s: Session, d: Sink): void {
         flush(st.step || 0);   // any prior-turn answer / follow-up prompt that landed before this step
         // Skip a truly empty step — a usage-only emit (no prose/reasoning/tool, just a token
         // sample). Matches the sidebar's filter; otherwise it serialises a bare "Step N · ?" header.
-        if (st.tool == null && !st.thought && !st.reasoning) continue;
+        if (st.tool == null && !st.thought && !st.reasoning && !st.neverStarted?.length) continue;
         // A no-tool step is a pure prose/reasoning turn: the assistant's `content` (thought) shown
         // as prose, its `reasoning_content` as a collapsible "Thinking" section (like the chat export).
         if (st.tool == null) {
+            // The calls of a cut reply that never started, on a step of their own: just that line (names are the model's, so a block, never prose).
+            if (!st.thought && !st.reasoning) { neverStartedBlock(st, d); continue; }
             d.head(`Step ${st.step} · thought`);
             if (st.reasoning) d.details("Thinking", () => d.prose(st.reasoning!));
             if (st.thought) d.prose(st.thought);
+            neverStartedBlock(st, d);
             continue;
         }
         // THE MODEL'S OWN ACCOUNT of this call, where it wrote one, in the heading a reader scans. This file is
@@ -566,6 +576,9 @@ function writeAgent(s: Session, d: Sink): void {
         // The AGENTS raw-view rule: when the model was fed MORE than the clean Out (an appended `@tool:<id>`
         // token line), the exact text it saw must stay recoverable — a collapsed disclosure beside the clean Out.
         if (st.modelResult && st.modelResult !== st.result) d.details("Out · raw (as the model saw it)", () => d.block("", st.modelResult!));
+        // The result above is the line the RESUME gave the model, not the tool's: said beside it, with the calls that never started.
+        if (st.resumeResult) d.note(RESUME_RESULT_NOTE);
+        neverStartedBlock(st, d);
         // The sidebar's per-line PRODUCED-AT gutter, mirrored here (the render-in-both-surfaces rule). It is a
         // SEPARATE collapsed block rather than a prefix on the Out above, because the sidebar's gutter is
         // unselectable — a copy there yields clean output — and a markdown/HTML export has no equivalent, so

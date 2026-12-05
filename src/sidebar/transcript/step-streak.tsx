@@ -138,7 +138,7 @@ export interface ToolStreak { kind: "streak"; tool: string; tools: string[]; tur
  * THINKING does not disqualify a turn: that is the other half of what is being folded away.
  */
 function foldable(t: AgentTurnGroup, settling?: (st: AgentStep) => boolean): AgentStep | null {
-    if (t.thought || t.tools.length !== 1) return null;
+    if (t.thought || t.neverStarted?.length || t.tools.length !== 1) return null;
     const st = t.tools[0];
     if (!st.tool || needsPerson(st) || settling?.(st)) return null;
     if (revisionOf(st)) return null;
@@ -161,7 +161,7 @@ function foldable(t: AgentTurnGroup, settling?: (st: AgentStep) => boolean): Age
  * toggle was asked for ("group all tool calls AND thinking blocks").
  */
 function foldableAll(t: AgentTurnGroup, settling?: (st: AgentStep) => boolean): boolean {
-    if (t.thought) return false;
+    if (t.thought || t.neverStarted?.length) return false;
     return !t.tools.some((st) => needsPerson(st) || settling?.(st));
 }
 
@@ -214,7 +214,7 @@ const thinkingTokens = (t: AgentTurnGroup): number =>
 export function splitTrailingThinking(turns: AgentTurnGroup[], finalFollows: boolean): { kept: AgentTurnGroup[]; moved: AgentTurnGroup[] } {
     if (!finalFollows) return { kept: turns, moved: [] };
     let cut = turns.length;
-    while (cut > 0 && !turns[cut - 1].tools.length && !turns[cut - 1].thought) cut--;
+    while (cut > 0 && !turns[cut - 1].tools.length && !turns[cut - 1].thought && !turns[cut - 1].neverStarted?.length) cut--;
     const trailing = turns.slice(cut);
     // The tail is lifted whole or not at all, so what stays inside never reads out of order: the short blocks that
     // lead it stay, and the first block worth lifting starts what moves.
@@ -277,7 +277,7 @@ function liftTrailingThinking(items: (AgentTurnGroup | ToolStreak)[], finals: re
  */
 function splitProse(groups: AgentTurnGroup[]): AgentTurnGroup[] {
     return groups.flatMap((t) => t.thought && t.tools.length
-        ? [{ ...t, tools: [], half: "prose" as const }, { step: t.step, localStep: t.localStep, tools: t.tools, half: "tools" as const }]
+        ? [{ ...(({ neverStarted: _n, ...rest }) => rest)(t), tools: [], half: "prose" as const }, { step: t.step, localStep: t.localStep, tools: t.tools, ...(t.neverStarted ? { neverStarted: t.neverStarted } : {}), half: "tools" as const }]
         : [t]);
 }
 
@@ -289,7 +289,7 @@ function rejoin(items: (AgentTurnGroup | ToolStreak)[]): (AgentTurnGroup | ToolS
         const prev = out[out.length - 1];
         if (!("kind" in it) && it.half === "tools" && prev && !("kind" in prev) && prev.half === "prose" && prev.step === it.step) {
             const { half: _h, ...whole } = prev;
-            out[out.length - 1] = { ...whole, tools: it.tools };
+            out[out.length - 1] = { ...whole, tools: it.tools, ...(it.neverStarted ? { neverStarted: it.neverStarted } : {}) };
         } else out.push(it);
     }
     return out;

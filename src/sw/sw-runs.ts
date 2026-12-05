@@ -15,6 +15,7 @@
 // token-store LRU drops it. Dropping the pointers in the turn's finally emptied them between turns, which is the
 // exact failure the session-scoped store was introduced to fix.
 
+import type { InFlightCall } from "../agent/cut-call";
 import { dropLocalTools } from "./sw-local-tools";
 import { bgRunResumable, pushReplay } from "../contract/contract-run";
 import { moveTabKey } from "./tab-replaced";
@@ -107,7 +108,7 @@ export function startingOwnedBy(runId: unknown, tabId: number | undefined): bool
 // finish-then-follow-up flow); an evicted run reports an actionable error and the caller starts fresh.
 // `moved`: the note a move between turns left for the model (move-run.ts), taken by the next turn's first call;
 // `leftTabs`: the tabs the person moved it off, so a message from one is told where the session went.
-export const bgRuns = new Map<string, { p: StartRunPayload; tabId: number; messages: NeutralMessage[]; sub?: import("../contract").SubcallUsage; moved?: string; leftTabs?: number[] }>();
+export const bgRuns = new Map<string, { p: StartRunPayload; tabId: number; messages: NeutralMessage[]; sub?: import("../contract").SubcallUsage; moved?: string; leftTabs?: number[]; inFlight?: InFlightCall }>();
 /**
  * Whether a run offers a tool by name, as its payload lists it: the settled run's, or during its first turn the live one's.
  * @param runId the run
@@ -266,9 +267,16 @@ export function withoutWorkerSession<T extends { hint?: { session?: unknown } | 
 // ~30s idle) can rehydrate an in-flight run instead of losing it. Storage holds ONLY running runs — deleted
 // the moment a run settles; the in-memory bgRuns above additionally keeps COMPLETED runs for a follow-up
 // RESUME (still eviction-bound, as before). Snapshot shape == a bgRuns entry.
-type BgRunSnap = { p: StartRunPayload; tabId: number; messages: NeutralMessage[]; sub?: import("../contract").SubcallUsage; leftTabs?: number[]; version?: string; ts?: number };
+// `inFlight`: the call the run was on when this snapshot was written (cut-call.ts), set at its START and gone from the next
+// write, which comes once its result is in `messages`. Read once, by the resume that repairs the history after a cut.
+type BgRunSnap = { p: StartRunPayload; tabId: number; messages: NeutralMessage[]; sub?: import("../contract").SubcallUsage; leftTabs?: number[]; version?: string; ts?: number; inFlight?: InFlightCall };
 
 const BGRUN_KEY = (runId: string): string => `ml_bgrun_${runId}`;
+defineState({
+    id: "run.in-flight", scope: "run", realm: "worker", audience: "model", lostOn: ["turn-end"],
+    describe: "The tool call the run was on when its snapshot was last written (the tool's name only), so a resume after the worker stopped mid-call tells the model that call may or may not have taken effect.",
+    read: ({ runId }) => (runId ? bgRuns.get(runId)?.inFlight?.tool : undefined),
+});
 
 // This extension build's version — stamped on every snapshot so a snapshot written by a PREVIOUS version
 // (a reload/update happened) is recognised and invalidated on hydrate rather than silently resumed.

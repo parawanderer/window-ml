@@ -893,3 +893,56 @@ test("a chat step with no `turn` (an older client's) draws nothing, and the turn
     assert.equal(w.shadow.querySelectorAll(".msg.user").length, 1);
     assert.match(w.shadow.querySelector(".msg.asst").textContent, /answer/);
 });
+
+// --- a call the run was stopped on, and the calls of its reply that never started ---
+
+const CUT = "The run was stopped while this call ran, so there is no result. It may or may not have taken effect.";
+const HOSTILE = "<img src=x onerror=1>**bold**";
+const NO_RESULT = /No result: the run stopped while this call ran, and the resume told the model so\. It may or may not have taken effect\./;
+
+async function cutRun(hash, extra) {
+    const w = await loadSidebarWorld();
+    await w.dispatch(agentStart(hash, "open it", "m"));
+    for (const e of extra) await w.dispatch(e);
+    await w.dispatch(agentResult(hash, "stopped", 2));
+    w.shadow.querySelector(".row").click();
+    await w.tick();
+    return w;
+}
+
+test("a resumeResult step shows the mark and the result line the model was given; neverStarted shows its line", async () => {
+    const w = await cutRun("cut1", [agentStep("cut1", 1, { seq: 1, tool: "exec", arguments: { js: "1" }, result: CUT, resumeResult: true, neverStarted: ["fetch_url", "read_page"] })]);
+    w.shadow.querySelector(".astep-head").click();
+    await w.tick();
+    const body = w.shadow.querySelector(".astep.tool").textContent;
+    assert.match(body, NO_RESULT);
+    assert.match(body, /Never started: fetch_url, read_page — not sent to the model after the resume\./);
+    assert.match(body, /so there is no result/, "the result stays shown as the model saw it");
+});
+
+test("a hostile tool name in neverStarted is literal text: no element, no markdown", async () => {
+    const w = await cutRun("cut2", [agentStep("cut2", 1, { seq: 1, tool: "exec", arguments: { js: "1" }, result: CUT, resumeResult: true, neverStarted: [HOSTILE] })]);
+    w.shadow.querySelector(".astep-head").click();
+    await w.tick();
+    const line = w.shadow.querySelector(".never-started");
+    assert.equal(line.querySelector("img"), null);
+    assert.equal(line.querySelector("strong, b"), null);
+    assert.ok(line.textContent.includes(HOSTILE));
+});
+
+test("a step of its own with neverStarted (no seq, no tool) renders just that line: no thought bubble, no tool row, no step pill", async () => {
+    const w = await cutRun("cut3", [agentStep("cut3", 1, { neverStarted: ["exec", "read_page"] })]);
+    const turn = w.shadow.querySelector(".aturn");
+    assert.ok(turn, "the turn is drawn");
+    assert.match(turn.textContent, /Never started: exec, read_page — not sent to the model after the resume\./);
+    assert.equal(turn.querySelector(".aturn-prose, .athought, .astep, .step-pill"), null);
+});
+
+test("UPGRADE: a step from before these fields renders with neither mark", async () => {
+    const w = await cutRun("cut4", [agentStep("cut4", 1, { seq: 1, tool: "exec", arguments: { js: "1" }, result: "ok" })]);
+    w.shadow.querySelector(".astep-head").click();
+    await w.tick();
+    assert.equal(w.shadow.querySelector(".resume-result"), null);
+    assert.equal(w.shadow.querySelector(".never-started"), null);
+    assert.doesNotMatch(w.shadow.querySelector(".astep.tool").textContent, /Never started|No result:/);
+});

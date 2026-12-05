@@ -4,6 +4,7 @@
 // server-tool-mode handback probe. Also the model-list/server-tool/setModel/unload plumbing. Extracted from
 // background.ts verbatim; it depends only on the shared contract (types + DEFAULT_CONFIG/modelFilterAllows)
 // and chrome/fetch. All server JSON is genuinely opaque, so it's typed `any`; our own data uses the contract.
+import { sendable } from "../agent/cut-call";
 import { spendForCall } from "./sw-prices";
 import type { JsonSchema } from "../contract";
 import { clipClear, secretsOf } from "../secret-scrub";   // a quoted body is cut clear of the config's secrets
@@ -649,7 +650,9 @@ export async function prepareRequest(payload: FetchLlmPayload, signal?: AbortSig
         throw new Error("No server URL configured. Set the Server URL (e.g. http://localhost:3000) and API key in the extension settings.");
     }
 
-    const messages = payload.messages || [];
+    // What the model is sent of the history: a tool call with no result after it (cut before it started, a resumed run's)
+    // is left out, here where every request is built, so no caller can forget it (cut-call.ts).
+    const messages = sendable(payload.messages || []);
     const hasImages = messages.some(m => m.images && m.images.length);
 
     // Fail fast with a clear error instead of sending images to a text-only

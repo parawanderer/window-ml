@@ -485,3 +485,17 @@ test("UPGRADE: a resume with no tab carries no `url`, beside an old one that doe
     assert.equal("url" in r[1], false, "no page is named for a resume with no tab");
     assert.equal(r[1].fromUrl, "https://new.example/page");
 });
+
+// --- a call the run was stopped on, and the calls of its reply that never started ---
+
+test("resumeResult and neverStarted reach the JSON export; absent, they are not keys", () => {
+    const s = agentSession();
+    s.steps[1] = { ...s.steps[1], result: "cut", resumeResult: true, neverStarted: ["fetch_url", "<img src=x>"] };
+    s.steps.splice(2, 0, { step: 2, ts: 1_700_000_002_500, neverStarted: ["exec"] });
+    const steps = sessionToJson(s).session.steps;
+    assert.equal(steps[1].resumeResult, true);
+    assert.deepEqual(steps[1].neverStarted, ["fetch_url", "<img src=x>"]);
+    assert.deepEqual(steps[2].neverStarted, ["exec"]);
+    assert.equal("tool" in steps[2], false);
+    assert.doesNotMatch(JSON.stringify(sessionToJson(agentSession())), /resumeResult|neverStarted/);
+});

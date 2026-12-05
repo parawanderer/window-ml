@@ -396,6 +396,10 @@ export interface ExportStep {
     /** Why the call asked when a policy that used to allow it was gone; `detail` is the sentence the model read. */
     askWhy?: AskWhy;
     reused?: ReusedGrant[];
+    /** True when this step's `result` was written by the RESUME, not the tool: the run was stopped (a worker eviction, a restart) while the call ran, and `result` is the line the model was given instead. The call may or may not have taken effect. Absent on every other step. */
+    resumeResult?: true;
+    /** Tool names of calls from the same model reply that never started and were left out of what the model was sent after the resume. On the `resumeResult` step, or on a step of its own with no `seq` and no `tool`. Absent when none. */
+    neverStarted?: string[];
     /** Nested asks: calls made from inside this step while it ran that needed the person, each with the facts it was
      *  judged on, how it was answered and when (docs/spec/ML_WIRE.md, "Per-call asking"). */
     asks?: StepAsk[];

@@ -910,6 +910,9 @@ test("a title or side.call turn's tool_calls arguments are scrubbed too, and the
     await flush();
     const messages = [
         { role: "assistant", content: "", tool_calls: [{ id: "c1", name: "type", arguments: `{"text":"${SECRET.value}"}` }, { id: "c2", name: "type", arguments: { text: SECRET.value, nested: [SECRET.value] } }] },
+        // Answered, so the calls are sent: a call with no result after it is left out of every request (cut-call.ts `sendable`).
+        { role: "tool", tool_call_id: "c1", content: "ok" },
+        { role: "tool", tool_call_id: "c2", content: "ok" },
         { role: "user", content: "name this" },
     ];
     const sent = structuredClone(messages);

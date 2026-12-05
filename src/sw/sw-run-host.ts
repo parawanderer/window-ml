@@ -23,6 +23,7 @@ import { namedReads, type PreRead } from "../pointers/named-reads";
 import type { CurrentSnapshot } from "../agent/current-context";
 import type { ToolMeta, ToolRunResult } from "../agent/agent-loop";
 import type { NeutralMessage, ToolCall, TokenUsage } from "../contract/contract-chat";
+import { repairCut, isInFlightCall, CUT_RESULT, type CutRepair, type InFlightCall } from "../agent/cut-call";
 import { UI_OUT_CAP } from "../contract/contract-chat";
 import { clipHeadTail, panelHead, ceilingNote, pageWorldResult } from "../agent/output-clip";
 import type { ApprovalDecision } from "../contract/contract-agent";
@@ -500,6 +501,8 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
     let resumeMessages: NeutralMessage[] | undefined;
     let priorSub: import("../contract").SubcallUsage | undefined;   // a resumed session's accumulated sub-call spend
     let resumeOriginalTask: string | undefined;   // the run's ORIGINAL task (rp.task is the follow-up; empty on an auto-resume)
+    let cutRepair: CutRepair | undefined;           // a resume's repair of a history cut mid-step (cut-call.ts)
+    let cutAt: InFlightCall | undefined;            // the call the snapshot named in flight, as the session's events number it
     let capRaised = false;                        // this resume changed the step budget → say so, since no start event will
     if (message.type === "RESUME_RUN") {
         const rp = message.payload as ResumeRunPayload;
@@ -516,7 +519,12 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
         p = { ...stored.p, task: rp.task, images: turnImages?.length ? turnImages : undefined, ...(budget ? { maxSteps: budget } : {}), ...(turnOrigin ? { origin: turnOrigin } : {}) };
         capRaised = budget != null && budget !== stored.p.maxSteps;
         resumeOriginalTask = stored.p.task;
-        resumeMessages = stored.messages;
+        // A run cut mid-step (an eviction, a restart) resumes with its history repaired: the call it was on gets the resume's
+        // result, the calls after it are left out of what the model is sent (cut-call.ts). The snapshot's in-flight mark is
+        // used once: the turn-start snapshot below stores the repaired history without it, and a repaired call has its result.
+        cutAt = isInFlightCall(stored.inFlight) ? stored.inFlight : undefined;
+        cutRepair = repairCut(stored.messages, cutAt);
+        resumeMessages = cutRepair.messages;
         priorSub = stored.sub;
     } else {
         p = message.payload as StartRunPayload;
@@ -658,6 +666,10 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
         const told = bgRuns.get(runId)?.p.nsToldAt;
         return told !== undefined && told !== q.nsToldAt ? { ...q, nsToldAt: told } : q;
     };
+    /** `storedP()` with its step and seq bases past every step and seq this turn has emitted so far: what a later turn starts
+     *  from, whether that is the next turn or this one resurrected after an eviction. A snapshot written mid-turn with the
+     *  turn-start bases would have a resurrected turn number its steps over the cut turn's, and the reducer patches by seq. */
+    const reachedP = (): StartRunPayload => ({ ...storedP(), stepBase: stepBase + runMaxStep, seqBase: seqBase + runMaxSeq });
     const tabUrlNow = (): string => tabPageUrl.get(tabId) || p.pageUrl || "";
     /** `url` as the browser resolves it on the page the run's tab is on now: the one rule the navigate and fetch_url gates
      *  judge an origin by. A scheme-relative URL takes the page's scheme, and https only when there is no page. Throws on
@@ -1252,6 +1264,14 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
         // against the old number and the next Continue would offer the old budget back. `agent-cap` is the same event
         // a handle's setter fans page-side, and the reducer already folds it into the session.
         else if (capRaised) fanEvent({ kind: "agent-cap", id: runId, ts: Date.now(), save: false, session: { hash: runId, turn: 0 }, maxSteps: p.maxSteps });
+        // The cut call's row: the resume's result replaces "running", and the calls that never started are named, on every
+        // surface and in both exports. The row keeps the step and seq its START was emitted under. With no call in flight, a
+        // resurrected run names the calls that never started on a row of its own; a later resume of the same history does not
+        // repeat it.
+        if (cutRepair?.cut && cutAt) fanEvent({ kind: "agent-step", id: runId, ts: Date.now(), save: false, session: { hash: runId, turn: cutAt.step },
+            step: cutAt.step, seq: cutAt.seq, tool: cutAt.tool, result: CUT_RESULT, resumeResult: true, ...(cutRepair.neverStarted.length ? { neverStarted: cutRepair.neverStarted.map((c) => c.name) } : {}) });
+        else if (resurrected && cutRepair?.neverStarted.length) fanEvent({ kind: "agent-step", id: runId, ts: Date.now(), save: false, session: { hash: runId, turn: stepBase },
+            step: stepBase, neverStarted: cutRepair.neverStarted.map((c) => c.name) });
         // A run the person started (the worker built it): its gates may take the card's focus. Every other run's never do,
         // a run whose marker went missing included (Q15).
         if (p.builtBy === "worker") siteNotice({ kind: "agent-person", id: runId, ts: Date.now(), save: false, session: { hash: runId, turn: 0 } });
@@ -1323,7 +1343,8 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
             recordRunLog(runId, { subsystem: "routing", kind: "python-inside", reason: "in-dialect", detail: { tool: "python_exec" } });
             return { result: env.result || "", renderIn: env.renderIn, renderOut: env.renderOut, feedback: env.feedback, image: env.image, imageLabel: env.imageLabel, images: env.images, ...(env && workerEnvelopes.has(env as import("../contract").PageToolEnvelope) && typeof env.textValue === "string" ? { textValue: env.textValue, ...(typeof env.textChars === "number" ? { textChars: env.textChars } : {}) } : {}), ...(env && workerEnvelopes.has(env as import("../contract").PageToolEnvelope) && env.redactions?.length ? { redactions: env.redactions } : {}), ...(env && workerEnvelopes.has(env as import("../contract").PageToolEnvelope) && typeof env.cite === "string" && env.cite ? { cite: env.cite } : {}) };
         };
-        hydrateTasks(runId).catch(() => { /* an unreadable table starts empty */ }).then(() => { openTaskTable(); return runBackgroundAgent(
+        hydrateTasks(runId).catch(() => { /* an unreadable table starts empty */ }).then(() => {
+            openTaskTable(); return runBackgroundAgent(
             { task: modelTask, systemPrompt: p.systemPrompt, pageContext: p.pageContext, tools: toolMetas, model: p.model, think: p.think, maxSteps: p.maxSteps, autoApprovePython: p.autoApprovePython, autoApproveSelfSource: p.autoApproveSelfSource, unattended: p.unattended, toolTokens: p.toolTokens, stream: p.stream, ...(p.origin ? { origin: p.origin } : {}), runId, seqBase, tokenStore: sessionTokens(runId), labelMatch: p.labelMatch, resumeMessages, images: p.images,
               // A resumed turn follows a PERSON (a follow-up, Continue, Retry) — except a run resurrected after the
               // worker was evicted, where nobody was waited on.
@@ -2373,12 +2394,19 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                         return consentedOrigins.has(o);
                     } catch { return false; }
                 },
-                checkpoint: (messages) => {
-                    persistRun(runId, { p: storedP(), tabId, messages, sub: snapSub(), ...keptOnRebuild(runId) });   // durable resume snapshot per step
+                checkpoint: (messages, inFlight) => {
+                    // At a call's START: the snapshot names the call the run is on (its tool's name, never its arguments) and
+                    // nothing else changes, so the saved session's history is not written again. The name is the one the
+                    // history's call carries, unscrubbed as the snapshot's messages are, since the resume matches the two.
+                    if (inFlight) {
+                        persistRun(runId, { p: reachedP(), tabId, messages, sub: snapSub(), ...keptOnRebuild(runId), inFlight: { tool: inFlight.tool, step: stepBase + inFlight.step, seq: seqBase + inFlight.seq } });
+                        return;
+                    }
+                    persistRun(runId, { p: reachedP(), tabId, messages, sub: snapSub(), ...keptOnRebuild(runId) });   // durable resume snapshot per step
                     // And the same history where a SAVED session keeps it. The snapshot above dies with the run
                     // (it is deleted on settle, and is stale after five minutes); this one lives as long as the
                     // session does, which is what `session.resume` needs from a run that ended yesterday.
-                    saveRunHistory(runId, { messages, payload: p, sub: snapSub() });
+                    saveRunHistory(runId, { messages, payload: reachedP(), sub: snapSub() });
                 },
                 // This turn's delegated vision sub-call tally (accumulated from each delegated tool's envelope
                 // delta in delegateTool) — so chat_metadata reports the real number on the background path too.
@@ -2442,7 +2470,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                 // turn 1's — the reducer patches by seq, so the follow-up's tool steps OVERWROTE turn 1's and
                 // vanished from the sidebar/panel (and scrambled the export's chat-log order).
                 // A run handed to the worker while this turn ran stays the worker's (`storedP`).
-                const resumeP = { ...storedP(), stepBase: stepBase + runMaxStep, seqBase: seqBase + runMaxSeq };
+                const resumeP = reachedP();
                 bgRuns.set(runId, { p: resumeP, tabId, messages, sub: snapSub(), ...keptOnRebuild(runId) });
                 firstTurnLeftTabs.delete(runId);
                 // The same snapshot `bgRuns` holds, where it outlives the run: `resumeP` so a later turn continues

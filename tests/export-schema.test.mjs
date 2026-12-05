@@ -231,3 +231,20 @@ test("an export with a resume with no tab (no `url`) validates", () => {
     const errs = validate(doc, buildSchema());
     assert.deepEqual(errs, [], `export does not conform:\n${errs.join("\n")}`);
 });
+
+// --- a call the run was stopped on, and the calls of its reply that never started ---
+
+test("an export with a resumeResult step and a neverStarted-only step validates", () => {
+    const s = agentSession();
+    s.steps = [...s.steps, { step: 9, seq: 9, ts: 1_700_000_005_000, tool: "exec", arguments: {}, result: "cut", resumeResult: true, neverStarted: ["fetch_url"] }, { step: 9, ts: 1_700_000_005_500, neverStarted: ["exec"] }];
+    const errs = validate(sessionToJson(s), buildSchema());
+    assert.deepEqual(errs, [], `export does not conform:\n${errs.join("\n")}`);
+});
+
+test("UPGRADE: an export of a session with neither field validates as before, and the schema marks both optional", () => {
+    const errs = validate(sessionToJson(agentSession()), buildSchema());
+    assert.deepEqual(errs, [], `export does not conform:\n${errs.join("\n")}`);
+    const step = buildSchema().$defs.ExportStep;
+    assert.ok(step.properties.resumeResult && step.properties.neverStarted);
+    assert.ok(!(step.required || []).includes("resumeResult") && !(step.required || []).includes("neverStarted"));
+});

@@ -11,6 +11,7 @@
 // what the host already decided to run.  (exec's read-only fast-path is deliberately NOT here — exec is
 // page-context, so a forged "it's read-only" gains nothing the page couldn't already do; it stays a
 // page-side concern of the delegated exec path. See principle-adding-a-privileged-tool.)
+import type { InFlightCall } from "./cut-call";
 import type { NeutralMessage, ToolCall } from "../contract/contract-chat";
 import type { AgentResult, ApprovalDecision } from "../contract/contract-agent";
 import type { DerefRead } from "../pointers/token-pipe";
@@ -147,9 +148,11 @@ export interface RunAgentHostDeps {
     emit?: AgentLoopDeps["emit"];
     // Debug fan-out for a model call being UNDERWAY (agent-turn).
     emitTurn?: AgentLoopDeps["emitTurn"];
-    // Durable resume: called with the run's live message array after each COMPLETED step, so the background
-    // can snapshot it to storage — a re-spawned SW (MV3 evicts ~30s idle) can then rehydrate an in-flight run.
-    checkpoint?(messages: NeutralMessage[]): void;
+    // Durable resume: called with the run's live message array at the step's thought and after each tool result is in it,
+    // so the background can snapshot it to storage: a re-spawned SW (MV3 evicts ~30s idle) can then rehydrate an in-flight
+    // run. Also at each call's START with `inFlight`, the call the run is on (cut-call.ts): a resume after a cut there
+    // writes that call a result saying it may or may not have taken effect.
+    checkpoint?(messages: NeutralMessage[], inFlight?: InFlightCall): void;
     // Mid-run steering (a.say() → INJECT_MESSAGE): the run's SW-side inbox, drained at each step boundary.
     drainInbox?: AgentLoopDeps["drainInbox"];
     signal?: AbortSignal | null;
@@ -194,6 +197,8 @@ export function runBackgroundAgent(cfg: RunAgentConfig, deps: RunAgentHostDeps):
     };
     const pushToolResult = (messages: NeutralMessage[], call: ToolCall, result: string): void => {
         messages.push({ role: "tool", tool_call_id: call.id, content: result });
+        // The call's result is in the history: the snapshot holds it, and no longer names the call in flight.
+        deps.checkpoint?.(built);
     };
     // Inline vision: a tool RESULT can't carry an image, but a user turn can — so a native `look`
     // screenshot reaches the (vision-capable) driver model on its next turn. Mirrors the page loop.
@@ -303,11 +308,14 @@ export function runBackgroundAgent(cfg: RunAgentConfig, deps: RunAgentHostDeps):
         // Mid-run steering: drain the SW-side inbox (a.say() → INJECT_MESSAGE) and inject as user turns.
         drainInbox: deps.drainInbox,
         pushUser: (messages, text, images) => (messages as NeutralMessage[]).push({ role: "user", content: text, ...(images?.length ? { images } : {}) }),
-        // Wrap emit to checkpoint the live history after each COMPLETED step (the DONE emit, not the pending
-        // START) — so a snapshot for durable resume lands once a step's result is in `built`.
+        // Wrap emit to checkpoint the live history at the step's thought (an emit with no seq: the reply is not pushed yet)
+        // and at each call's START, naming it in flight. A result's checkpoint is `pushToolResult`'s; the DONE and a stream
+        // delta (both carry a seq) write nothing, since the result is not in `built` yet at either.
         emit: (deps.emit || deps.checkpoint) ? ((ev) => {
             deps.emit?.(ev);
-            if (deps.checkpoint && !ev.pending && ev.step != null) deps.checkpoint(built);
+            if (!deps.checkpoint || ev.step == null) return;
+            if (ev.seq == null && !ev.pending) deps.checkpoint(built);
+            else if (ev.pending && ev.seq != null && ev.tool) deps.checkpoint(built, { tool: ev.tool, step: ev.step, seq: ev.seq });
         }) : undefined,
         emitTurn: deps.emitTurn,
         chatMeta: deps.chatMeta,   // resolve model/caps/window SW-side (background provides the caches)
