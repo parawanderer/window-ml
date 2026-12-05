@@ -19,7 +19,7 @@ import type { ChatStore } from "./chat-store";
 import { Dialog } from "../sidebar/dialog";
 import type { ChatExtras } from "./extras";
 import { mayStart } from "./grants";
-import { NO_TAB_ROW_DETACH, NO_TAB_TIP, NO_TAB_TIP_DETACH, TabPicker } from "./tab-picker";
+import { NO_TAB_ROW_DETACH, NO_TAB_TIP, noTabTipDetach, TabPicker } from "./tab-picker";
 import { blankStartState } from "./blank-start";
 import { BlankStartDialog } from "./blank-start-dialog";
 import { IconWarn } from "../sidebar/icons";
@@ -245,7 +245,7 @@ export function useTargetPick(store: ChatStore, rt: RuntimeInfo | undefined, ena
         // cut to nothing so a placeholder could keep its width. It is also the rarest thing on the row now that a new
         // tab has a page to open without being told one, which makes it the wrong thing to charge the others for.
         // Said in the form, not only in the row's tip: what a run with no page gets is what decides whether to pick it.
-        urlField: enabled && none ? <p class="chat-pick-note" data-field="no-tab">{fromTab ? NO_TAB_TIP_DETACH : NO_TAB_TIP}</p>
+        urlField: enabled && none ? <p class="chat-pick-note" data-field="no-tab">{fromTab ? noTabTipDetach(rt?.capabilities?.releaseGraceMin) : NO_TAB_TIP}</p>
             : enabled && (where === "blank" || where === "none") ? (
             <input class="chat-pick-url" type="url" value={url} aria-label="Page to open" placeholder="https://… (optional)"
                 onInput={(e: any) => setUrl(e.target.value)} />

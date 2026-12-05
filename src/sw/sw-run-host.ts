@@ -37,7 +37,7 @@ import { externalSheetIds, clipOut, isCurrentPage } from "../dom/dom";
 import { sealedDescribe } from "../tools/tools";
 import { extractGrants, fetchUrlLiterals, tabGrantsForCall } from "./grant-extract";
 import { parseInfo } from "../resource/resource-capacity";
-import { cdpClick, cdpShadowResolve, cdpKeyType, cdpEval, releaseDebugger } from "./sw-cdp";
+import { cdpClick, cdpShadowResolve, cdpKeyType, cdpEval, hasDebuggerPermission, releaseDebugger, releaseDebuggerAfter } from "./sw-cdp";
 import { grantsFor, dropCallGrants, serverToolKey, pendingApprovals, grantCredFetch, grantOnceFetch, consentFetch, fetchConsent, resolveApproval } from "./sw-consent";
 import { settingBeforeCard, settingCard, settingFacts, settingMeasureDeps, holdSettingChange, releaseSettingChange, noteSettingDeclined, watchSetting, settingEntries, settingChangedElsewhere, type SettingChange } from "./sw-change-setting";
 import { ASK_POLICY_CAUSE, BROKEN_POLICY_CAUSE, navOnlyWhy, startLeftWhy, judgeCall, fetchFacts, navigateFacts, actFacts, noteAct, dropActs, actsOf, rememberFetchUrls, withPolicies, addRunPolicy, askWhyOf, askedByPolicy, withoutAsked, takeArchiveNotice } from "./sw-policies";
@@ -54,7 +54,8 @@ import { lookPreviewArgs, workerLook } from "./worker-look";
 import { workerLocate } from "./worker-locate";
 import { runVision, workerWroteVision, type RunVision } from "./run-vision";
 import { withUserWatches } from "./sw-shared-watches";
-import { closeTurnTasks, hydrateTasks, openTasks, taskDrained, withTasks } from "./sw-tasks";
+import { closeTurnTasks, endTurnTasks, hydrateTasks, openTasks, taskDrained, turnTasksRunning, withTasks } from "./sw-tasks";
+import { EXEC_CANCEL_BOUND_MS, EXEC_EXPECT_IGNORED_NOTE, execExpectMs, leaseExec, withExecLease } from "./sw-exec-task";
 import { cancelRelease, rearmAfterTurn } from "./sw-release";
 import { routeExec, execNames, surveyMayEnterPage, withoutWorld, worldCardNote, type ExecRoute } from "./exec-routing";
 import { defaultExecWorld } from "../contract/contract-config";
@@ -178,6 +179,20 @@ async function documentOn(tabId: number): Promise<string | undefined> {
     if (known) return known;
     const frame = await Promise.resolve(chrome.webNavigation?.getFrame?.({ tabId, frameId: 0 })).catch(() => null) as { documentId?: string } | null;
     return typeof frame?.documentId === "string" ? frame.documentId : undefined;
+}
+
+/**
+ * The turn's end for its exec tasks and the debugger: a detached exec of the run is cancelled through the debugger first
+ * (sw-exec-task.ts; its cancel pauses and terminates over the attachment), then the attachment is released, which also
+ * drops an enable still pending. Bounded: past {@link EXEC_CANCEL_BOUND_MS} it is released anyway, unless a new turn used
+ * the debugger in the meantime. With no such task the release is immediate, as before.
+ * @param runId the run whose turn ended
+ * @param tabId its tab
+ */
+function endTurnTasksThenRelease(runId: string, tabId: number): void {
+    if (!turnTasksRunning(runId)) { releaseDebugger(tabId); return; }
+    // Not released if a new turn used the debugger meanwhile: the attachment is then that turn's (releaseDebuggerAfter).
+    releaseDebuggerAfter(tabId, endTurnTasks(runId), EXEC_CANCEL_BOUND_MS);
 }
 
 /** A thrown value as an execution-log `key`: its message, bounded; never a throw of its own (a value whose conversion
@@ -369,7 +384,7 @@ export const GATED_TOOL_NAMES: ReadonlySet<string> = GATED_BUILTINS;
  * The keys a page's START_RUN may not set, at the payload's top level and inside its `rebuild` alike: the person's
  * fields and the sender's (`pageStartPayload`). One list for both levels, so a key added here is stripped at each.
  */
-export const PAGE_STRIPPED_KEYS = ["builtBy", "display", "files", "sends", "origin", "pageOrigin", "pageUrl", "inputScrubbed", "shell", "noTabTold", "startedBy"] as const;
+export const PAGE_STRIPPED_KEYS = ["builtBy", "display", "files", "sends", "origin", "pageOrigin", "pageUrl", "inputScrubbed", "shell", "noTabTold", "nsToldAt", "startedBy"] as const;
 
 /**
  * A shallow copy of `o` without any of `PAGE_STRIPPED_KEYS`.
@@ -386,7 +401,7 @@ function withoutPersonFields<T extends object>(o: T): T {
  * A page's START_RUN payload as the worker may trust it. A page's payload may ask for MORE gating, never less.
  * - Removed, the worker's to set, at the top level and inside `rebuild` alike (`PAGE_STRIPPED_KEYS`): `builtBy`, `display`, `files` (pointers naming value-store rows), `sends`,
  *   `inputScrubbed` (a page's claim would spare a stored session's raw user turns the scrub on resume), `shell`,
- *   `noTabTold` (a page's claim would keep the no-tab note from its model), `startedBy` (a page's claim would make its
+ *   `noTabTold` (a page's claim would keep the no-tab note from its model), `nsToldAt` (a page's claim would keep a namespace loss from its model), `startedBy` (a page's claim would make its
  *   run read as the person's, `runStartedBy`) and `origin` (the PromptOrigin: a page could stamp its prompt as typed on an extension surface). Only the worker's own `hostRun` call
  *   (sw-run-start.ts) marks a run worker-built, and `makeWorkerRun` hands one over; a page's claim would give its run the
  *   worker's tool routing, grants, vision and answer, and lock the run as the person's.
@@ -636,8 +651,13 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
      *  (`makeWorkerRun`) stays the worker's. `p` is the turn's start payload, written before the hand-over, and storing
      *  it as it is would give the run back to the page that built it, whose RESUME_RUN would then be honoured. Its tools
      *  lose `propose_policy` as `markWorkerRun`'s copy does, or this write would put it back. */
-    const storedP = (): StartRunPayload => (p.builtBy !== "worker" && isWorkerRun(runId)
-        ? { ...p, builtBy: "worker", tools: withoutWorkerOnly(p.tools), ...(p.rebuild ? { rebuild: { ...p.rebuild, builtBy: "worker" } } : {}) } : p);
+    const storedP = (): StartRunPayload => {
+        const q: StartRunPayload = p.builtBy !== "worker" && isWorkerRun(runId)
+            ? { ...p, builtBy: "worker", tools: withoutWorkerOnly(p.tools), ...(p.rebuild ? { rebuild: { ...p.rebuild, builtBy: "worker" } } : {}) } : p;
+        // A Python loss a cell of THIS turn told the run (`nsToldAt`, sw-python.ts `told`) is on the held snapshot, not on the turn's start payload.
+        const told = bgRuns.get(runId)?.p.nsToldAt;
+        return told !== undefined && told !== q.nsToldAt ? { ...q, nsToldAt: told } : q;
+    };
     const tabUrlNow = (): string => tabPageUrl.get(tabId) || p.pageUrl || "";
     /** `url` as the browser resolves it on the page the run's tab is on now: the one rule the navigate and fetch_url gates
      *  judge an origin by. A scheme-relative URL takes the page's scheme, and https only when there is no page. Throws on
@@ -818,7 +838,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
     let unhostAsks: (() => void) | undefined;   // set once the run's steps may raise nested asks (sw-asks.ts)
     let unwatchArrivals: (() => void) | undefined;   // set once the run judges its tab's arrivals (nav-arrival.ts)
     let rewatchArrivals: (() => void) | undefined;   // the same judge, moved to the turn's tab now
-    const settle = (): void => { turnTabCells.delete(runId); unhostAsks?.(); unwatchArrivals?.(); if (unwatchArrivals) watchBetweenTurns(tabId, runId); cancelReasons.delete(runId); noteRunEnd(runId); dropActs(runId); runControllers.delete(runId); runInboxes.delete(runId); closeTurnTasks(runId); void rearmAfterTurn(runId); untrackRun(tabId, runId); deleteRun(runId); endPythonTurn(runId); releaseDebugger(tabId); moveAfterTurn(runId); };   // detach the run's CDP debugger (attached once, reused across execs/clicks); the turn's end: the run's Python namespace stays, the shared full worker's dict goes
+    const settle = (): void => { turnTabCells.delete(runId); unhostAsks?.(); unwatchArrivals?.(); if (unwatchArrivals) watchBetweenTurns(tabId, runId); cancelReasons.delete(runId); noteRunEnd(runId); dropActs(runId); runControllers.delete(runId); runInboxes.delete(runId); closeTurnTasks(runId); void rearmAfterTurn(runId); untrackRun(tabId, runId); deleteRun(runId); endPythonTurn(runId); endTurnTasksThenRelease(runId, tabId); moveAfterTurn(runId); };   // detach the run's CDP debugger (attached once, reused across execs/clicks); the turn's end: the run's Python namespace stays, the shared full worker's dict goes
     /** Ends the run's session on every surface when the setup throws after its start event went out; set once the fan exists. */
     let endSession: ((error: string) => void) | undefined;
     try {
@@ -859,7 +879,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
         const offerWorld = byWorker();
         // A run the worker built and drives reads its worker tools' texts from the tools that run (workerFacing).
         const shown = p.builtBy === "worker" && offerWorld ? workerFacing(runId, p) : p.tools;
-        const modelTools = offerWorld ? withExecWorld(shown) : shown;
+        const modelTools = offerWorld ? withExecLease(withExecWorld(shown)) : shown;
         const toolDefs = modelTools.map(t => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } }));
         const approvedSheets = new Set<string>();   // external sheets approved this run (isSheetApproved)
         // state: plumbing — why this run's python_exec cell was not run inside the dialect, by its exact source: written by the
@@ -1431,9 +1451,17 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                             // ml.sh, for a script that names it: bound to THIS run and the step it runs in, never to anything the
                             // script says. Each call is judged by a policy or asked of the person inside the step (sw-shell-call.ts).
                             const shCtx = execNames(js).sh && call ? { runId, seq: seqBase + call.seq, local: call, signal: abortCtl.signal, tokens: sessionTokens(runId), origin: () => turnByRun.get(runId)?.()?.origin } : undefined;
+                            // Under its lease (sw-exec-task.ts): past it the call answers "detached" and the exec runs on as a task of
+                            // this turn. Its served ml.sh calls have leases of their own, so their time is not charged to it.
+                            const expectMs = execExpectMs((args as { expect_ms?: unknown }).expect_ms);
+                            const canDebug = route.how === "cdp" || (!!(await getConfig()).cdp && await hasDebuggerPermission());
+                            const docNow = execDoc;
+                            const leased = await leaseExec<Awaited<ReturnType<typeof runIsolatedExec>>>({ runId, tabId, ...(call ? { seq: seqBase + call.seq } : {}), expectMs, how: route.how, canDebug, onStream,
+                                late: (r) => ({ status: r.result.startsWith("Error:") ? "failed" : "done", text: r.result, result: null }),
+                                run: async (ctl) => {
                             let shWaited = 0;
                             const sh = shCtx ? async (c: "run" | "read" | "put", a: unknown[]) => {
-                                const r = c === "run" ? await shRun(shCtx, a) : c === "put" ? await shPut(shCtx, a) : await shRead(shCtx, a);
+                                const r = await ctl.inner(() => c === "run" ? shRun(shCtx, a) : c === "put" ? shPut(shCtx, a) : shRead(shCtx, a));
                                 // The script's world shares the page's DOM: an error's text crosses scrubbed, as a page's would.
                                 if ("error" in r) return { ...r, error: (await forPage({ error: r.error })).error };
                                 const w = "ok" in r ? (r.ok as { waitedMs?: unknown } | null)?.waitedMs : undefined;
@@ -1446,9 +1474,9 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                             // What the worker serves the script reaches it faked (ruling 133): its stored columns and settings.
                             const forms = await sessionFakeForms(runId).catch(() => null);
                             const out = await runIsolatedExec({
-                                tabId, runId, js, how: route.how, reason: route.reason, reads, onStream, documentId: execDoc, sh: !!sh, fs: !!fsCall,
+                                tabId, runId, js, how: route.how, reason: route.reason, reads, onStream: ctl.stream, tag: ctl.tag, onContext: ctl.onContext, documentId: docNow, sh: !!sh, fs: !!fsCall,
                                 // What the world may ask for while it runs: re-pipes of what it was sent, those stored tables, ml.sh and ml.fs.
-                                serve: isoServer(runId, reads, { deref: wholeDerefFor(runId), holders: valueHolders, columns: (key, names, opts, plan) => readStoredColumns(key, names, opts, forms, plan), ...(sh ? { sh } : {}), ...(fsCall ? { fs: fsCall.fs } : {}) }),
+                                serve: ctl.guard(isoServer(runId, reads, { deref: wholeDerefFor(runId), holders: valueHolders, columns: (key, names, opts, plan) => readStoredColumns(key, names, opts, forms, plan), ...(sh ? { sh } : {}), ...(fsCall ? { fs: fsCall.fs } : {}) })),
                                 // Made only for a script that names it, as a survey's is (tryReadonly below).
                                 // The person's settings, read now, for a script that names them in a run the worker built.
                                 ...(p.builtBy === "worker" && execNames(js).settings ? { settings: fakedMember("settings", async () => settingEntries(await getConfig()), forms) as () => Promise<Record<string, unknown>> } : {}),
@@ -1456,8 +1484,14 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                             }).finally(() => fsCall?.end());
                             // A reading taken after a wait for the person is not simultaneous with one taken before: say so.
                             return shWaited >= 1000 ? { ...out, result: `${out.result}\n(ml.sh waited ${Math.round(shWaited / 1000)} s for the person to approve.)` } : out;
+                                },
+                            });
+                            if ("detached" in leased) return { result: leased.detached.text, renderIn: execCodeIn(js), ...(leased.detached.redactions ? { redactions: leased.detached.redactions } : {}) };
+                            return leased;
                         }
                         execNote = route.note;
+                        // A page's-world exec never detaches: an estimate it was given is said to be ignored.
+                        if (execExpectMs((args as { expect_ms?: unknown }).expect_ms) !== null) execNote = execNote ? `${execNote}\n${EXEC_EXPECT_IGNORED_NOTE}` : EXEC_EXPECT_IGNORED_NOTE;
                     }
                     // Live output: register this call's stream sink under the runId so a PAGE_TOOL_STREAM chunk
                     // the page posts mid-run reaches the loop's throttled fan. Cleared in the finally below.
@@ -1765,7 +1799,9 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                                 const kept = r.logs.join("\n");
                                 const stdout = r.dropped ? `${kept}\n${ceilingNote(r.dropped)}` : kept;   // past the ceiling, its last line says so
                                 const seen = Math.min(kept.length, CDP_EXEC_CAP);
-                                return { result: r.text, renderIn: env.renderIn,
+                                // The main-world fallback never detaches either: an estimate it was given is said to be ignored.
+                                const ignored = byWorker() && execExpectMs((args as { expect_ms?: unknown }).expect_ms) !== null ? `\n\n${EXEC_EXPECT_IGNORED_NOTE}` : "";
+                                return { result: r.text + ignored, renderIn: env.renderIn,
                                     renderOut: { type: "exec-out", stdout: clipHeadTail(stdout, UI_OUT_CAP, panelHead(CDP_EXEC_CAP)), ...(stdout.length > UI_OUT_CAP ? { capture: clipOut(stdout, UI_OUT_CAP) } : {}), seen, value: r.value } };
                             }
                             // An error the page's world shaped (the script threw in it) carries the page-world heading like a result does.

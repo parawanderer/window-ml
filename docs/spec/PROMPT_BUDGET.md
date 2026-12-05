@@ -300,6 +300,30 @@ settings, read from the public config the run is assembled with.
   characters), so the list is the one statement of a value's lifetime.
 
 
+## exec's lease: `expect_ms`, a sentence, and an exec task in the lifetimes list (2026-12-03)
+
+An isolated exec of a run the worker builds now detaches past its lease (ASYNC_CALLS.md, "Mode 1 on `exec`"). Measured
+2026-12-05 as the backend's own `usage.prompt_tokens` (max_tokens 1): the exact request a worker-driven HUD run sends
+(the `tests/run-start.test.mjs` world, 22 tools, `task` among them), sent whole and again with one item taken out. The
+detached text is one exec call answered with it, against the same call answered with "":
+
+| Where | Who pays | Characters | qwen3.8-flash-next | gemma4:31b |
+| --- | --- | --- | --- | --- |
+| exec's description gains `EXEC_DETACH_DESC` | every call of a run the worker drives | 191 | 50 | 53 |
+| exec's `expect_ms` parameter (`EXEC_EXPECT_PARAM`) | the same | 239 | 70 | 73 |
+| the lifetimes list gains "An exec task: until you answer, the page changes, or 5 min." | every run with the default prompt | 64 (the list is now 402) | 17 | 17 |
+| the three together | a run the worker drives | 494 | 137 | 143 |
+| `task` | a run the worker builds with exec and neither `python_exec` nor `ml.sh` (new); here already offered | 858 | 312 | 302 |
+| `execDetachedText` | once, when an exec detaches | 432 (no `expect_ms`, no console) | 115 | 116 |
+
+- The whole request was 10,460 prompt tokens (qwen3.8-flash-next) and 10,075 (gemma4:31b), so the three every-call items
+  are about 1.4% of it.
+- `task` reads about 50 tokens more here than in the `python_exec` entry below: a different toolset and model build,
+  and `task`'s own text has grown since (the tail pointer).
+- A page-built run pays none of the first two: `withExecLease` is applied beside `withExecWorld`, only to a run the worker
+  drives.
+- The panel interview on the detached text (as `python-detach`) is still owed.
+
 ## `task` reaches every run with `python_exec` (2026-11-12)
 
 A `python_exec` cell of a worker-hosted run now detaches past its lease (ASYNC_CALLS.md mode 1), so `task` is offered

@@ -39,7 +39,8 @@ import { ensureOffscreen, forgetOffscreen, isOffscreenSender } from "./sw-offscr
 import { forgetAgentFiles } from "./sw-agent-files";
 import { readPdfOffscreen } from "./sw-attach";
 import type { PdfMessage } from "../pdf/pdf-wire";
-import { pythonBundlePresent, deletePythonRun, pythonNamespaceHeld } from "./sw-python";
+import { pythonBundlePresent, deletePythonRun, pythonNamespace, setPythonLossSource } from "./sw-python";
+import { resumePython } from "../python/ns-reset";
 import { resumedNoTabNote, isNoTab, NO_TAB, offNoTab } from "./no-tab";
 import { cancelRelease, releaseRun } from "./sw-release";
 import { endTasks } from "./sw-tasks";
@@ -131,6 +132,11 @@ let pythonBundled = false;
 let pythonMeasured = false;
 /** The page a blank agent target opens when the command names none (see the storage listener below). */
 let agentStartPage = "";
+/** `capabilities.releaseGraceMin`: the person's `closedRunGraceMin`, held to 0 to 1440 like the release itself does (sw-release.ts), else the default. */
+let releaseGraceMin: number = DEFAULT_CONFIG.closedRunGraceMin;   // state: cache — the person's closedRunGraceMin, re-read on its change
+function graceFrom(v: unknown): number {
+    return typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(v, 1440) : DEFAULT_CONFIG.closedRunGraceMin;
+}
 
 /** How long a freshly opened tab gets to load the extension into itself before a run on it is given up on. */
 const TAB_READY_MS = 15_000, TAB_POLL_MS = 250;
@@ -146,7 +152,7 @@ function localRuntime(): RuntimeInfo {
         // backend behind it); `pythonBench` is MEASURED, because a checkout without the wheels builds a bundle whose
         // bench would fail at run time. `localSettings`: this browser's pages may edit its settings, which only the
         // extension's own pages can (a phone over the hub reports the capability and holds nothing to edit with).
-        capabilities: { chat: true, agent: true, tabs: true, highlight: true, screenshots: true, sideCalls: utilityModelSet, persistence: !!sessionStore, resourcePanel: true, pythonBench: pythonBundled, localSettings: true, switchModel: true, detached: true, detachedResume: true, detachTab: true, attachFiles: true, attachPdf: true, listFiles: true, ...archiveCapability(), ...blankStartCapability(), ...shellCapabilities(), ...(attentionCodes().length ? { attention: attentionCodes() } : {}) },
+        capabilities: { chat: true, agent: true, tabs: true, highlight: true, screenshots: true, sideCalls: utilityModelSet, persistence: !!sessionStore, resourcePanel: true, pythonBench: pythonBundled, localSettings: true, switchModel: true, detached: true, detachedResume: true, detachTab: true, releaseGraceMin, attachFiles: true, attachPdf: true, listFiles: true, ...archiveCapability(), ...blankStartCapability(), ...shellCapabilities(), ...(attentionCodes().length ? { attention: attentionCodes() } : {}) },
         // This browser's own pages hold every scope.
         grants: [{ scope: "view" }, { scope: "drive" }, { scope: "approve" }, { scope: "screen" }],
     };
@@ -509,7 +515,7 @@ export function configureSessionCommands(run: RunDeps): void {
         // NO TAB (TABLESS_RUN.md, "Resuming with no page"): held as a closed tab leaves a run, filed under the sentinel, its
         // next message a turn with no page. Nothing is opened or adopted. Its next turn is told the tab is not open and,
         // when the offscreen side holds no namespace for it, that its Python names are gone (`resumedNoTabNote`).
-        resumeDetached: async (hash, history, fromUrl) => {
+        resumeDetached: async (hash, history, fromUrl, python) => {
             if (history.kind !== "agent" || !history.payload) return "none";
             // A run this worker still holds: with no tab it is already where this would put it; on a tab it stays there.
             const held = bgRuns.get(hash);
@@ -518,12 +524,16 @@ export function configureSessionCommands(run: RunDeps): void {
             bgRuns.set(hash, { p, tabId: NO_TAB, messages: history.messages, ...(history.sub ? { sub: history.sub } : {}), ...keptOnRebuild(hash) });
             makeWorkerRun(hash);
             const offers = (name: string): boolean => (p.tools ?? []).some((t) => t.name === name);
-            const nsGone = offers("python_exec") && !(await pythonNamespaceHeld(hash));
+            // The divider's answer, asked once by the command (`pythonState`); asked here only when the caller had none.
+            const py = python ?? (offers("python_exec") ? resumePython(true, await pythonNamespace(hash)) : undefined);
+            const nsGone = !!py && !("kept" in py);
+            // A stored loss the run was not told is named in the note, and then it is told (`nsToldAt`): its next cell does not say it again.
+            const nsLoss = py && "reset" in py && py.reset.at !== p.nsToldAt ? { at: py.reset.at, reason: py.reset.reason } : undefined;
             const snap = bgRuns.get(hash);
-            const note = resumedNoTabNote({ fromUrl: fromUrl ?? p.pageUrl, nsGone, navigate: offers("navigate") });
+            const note = resumedNoTabNote({ fromUrl: fromUrl ?? p.pageUrl, nsGone, ...(nsLoss ? { nsLoss } : {}), navigate: offers("navigate") });
             // Given once: a run told this already, with no tab since (`noTabTold`, cleared by every way onto a tab), is
             // not told it again after each eviction. A note that reads differently (another page, its names gone since) is.
-            if (snap && p.noTabTold !== note) { snap.moved = note; snap.p = { ...snap.p, noTabTold: note }; }
+            if (snap && p.noTabTold !== note) { snap.moved = note; snap.p = { ...snap.p, noTabTold: note, ...(nsLoss ? { nsToldAt: nsLoss.at } : {}) }; }
             void refreshTaskRow(hash);
             return "held";
         },
@@ -535,6 +545,16 @@ export function configureSessionCommands(run: RunDeps): void {
             if (!bgRuns.has(hash)) return "not-held";
             const r = await detachRun(hash);
             return "moved" in r ? "detached" : { refused: "refused" in r ? r.refused : r.queued };
+        },
+        // The resume divider's Python line (TABLESS_RUN.md, "As built, part 6"): the offscreen document's word, else the
+        // session's drop record, its names and reason through the scrub here (ingest does not scrub an event: `ingestSessionEvent`).
+        pythonState: async (hash, history) => {
+            if (history.kind !== "agent") return undefined;
+            const offers = (history.payload?.tools ?? []).some((t) => t.name === "python_exec");
+            if (!offers) return undefined;
+            const rec = history.nsDropped;
+            const clean = rec ? { ...rec, reason: await forStored(rec.reason), ...(rec.names ? { names: await forStored(rec.names) } : {}) } : undefined;
+            return resumePython(true, await pythonNamespace(hash), clean);
         },
         runPolicyLabels: (hash) => runPolicies(hash).map((p) => p.label),
         archivedPolicyLoss,
@@ -698,6 +718,27 @@ defineState({
     read: ({ runId }) => (runId ? sessionStore?.historyForm(runId) : undefined),
 });
 
+// A run's Python loss the session's record holds and the model was not told (TABLESS_RUN.md, "As built, part 6"): read
+// at each of its cells, so a release whose offscreen document then closed is still told, once (`nsToldAt`).
+setPythonLossSource({
+    untold: async (runId) => {
+        const snap = bgRuns.get(runId);
+        if (!snap || !sessionStore) return undefined;
+        const rec = await sessionStore.nsDropped(runId);
+        return rec && rec.at !== snap.p.nsToldAt ? { at: rec.at, reason: rec.reason } : undefined;
+    },
+    told: (runId, at) => {
+        const snap = bgRuns.get(runId);
+        if (snap && snap.p.nsToldAt !== at) snap.p = { ...snap.p, nsToldAt: at };
+    },
+});
+
+defineState({
+    id: "run.nsToldAt", scope: "session", realm: "worker", audience: "model", lostOn: [],
+    describe: "The time of the last Python namespace loss the model was told of, by a cell's loss line or a resume note, kept on the run's payload (and in a saved session's) so a stored drop record is told once.",
+    read: ({ runId }) => (runId ? bgRuns.get(runId)?.p.nsToldAt : undefined),
+});
+
 defineState({
     id: "run.noTabTold", scope: "session", realm: "worker", audience: "model", lostOn: [],
     describe: "The note a resume with no tab last gave the model, kept on the run's payload (and in a saved session's) until it takes a tab, so a later resume with no tab whose note reads the same gives none.",
@@ -847,7 +888,8 @@ void pythonBundlePresent().then((ok) => {
 // Kept current from storage: `side.call` needs a utility model, and the runtime's capabilities say whether it has one.
 // After `sessionServer` exists, since a storage callback may run synchronously.
 try {
-    chrome.storage.sync.get({ utilityModel: "", agentStartPage: "" }, (cfg) => {
+    chrome.storage.sync.get({ utilityModel: "", agentStartPage: "", closedRunGraceMin: DEFAULT_CONFIG.closedRunGraceMin }, (cfg) => {
+        releaseGraceMin = graceFrom(cfg?.closedRunGraceMin);
         utilityModelSet = !!String(cfg?.utilityModel ?? "").trim();
         agentStartPage = String(cfg?.agentStartPage ?? "").trim();
         sessionServer.runtimeChanged();
@@ -860,6 +902,7 @@ try {
         if (area !== "sync") return;
         // A new start page is a new ORIGIN, so the old answer about it does not carry over.
         if (changes.agentStartPage) { agentStartPage = String(changes.agentStartPage.newValue ?? "").trim(); void refreshBlankStart(); }
+        if (changes.closedRunGraceMin) { releaseGraceMin = graceFrom(changes.closedRunGraceMin.newValue); sessionServer.runtimeChanged(); }
         if (changes.autoTitles) autoTitles = changes.autoTitles.newValue !== false;
         // The shell's settings are its session: a change reconnects and reconfigures, and the capabilities follow.
         if (SHELL_KEYS.some((k) => changes[k])) void refreshShell();

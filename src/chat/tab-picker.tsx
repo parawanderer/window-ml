@@ -21,7 +21,14 @@ export type TabChoice = number | "blank" | "none";
 /** The page chip's "No tab" row on a run that HAS a tab (`capabilities.detachTab`): what choosing it does to the next turn. */
 export const NO_TAB_ROW_DETACH = "No tab: the next turn runs with no page";
 /** What choosing "No tab" for a run that HAS a tab does (the page chip's detach, TABLESS_RUN.md "As built, part 5"). */
-export const NO_TAB_TIP_DETACH = "The run leaves its tab, which stays open as it is. Its next turn runs with no page: Python, fetching URLs, this session's files and tasks still work; it cannot read or act on a page until you bring it to a tab. If no one talks to it for a while, its Python names and saved values are let go; its transcript is kept.";
+const NO_TAB_TIP_DETACH_OPENING = "The run leaves its tab, which stays open as it is. Its next turn runs with no page: Python, fetching URLs, this session's files and tasks still work; it cannot read or act on a page until you bring it to a tab.";
+/** The tip for the page chip's "No tab" row: what choosing it does, ending with how long the run's Python names are kept. `graceMin` is
+ *  `capabilities.releaseGraceMin` (minutes; 0 is at once); absent, or not a finite non-negative number, gives the figure-free wording. */
+export function noTabTipDetach(graceMin?: number): string {
+    if (typeof graceMin !== "number" || !Number.isFinite(graceMin) || graceMin < 0) return NO_TAB_TIP_DETACH_OPENING + " If no one talks to it for a while, its Python names and saved values are let go; its transcript is kept.";
+    if (graceMin === 0) return NO_TAB_TIP_DETACH_OPENING + " Its Python names and saved values are let go at once; its transcript is kept.";
+    return NO_TAB_TIP_DETACH_OPENING + ` If no one talks to it for ${graceMin} ${graceMin === 1 ? "minute" : "minutes"}, its Python names and saved values are let go; its transcript is kept.`;
+}
 export const NO_TAB_TIP = "The run starts with no page. It can run Python, fetch URLs, read this session's files from Python at /files, look at attached files, and start tasks. ml.sh works only from a Python cell, and asks you on every call. It cannot read or act on a page (exec, click, type, look at a tab, ml.fs) until you bring the session to a tab.";
 
 /** Chromium's group colours, as the page draws them (the browser's own palette, dimmed a little for the dark ground). */

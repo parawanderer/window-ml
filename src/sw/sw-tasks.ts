@@ -30,7 +30,8 @@ type AwaitAnswer = Omit<TaskOutcome, "status"> & { status: TaskOutcome["status"]
 
 /** How a task ended, as its executor reports it: the text the model reads (scrubbed here) and the result's pointer. */
 export interface TaskOutcome {
-    status: "done" | "failed" | "cancelled";
+    /** `orphaned`: a cancel the executor did not confirm ended it, and it may still be running (a detached exec's). */
+    status: "done" | "failed" | "cancelled" | "orphaned";
     /** The result as the call would have returned it, already capped by the executor. */
     text: string;
     /** An `@tool:` pointer to the full result, when there is one. */
@@ -58,6 +59,11 @@ export interface TaskExecutor {
      * which a page change leaves running. Each executor kind declares it; absent reads as false.
      */
     pageBound?: boolean;
+    /**
+     * The call ends with its TURN (rule 4, kept for it): a detached `exec`, which holds the debugger, so `endTurnTasks`
+     * cancels it at the turn's end. Absent reads as false: the task runs on after the answer (rule 4b).
+     */
+    turnBound?: boolean;
     /** Cancel the call; resolves to what happened, in words (a cancel's effect is a fact, never a promise). */
     cancel(): Promise<{ confirmed: boolean; text: string }>;
     /**
@@ -130,6 +136,9 @@ interface Task extends Omit<TaskSpec, "exec"> {
     waiter?: (o: AwaitAnswer) => void;
     /** Its end is being recorded (the scrub is async): a second end is ignored, and it still reads as running. */
     ending?: boolean;
+    /** A page change's or a turn end's cancel took it: that cancel writes its end, and the executor's own end is dropped
+     *  (it would otherwise park a result and start a turn for a call the run ended). */
+    claimed?: boolean;
     /** Set on a row rebuilt from storage whose executor ran in another document (a cell): the executor's end, told after the
      *  worker that started it was gone, settles it. */
     settle?: (o: TaskOutcome) => void;
@@ -515,6 +524,7 @@ export async function detachedCapMs(): Promise<number> {
  */
 async function finish(runId: string, t: Task, o: TaskOutcome): Promise<void> {
     if (t.ending) return;
+    if (t.claimed) { recordRunLog(runId, { subsystem: "task", kind: "dropped", reason: "claimed", detail: { id: t.id, tool: t.tool } }); return; }
     // Ended already (its run's end, a page change's cancel): a result that comes late is dropped, and nothing starts.
     if (t.status !== "running") { recordRunLog(runId, { subsystem: "task", kind: "dropped", reason: "late-result", detail: { id: t.id, tool: t.tool } }); return; }
     t.ending = true;
@@ -537,7 +547,9 @@ async function finish(runId: string, t: Task, o: TaskOutcome): Promise<void> {
     if (cuts.length) t.cuts = cuts;
     if (value) { t.value = value; t.chars = whole!.length; }
     if (o.image) t.image = o.image;
-    recordRunLog(runId, { ...(o.status === "done" ? {} : { level: "warn" as const }), subsystem: "task", kind: "ended", reason: o.status, ms: Date.now() - t.startedMs, detail: { id: t.id, tool: t.tool } });
+    // An orphan is recorded as the page change's and the run's end record theirs: the cancel was not confirmed.
+    if (o.status === "orphaned") recordRunLog(runId, { level: "warn", subsystem: "task", kind: "orphaned", reason: "cancel", ms: Date.now() - t.startedMs, detail: { id: t.id, tool: t.tool } });
+    else recordRunLog(runId, { ...(o.status === "done" ? {} : { level: "warn" as const }), subsystem: "task", kind: "ended", reason: o.status, ms: Date.now() - t.startedMs, detail: { id: t.id, tool: t.tool } });
     // The run ended first (release, archive, delete): no task is left to finish, and nothing starts.
     if (tasks.get(runId)?.get(t.id) !== t) { recordRunLog(runId, { subsystem: "task", kind: "dropped", reason: "run-ended", detail: { id: t.id, tool: t.tool } }); return; }
     if (t.waiter) { const w = t.waiter; t.waiter = undefined; t.delivered = true; persist(runId); w({ ...o, text: t.text, cuts: t.cuts }); return; }
@@ -656,7 +668,8 @@ onSessionRelease((runId, reason) => { void endTasks(runId, reason ? `released:${
 export async function cancelPageTasks(runId: string): Promise<void> {
     const mine = tasks.get(runId);
     if (!mine) return;
-    await Promise.all([...mine.values()].filter((t) => t.status === "running" && t.exec.pageBound === true).map(async (t) => {
+    await Promise.all([...mine.values()].filter((t) => t.status === "running" && !t.ending && !t.claimed && t.exec.pageBound === true).map(async (t) => {
+        t.claimed = true;
         const c = await t.exec.cancel().catch((e) => ({ confirmed: false, text: (e as Error)?.message || String(e) }));
         // Ended or cancelled while the cancel was in flight: that end's status stands.
         if (t.status !== "running") return;
@@ -669,6 +682,38 @@ export async function cancelPageTasks(runId: string): Promise<void> {
         if (t.waiter) { const w = t.waiter; t.waiter = undefined; t.delivered = true; persist(runId); w({ status: t.status, text, result: null }); return; }
         persist(runId);
         runInboxes.get(runId)?.queue.push({ text: `[task ${t.id} ${t.status}: ${text}]`, task: t.id });
+    }));
+}
+
+/**
+ * Whether the run has a task running that ends with its turn (`TaskExecutor.turnBound`: a detached `exec`).
+ * @param runId the run
+ */
+export function turnTasksRunning(runId: string): boolean {
+    return [...(tasks.get(runId)?.values() ?? [])].some((t) => t.status === "running" && t.exec.turnBound === true);
+}
+
+/**
+ * The turn ended (`settle`): each turn-bound task still running is cancelled through its executor, and parked with what the
+ * cancel did, for the next turn to read. It starts no turn: the run just ended one. Runtime-bound tasks run on (rule 4b).
+ * @param runId the run
+ * @param text the parked line for a cancel's answer (the executor's own words follow it)
+ */
+export async function endTurnTasks(runId: string, text: (cancel: string) => string = (c) => `it was still running when your turn ended: ${c}`): Promise<void> {
+    const mine = tasks.get(runId);
+    if (!mine) return;
+    await Promise.all([...mine.values()].filter((t) => t.status === "running" && !t.ending && !t.claimed && t.exec.turnBound === true).map(async (t) => {
+        t.claimed = true;
+        t.waiter = undefined;
+        const c = await t.exec.cancel().catch((e) => ({ confirmed: false, text: (e as Error)?.message || String(e) }));
+        if (t.status !== "running") return;
+        t.status = c.confirmed ? "cancelled" : "orphaned";
+        t.endedMs = Date.now();
+        t.text = text(c.text);
+        recordRunLog(runId, { level: "warn", subsystem: "task", kind: c.confirmed ? "cancelled" : "orphaned", reason: "turn-end", ms: t.endedMs - t.startedMs, detail: { id: t.id, tool: t.tool } });
+        if (tasks.get(runId)?.get(t.id) !== t) return;
+        persist(runId);
+        announceCounts(runId);
     }));
 }
 

@@ -122,7 +122,8 @@ async function startMinted(tabId: number, tab: chrome.tabs.Tab | undefined, url:
     // propose_manifest and propose_files_rule when the settings turn ml.sh on and a process host answers, which the run's
     // scripts then reach (a run with no host pays nothing for either).
     const shellOn = await getConfig().then(shellOffered, () => false);
-    // `task` wherever a call can detach: an ml.sh call, or a python_exec cell past its lease (sw-python-task.ts).
+    // `task` wherever a call can detach: an ml.sh call, a python_exec cell past its lease (sw-python-task.ts), or an
+    // isolated exec past its (sw-exec-task.ts).
     const base = [...(recipe.options.tools ?? (ml as { domTools?: { name: string }[] }).domTools ?? []), ...(recipe.options.extraTools ?? [])];
     const extraTools = [...(recipe.options.extraTools ?? []), proposePolicyTool(defineTool), changeSettingTool(defineTool), ...(shellOn ? [proposeManifestTool(defineTool), proposeFilesRuleTool(defineTool)] : []), ...(offersTask(shellOn, base.map((t) => t?.name)) ? [taskTool(defineTool)] : []),
         ...(OFFER_PYTHON_INSTALL ? [pythonInstallTool(defineTool)] : [])];

@@ -557,6 +557,25 @@ export class SessionStore {
         return row ? this.readHistory(row) : null;
     }
 
+    /**
+     * The session's {@link NsDropped} record alone, without reading its messages: what each Python cell of a run asks
+     * (sw-python.ts `setPythonLossSource`). A queued or row history without one does not mean none: the record is
+     * written to `runmeta` apart from them and carried forward when they are written ({@link carryNsDropped}).
+     * Undefined when there is none or the store does not hold the session.
+     */
+    async nsDropped(hash: string): Promise<NsDropped | undefined> {
+        await this.open();
+        if (!this.rows.has(hash)) return undefined;
+        await this.flushing;
+        const row = this.rows.get(hash);
+        if (!row) return undefined;
+        const near = this.queuedHistory.get(hash) ?? row.history;
+        if (near?.kind === "agent" && near.nsDropped) return near.nsDropped;
+        if (!row.form) return undefined;
+        const meta = await this.backend.runMeta(hash);
+        return meta?.kind === "agent" ? meta.nsDropped : undefined;
+    }
+
     /** {@link history} without the lock, for what already runs inside it (an eviction moving a session to the archive). */
     private async readHistory(row: StoredSessionRow): Promise<SessionHistory | null> {
         const queued = this.queuedHistory.get(row.hash);
