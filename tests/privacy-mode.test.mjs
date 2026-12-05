@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 
 // --- a scripted chrome: two storage areas that keep every write, tab events the tests fire, spies on the gated calls ---
-let L, S, writes, getGate, getFails, openTabs, calls;
+let L, S, writes, getGate, getFails, sessionFails, openTabs, calls;
 const listeners = { changed: [], removed: [], replaced: [], created: [], updated: [] };
 const pick = (m, k) => (k == null ? { ...m } : Object.fromEntries((Array.isArray(k) ? k : typeof k === "string" ? [k] : Object.keys(k)).filter((x) => x in m).map((x) => [x, structuredClone(m[x])])));
 const area = (name, get) => ({
@@ -17,7 +17,7 @@ const ev = (list) => ({ addListener: (f) => list.push(f) });
 globalThis.chrome = {
     storage: {
         local: area("local", async (k, read) => { if (getGate) await getGate; if (getFails) throw new Error("storage unavailable"); return read(); }),
-        session: area("session", async (k, read) => read()),
+        session: area("session", async (k, read) => { if (sessionFails) throw new Error("session storage unavailable"); return read(); }),
         sync: area("sync", async (k, read) => ({})),
         onChanged: ev(listeners.changed),
     },
@@ -46,7 +46,10 @@ const { readFocus } = await import("../src/sw/sw-focus.ts");
 const { PAGE_STARTED_TYPES } = await import("../src/page-relay.ts");
 
 const KEY = P.PRIVACY_KEY, MARK = P.PRIVACY_SESSION_KEY;
-const flush = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
+/** Wait for the worker's queued writes (privacyState waits for them), then let storage.onChanged's listeners run. */
+/** A few turns of the event loop, for a test that holds the storage read open (flush would wait on it forever). */
+const turns = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
+const flush = async () => { await P.privacyState(); for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r)); await P.privacyState(); };
 const fire = (name, ...a) => { for (const f of listeners[name]) f(...a); };
 /** The person turns the switch to `v`: stored, and told to the worker as the browser does. */
 const setSwitch = async (v) => {
@@ -60,7 +63,7 @@ const stored = () => P.parsePrivacy(L[KEY]);
 const BANK = "https://bank.example/account?id=123";
 
 beforeEach(() => {
-    L = {}; S = { [MARK]: true }; writes = []; getGate = null; getFails = false; openTabs = [];
+    L = {}; S = { [MARK]: true }; writes = []; getGate = null; getFails = false; sessionFails = false; openTabs = [];
     calls = { attach: [], detach: [], tabsGet: [], send: [], onSend: null };
     P.__resetPrivacyCopy();
 });
@@ -103,7 +106,7 @@ test("a cold worker's first tabCovered waits for the storage read and answers tr
     let release; getGate = new Promise((r) => { release = r; });
     let answered;
     const p = P.tabCovered(7).then((v) => { answered = v; return v; });
-    await flush();
+    await turns();
     assert.equal(answered, undefined, "still waiting for the read");
     release();
     assert.equal(await p, true);
@@ -270,6 +273,15 @@ test("restart: an entry kept on its id takes no part in the match, so a reload c
     assert.equal(await P.tabCovered(11), false);
 });
 
+test("restart: a session marker that cannot be read counts as a new session; entries already pending are kept", async () => {
+    const h = await stage(BANK, { pending: ["f".repeat(64)] });
+    S[MARK] = true;
+    sessionFails = true;
+    openTabs = [{ id: 9, url: BANK }];
+    assert.equal(await P.tabCovered(9), true, "the restored tab is matched");
+    assert.deepEqual(stored().pending.sort(), [h, "f".repeat(64)].sort(), "the old pending entry is not dropped");
+});
+
 test("restart: with the session marker present nothing is re-matched", async () => {
     const h = await stage(BANK);
     S[MARK] = true;
@@ -277,6 +289,24 @@ test("restart: with the session marker present nothing is re-matched", async () 
     assert.equal(await P.tabCovered(5), true);
     assert.equal(await P.tabCovered(9), false);
     assert.deepEqual(stored(), on([5], { urls: { 5: h } }));
+});
+
+// --- a gate asked while a tab event's write is in flight waits for it ---
+
+test("a gate asked right after a tab opens from a covered tab answers covered, with no wait in between", async () => {
+    openTabs = [{ id: 3, url: BANK }];
+    await setSwitch(on([3]));
+    fire("created", { id: 7, openerTabId: 3, pendingUrl: "https://bank.example/popup" });
+    assert.equal(await P.tabCovered(7), true);
+});
+
+test("restart: a tab event before any gate on a cold worker does not stand in for the restart match", async () => {
+    await stage(BANK);
+    openTabs = [{ id: 9, url: BANK }];
+    // An event that WRITES (one for the stored entry's id): without the match first, it would fill the copy from storage.
+    fire("updated", 5, { url: "https://other.example/" });
+    assert.equal(await P.tabCovered(9), true, "the restored tab is matched");
+    assert.equal(S[MARK], true);
 });
 
 // --- no URL in the clear ---

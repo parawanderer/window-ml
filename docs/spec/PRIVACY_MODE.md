@@ -42,6 +42,13 @@ own code, and a worker-driven loop is woken by things the person does not see.
   below.
 - The gate reads a copy kept current by `storage.onChanged`. On a cold worker it waits for the first read before it
   answers any gated call. A gate that answers "open" while the copy loads is the bug this switch exists to prevent.
+- It has two more forms, both closed by one queue. The worker's own writes (a closed tab, a swapped id, a tab opened
+  from a covered tab, a URL change, a restored tab matched by URL) are queued in the tab event's listener, before
+  anything is awaited, and every gate waits for the queue before it reads the copy: a gate asked after the event that
+  covers a tab answers covered, never "open" for as long as the write takes. And a queued write on a cold worker runs
+  the restart match first, so an event that arrives before any gate cannot fill the copy from storage and skip the
+  match. A listener queues nothing when the copy is loaded and covers no tab and matches no URL, so with the switch
+  off a tab event reads no storage.
 - A bad value fails closed. A `privacyMode` that is present but not the switch's shape (`parsePrivacy`, sw-privacy.ts)
   reads as "all tabs", and the worker never rewrites it: it stays so until the person sets the switch. A read of
   storage that fails reads as covered, for every tab, until a read succeeds. A path that cannot wait (a stream's chunk)
@@ -66,7 +73,10 @@ own code, and a worker-driven loop is woken by things the person does not see.
      at the redirect's target). The salt is its own `chrome.storage.local` key; the URL is never stored in the clear.
   2. A NEW BROWSER SESSION is told by a marker in `chrome.storage.session`, which lives in memory and is empty after a
      restart. With no marker the worker sets it and runs the restart match; with one, it is a worker eviction or a
-     second start in the same browser session and nothing is matched.
+     second start in the same browser session and nothing is matched. A read of the marker that fails counts as a new
+     browser session (the coordinator, 2026-12-05): skipping the match would leave a restored tab uncovered. A match after a failed read
+     also keeps the entries already pending, so a session that was not new loses nothing (every entry whose id is open
+     is kept, point 5); at worst a pending entry lasts one browser session longer.
   3. The match: ONE `tabs.query` at worker start, then `tabs.onCreated` (`pendingUrl`, else `url`) and
      `tabs.onUpdated` (`url`). Every tab whose URL hashes to an entry's is covered under its id, and the entry is
      bound to it as before. Two tabs with the same URL are both covered. Measured: at a startup restore every restored
