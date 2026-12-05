@@ -335,7 +335,7 @@ function tail<E extends Preview>(ev: E, chars: number): E {
     // arguments arrive with the step, as they always did.
     const calls = "calls" in ev ? ev.calls : undefined;
     const cutCalls = calls?.some((c) => (c.args?.length ?? 0) > chars)
-        ? calls.map((c) => ((c.args?.length ?? 0) > chars ? { index: c.index, ...(c.name ? { name: c.name } : {}), chars: c.chars } : c))
+        ? calls.map((c) => ((c.args?.length ?? 0) > chars ? { index: c.index, ...(c.name ? { name: c.name } : {}), chars: c.chars, ...(c.fragments != null ? { fragments: c.fragments } : {}) } : c))
         : undefined;
     if (!elided && !cutCalls) return ev;
     const cut = (s: string): string => (s.length > chars ? `${MARK}${s.slice(-chars)}` : s);

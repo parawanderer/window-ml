@@ -1109,18 +1109,18 @@ async function streamAgentTurnCall(
     let content = "", reasoning = "";
     // OpenAI streams tool_calls as FRAGMENTS keyed by `index` (id + name + arguments-string pieces); Ollama
     // sends them WHOLE in a chunk. Accumulate both, then normalize via the format's own extractToolCalls.
-    const byIndex = new Map<number, { id?: string; name?: string; args: string }>();
+    const byIndex = new Map<number, { id?: string; name?: string; args: string; n?: number }>();
     let ollamaCalls: unknown[] | null = null;
     // The same fragments from a wire that ALSO sends the call whole (a patched Ollama's `tool_call_deltas`): shown
     // while the call is written, never run, since the whole call is the authority there.
-    const previewByIndex = new Map<number, { id?: string; name?: string; args: string }>();
+    const previewByIndex = new Map<number, { id?: string; name?: string; args: string; n?: number }>();
     /** Add one OpenAI-shaped fragment to `into`. False when it is not one (Ollama's whole call has no index). */
-    const addFragment = (into: Map<number, { id?: string; name?: string; args: string }>, tc: any): boolean => {
+    const addFragment = (into: Map<number, { id?: string; name?: string; args: string; n?: number }>, tc: any): boolean => {
         if (typeof tc?.index !== "number") return false;
         const cur = into.get(tc.index) || { args: "" };
         if (tc.id) cur.id = tc.id;
         if (tc.function?.name) cur.name = tc.function.name;
-        if (typeof tc.function?.arguments === "string") cur.args += tc.function.arguments;
+        if (typeof tc.function?.arguments === "string" && tc.function.arguments) { cur.args += tc.function.arguments; cur.n = (cur.n ?? 0) + 1; }
         into.set(tc.index, cur);
         return true;
     };
@@ -1129,7 +1129,7 @@ async function streamAgentTurnCall(
         const from = byIndex.size ? byIndex : previewByIndex;
         if (!from.size || ollamaCalls) return undefined;
         return [...from.entries()].sort((a, b) => a[0] - b[0])
-            .map(([index, v]) => ({ index, ...(v.name ? { name: v.name } : {}), args: v.args, chars: v.args.length }));
+            .map(([index, v]) => ({ index, ...(v.name ? { name: v.name } : {}), args: v.args, chars: v.args.length, fragments: v.n ?? 0 }));
     };
     let usage: TokenUsage | null = null;
     // WHAT the model is doing, moment to moment. This is the only place it is observable: the parsed chunk
