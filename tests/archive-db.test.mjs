@@ -308,3 +308,13 @@ test("one folder, one session: two rows for one folder hand it to neither, until
     assert.equal(readArchived(db, "f01d0014").folder, null);
     assert.equal(db.selectValue("SELECT count(*) FROM session_folder WHERE hash = 'f01d0014'"), 0);
 });
+
+test("one folder, one session: a folder is its root AND its name, so one name under two roots is two folders, each kept by its session", async () => {
+    const A = folderFor("f01d0015"), B = { ...A, root: "/Users/p/git/other" };   // f01d0016 shares the id6: the name fits both
+    const db = fresh();
+    await putWith(db, "f01d0015", SEPT, A);
+    await putWith(db, "f01d0016", SEPT, B);
+    await putWith(db, "f01d0015", SEPT, A);          // archived again: the give-way leaves the other root's record alone
+    assert.deepEqual(readArchived(db, "f01d0015").folder, A);
+    assert.deepEqual(readArchived(db, "f01d0016").folder, B);
+});
