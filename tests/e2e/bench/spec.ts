@@ -293,6 +293,24 @@ export interface BenchSpec<D extends Dimensions = Dimensions> {
      * were LOOKING at rather than what they did. `"never"` for a long sweep where disk beats diagnosis.
      */
     capture?: "failure" | "always" | "never";
+    /**
+     * Rerun a failed cell IN THE SAME INVOCATION, by the class of its failure (metrics.mjs `failureClass`): `transport`
+     * (the server or the network) at most this many times, unlimited when absent, after a growing wait; any other
+     * failure (a harness timeout, an error) at most `other` times, after which the cell is final and failed. Counted over
+     * the cell's attempts under one cache key, so the limit holds across resumes. Absent: a failed cell runs once per
+     * invocation and again on the next, as it always has.
+     */
+    reruns?: { transport?: number; other?: number };
+    /** a dimension whose values run SIDE BY SIDE (cells.mjs `interleave`): repeat by repeat, task by task, the first
+     *  value rotating, so a drift over a sitting falls on every value alike. The arm of a confirmatory sweep. */
+    interleave?: keyof D & string;
+    /**
+     * Run in SITTINGS with a pre-flight (sitting.mjs): before a sitting starts, the tree must be clean and at the first
+     * sitting's commit, and each selected model's digest and served sampling defaults, the sha256 of each named file and
+     * of each named text must match the earlier sittings'; else the sweep refuses to start. Each sitting's record goes to
+     * the sweep's sittings.jsonl.
+     */
+    preflight?: { files?: string[]; texts?: Record<string, string> };
     /** the axes of the matrix */
     dimensions: D;
     /** the tasks each combination is run against */
