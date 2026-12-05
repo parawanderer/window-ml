@@ -8,7 +8,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { sessionKey, type ArchiveCapability, type ModelChoice, type RuntimeCapabilities, type RuntimeInfo } from "../session/session-host";
 import { StorageBody } from "../sidebar/settings/storage-section";
-import { Stamp, cursorTipOn } from "../sidebar/ui-kit";
+import { Stamp, cursorTipOn, cursorTipPlain } from "../sidebar/ui-kit";
 import type { ChatStore } from "./chat-store";
 import { mayCommand } from "./grants";
 import { openSession } from "./nav";
@@ -70,7 +70,7 @@ function RuntimeFacts({ rt }: { rt: RuntimeInfo }) {
                 came out centre-ragged — three chips, then two, then one, each line ending somewhere else. Below the
                 label and left-aligned it reads as the list it is, like Models and Storage under it. */}
             <div class="chat-set-row stack"><div class="chat-set-label"><span>Offers</span></div>
-                <div class="rt-val rt-caps">{can.length ? can.map(([k, label, tip]) => <span key={k} class="chat-chip" tabIndex={0} {...cursorTipOn(tip)}>{label}</span>) : "Nothing this client knows"}</div></div>
+                <div class="rt-val rt-caps">{can.length ? can.map(([k, label, tip]) => <span key={k} class="chat-chip" tabIndex={0} {...cursorTipPlain(tip)}>{label}</span>) : "Nothing this client knows"}</div></div>
         </section>
     );
 }
@@ -127,7 +127,7 @@ function RuntimeModels({ store, rt }: { store: ChatStore; rt: RuntimeInfo }) {
             <h2 class="rt-h">Models{list.length ? <span class="rt-count">{list.length}</span> : null}
                 {filtered ? (
                     <span class="rt-filtered" tabIndex={0} aria-label="The model access filter is on"
-                        {...cursorTipOn(`The model access filter is on: ${filtered.hidden ? `${filtered.hidden} of this backend's models are hidden, and cannot be used from anywhere` : "every model on this backend passes it"}. It is set on that machine, in Settings → Models.`)}>ⓘ</span>
+                        {...cursorTipPlain(`The model access filter is on: ${filtered.hidden ? `${filtered.hidden} of this backend's models are hidden, and cannot be used from anywhere` : "every model on this backend passes it"}. It is set on that machine, in Settings → Models.`)}>ⓘ</span>
                 ) : null}</h2>
             {!may ? <p class="chat-set-hint rt-note">{rt.online ? "This device may not list its models." : "Offline: its models are listed when it is back."}</p>
                 : models === null ? <p class="chat-set-hint rt-note">Asking…</p>
@@ -143,7 +143,7 @@ function RuntimeModels({ store, rt }: { store: ChatStore; rt: RuntimeInfo }) {
                                         <li key={m.id}><code>{m.id}</code>
                                             {m.default ? <span class="chat-chip">default</span> : null}
                                             {m.where ? <span class={`chat-chip rt-where ${m.where}`}>{m.where}</span> : null}
-                                            {m.kinds?.length ? <span class="rt-kinds">{m.kinds.map((k, i) => <>{i ? " · " : ""}<span key={k} class={KIND_TIPS[k] ? "rt-kind" : undefined} {...(KIND_TIPS[k] ? { tabIndex: 0, ...cursorTipOn(KIND_TIPS[k]) } : {})}>{k}</span></>)}</span> : null}</li>
+                                            {m.kinds?.length ? <span class="rt-kinds">{m.kinds.map((k, i) => <>{i ? " · " : ""}<span key={k} class={KIND_TIPS[k] ? "rt-kind" : undefined} {...(KIND_TIPS[k] ? { tabIndex: 0, ...cursorTipPlain(KIND_TIPS[k]) } : {})}>{k}</span></>)}</span> : null}</li>
                                     ))}
                                     {!shown.length ? <li class="rt-none">No model matches “{q.trim()}”.</li> : null}
                                 </ul>

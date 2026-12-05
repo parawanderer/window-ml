@@ -16,7 +16,7 @@ export interface CodeLinks {
     open(url: string): void;
     /** scroll to and reveal a step (`slot` is the cited half) */
     jump(seq: number, slot?: "in" | "out"): void;
-    /** the cursor-following tip handlers for a piece of JSX (`cursorTipOn`) */
+    /** the cursor-following tip handlers for a piece of JSX (`cursorTipPlain`: a string is drawn as text) */
     tip(content: ComponentChildren): { onPointerMove?: unknown; onPointerLeave?: unknown };
 }
 

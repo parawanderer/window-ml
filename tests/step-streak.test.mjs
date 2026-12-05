@@ -362,7 +362,7 @@ test("a long tool list is what truncates: every other part of the head is kept w
     assert.match(css, /\.astreak-head > :not\(\.astreak-tools\)\s*\{[^}]*flex:\s*none;[^}]*white-space:\s*nowrap/, "count, failures and time never shrink or wrap");
     assert.match(css, /\.astreak-tools\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;[^}]*min-width:\s*0/s, "the list gives way, with an ellipsis");
     const src = readFileSync(new URL("../src/sidebar/transcript/step-streak.tsx", import.meta.url), "utf8");
-    assert.match(src, /astreak-tools" \{\.\.\.cursorTipOn\(s\.tools\.join\(", "\), \{ delayMs: \d+, onlyIf: \(el\) => el\.scrollWidth > el\.clientWidth/, "the whole list on hover, only when it was cut");
+    assert.match(src, /astreak-tools" \{\.\.\.cursorTipPlain\(s\.tools\.join\(", "\), \{ delayMs: \d+, onlyIf: \(el\) => el\.scrollWidth > el\.clientWidth/, "the whole list on hover, only when it was cut");
 });
 
 // --- the failure count is the dev view's alone ---

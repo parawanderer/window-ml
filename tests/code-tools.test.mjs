@@ -108,6 +108,32 @@ test("a landed note is drawn beside its line, and the SOURCE is untouched", asyn
     assert.deepEqual([...host.querySelectorAll(".lno")].map(e => e.textContent), ["1", "2", "3"]);
 });
 
+test("a note's links and images draw as text, and its formula still draws (ruling 163: the Explain model reads tool output)", async () => {
+    // The annotator's prompt carries 600 characters of the step's output, which a page can write, so a link in a note is
+    // the one actionable thing a hostile output could put beside the code. Links and images are off in a note; math is on.
+    reset();
+    const host = await mount(PY);
+    host.querySelector(".code-tool").click();
+    await tick();
+    const notes = [
+        { line: 1, note: "see [the docs](https://evil.example/login) or https://evil.example/raw" },
+        { line: 2, note: "open [settings](window-ml:settings/server) ![x](https://evil.example/p.png)" },
+        { line: 3, note: "sums $\\sum_i x_i$ over the range" },
+    ];
+    sent[0].cb({ data: JSON.stringify({ notes }) });
+    await tick();
+    const drawn = [...host.querySelectorAll(".lnote")];
+    assert.equal(drawn.length, 3);
+    for (const el of drawn) {
+        assert.equal(el.querySelector("a, img, button, .md-link, .md-addr"), null, el.innerHTML);
+    }
+    assert.match(drawn[0].textContent, /\[the docs\]\(https:\/\/evil\.example\/login\)/, "a link reads as its text");
+    assert.match(drawn[0].textContent, /https:\/\/evil\.example\/raw/, "a bare URL reads as text");
+    assert.match(drawn[1].textContent, /\[settings\]\(window-ml:settings\/server\)/);
+    assert.match(drawn[1].textContent, /!\[x\]\(https:\/\/evil\.example\/p\.png\)/, "an image reads as its text");
+    assert.ok(drawn[2].querySelector(".katex"), "a formula still draws");
+});
+
 test("notes hide and come back WITHOUT a second call", async () => {
     reset();
     summaries.codeNotes.set(KEY, [{ line: 1, note: "imports numpy" }]);
