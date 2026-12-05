@@ -5,7 +5,9 @@
 // This module only shapes what Node's callers expect: paths resolved lexically under one root, Node's argument forms,
 // `Stats`, `Dirent`, `FileHandle`, and errors with Node's `code`, `syscall` and `path`. It decides nothing about access:
 // the reader checks every path and the worker every op, so a script that reaches the channel without this module gets
-// nothing more. Every byte it reads was masked inside the reader's read (secret-mask.ts), text and binary alike.
+// nothing more. To the model it is a file system with unusual permissions (FILE_ATTACHMENTS.md, "The principle"): a
+// refusal of a file-system operation is the errno a file system gives, with the path; ERR_ML_FS_UNSUPPORTED is kept
+// for a form of the JS binding this one lacks (a `*Sync` member, a callback, a write stream, an encoding). Every byte it reads was masked inside the reader's read (secret-mask.ts), text and binary alike.
 // The write members reject with EROFS until the write side lands (slice 3), as the reader does.
 
 /** The reader's read ops: the only ones the worker forwards (iso-channel.ts) and the offscreen document serves (fs-serve.ts). */
@@ -25,8 +27,15 @@ export const ML_FS_READ_MAX = 512 * 1024;
 /** The most entries a recursive `readdir` lists before it refuses: a bound on one call's work, far past any real tree. */
 export const ML_FS_READDIR_MAX = 100_000;
 
-/** The root every path resolves under, as `realpath` and error texts give it. */
-const ROOT = "/files";
+/**
+ * The roots under `/` a path may name (FILE_ATTACHMENTS.md, "The principle" and "`/shared/packages/`"): `files`, the
+ * session's files, which the reader serves. Anything else under `/` is ENOENT. The packages lane adds `shared` here
+ * when it serves it; `tests/ml-fs.test.mjs` holds the row that a root added leaves the existing roots' paths as they were.
+ */
+export const ML_FS_ROOTS: readonly string[] = Object.freeze(["files"]);
+
+/** The working directory, where a relative path resolves: the agent's own folder, as in a Python cell. */
+export const ML_FS_CWD = "/files/agent";
 
 /** One directory page, as the reader pages them (ranged-reader.ts `DIR_PAGE_MAX`). */
 const PAGE = 500;
@@ -49,11 +58,19 @@ const CONSTANTS = Object.freeze({ F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1, O_RDONLY: 
 const UNSUPPORTED: Record<string, string> = {
     createWriteStream: "use open() with handle.write()",
     watch: "nothing watches the session's files", watchFile: "nothing watches the session's files", unwatchFile: "nothing watches the session's files",
-    chmod: "the session's files have no modes", chown: "the session's files have no owners", lchown: "the session's files have no owners",
-    utimes: "the session's files keep their own times", lutimes: "the session's files keep their own times", fchmod: "the session's files have no modes",
-    symlink: "the session's files have no links", link: "the session's files have no links", readlink: "the session's files have no links",
+    fchmod: "fs/promises has no fchmod",
     mkdtemp: "make a folder under /files/agent with mkdir", statfs: "the quota is the filesQuotaMB setting",
 };
+
+/**
+ * The members that set a file's mode or times, each by Node's syscall name: on a writable node they succeed and change
+ * nothing (a file system without modes, as the Python mount's `os.chmod`, so `shutil.copy` works in both); on a
+ * read-only one, EROFS.
+ */
+const NOOP_ATTR_OPS: Record<string, string> = { chmod: "chmod", utimes: "utime", lutimes: "lutime" };
+
+/** The members that set a file's owner: EPERM, or EROFS on a read-only node. */
+const OWNER_OPS: Record<string, string> = { chown: "chown", lchown: "lchown" };
 
 /** The write members, each rejected with EROFS under Node's syscall name until the write side lands. */
 const WRITES: Record<string, string> = {
@@ -61,20 +78,22 @@ const WRITES: Record<string, string> = {
     rename: "rename", copyFile: "copyfile", cp: "cp",
 };
 
-/** An `Error` shaped as Node's: `code`, `syscall` and, when the call named one, `path`. */
-type NodeError = Error & { code: string; syscall?: string; path?: string };
+/** An `Error` shaped as Node's: `code`, `syscall` and, when the call named them, `path` and `dest`. */
+type NodeError = Error & { code: string; syscall?: string; path?: string; dest?: string };
 
 /**
  * A Node-shaped error. The message is Node's form, built here from the code: never a text the channel sent.
  * @param code the error code
  * @param syscall the call, as Node names it
  * @param path the path as the caller wrote it, if any
+ * @param dest a two-path call's second path (`link`, `symlink`), as Node's `dest`
  */
-function nodeError(code: string, syscall: string, path?: string): NodeError {
-    const e = new Error(`${code}: ${DESC[code] ?? DESC.EIO}, ${syscall}${path === undefined ? "" : ` '${path}'`}`) as NodeError;
+function nodeError(code: string, syscall: string, path?: string, dest?: string): NodeError {
+    const e = new Error(`${code}: ${DESC[code] ?? DESC.EIO}, ${syscall}${path === undefined ? "" : ` '${path}'`}${dest === undefined ? "" : ` -> '${dest}'`}`) as NodeError;
     e.code = code;
     e.syscall = syscall;
     if (path !== undefined) e.path = path;
+    if (dest !== undefined) e.dest = dest;
     return e;
 }
 
@@ -106,20 +125,34 @@ function pathArg(p: unknown): string {
     return p;
 }
 
+/** Where a path lands: `/` itself, a path under one of the roots, or nothing (ENOENT, whatever else the caller hoped for). */
+export type FsTarget =
+    | { root: "/"; rel: ""; dirOnly: boolean }
+    | { root: string; rel: string; dirOnly: boolean }
+    | { root: null; rel: ""; dirOnly: boolean };
+
 /**
- * Resolve a path under the one root: relative against `/files/`, `..` lexically and stopping at the root, and `/files/x`
- * the same file as `/x`.
+ * Resolve a path as a file system does: relative against the working directory (`/files/agent`), `.` and empty segments
+ * dropped, `..` lexically and stopping at `/`. An absolute path names a root's contents only when its first segment is
+ * one of `roots` exactly: `/x`, `/filesx` and `/etc/passwd` name nothing, nor does the empty path.
  * @param p the path as given
- * @returns the reader's session-relative path, and whether it ended in a slash (which a file does not satisfy)
+ * @param roots the roots `/` holds (the seam: {@link ML_FS_ROOTS})
+ * @returns the root (`"/"` for `/` itself, null for nothing), the path under it, and whether it ended in a slash (which a
+ *   file does not satisfy)
  */
-export function resolveFsPath(p: string): { rel: string; dirOnly: boolean } {
+export function resolveFsPath(p: string, roots: readonly string[] = ML_FS_ROOTS): FsTarget {
+    // An empty path names nothing, as Node's (ENOENT): it is not the working directory.
+    if (p === "") return { root: null, rel: "", dirOnly: false };
     const segs: string[] = [];
-    for (const s of (p.startsWith("/") ? p : `${ROOT}/${p}`).split("/")) {
+    for (const s of (p.startsWith("/") ? p : `${ML_FS_CWD}/${p}`).split("/")) {
         if (s === "" || s === ".") continue;
         if (s === "..") segs.pop(); else segs.push(s);
     }
-    if (segs[0] === "files") segs.shift();
-    return { rel: segs.join("/"), dirOnly: /\/\.?$/.test(p) && p !== "/" };
+    const dirOnly = /\/\.?$/.test(p) && p !== "/";
+    if (!segs.length) return { root: "/", rel: "", dirOnly };
+    const [top, ...rest] = segs;
+    if (!roots.includes(top)) return { root: null, rel: "", dirOnly };
+    return { root: top, rel: rest.join("/"), dirOnly };
 }
 
 /** The encoding an options argument names, or null for bytes; refuses one this API does not decode. */
@@ -223,16 +256,61 @@ export function mlFs(call: FsTransport): Record<string, unknown> {
         try { return await call(op, args) as T; } catch (e) { throw asNodeError(e, syscall, path); }
     };
 
+    /**
+     * The reader's path for `given`, or null for `/` itself; a path under no root is ENOENT for `syscall`, the same
+     * answer a missing file gets. Only `files` is served today: a root the packages lane adds is served here too.
+     */
+    const locate = (given: string, syscall: string): { rel: string | null; dirOnly: boolean } => {
+        const t = resolveFsPath(given);
+        if (t.root === "/") return { rel: null, dirOnly: t.dirOnly };
+        if (t.root !== "files") throw nodeError("ENOENT", syscall, given);
+        return { rel: t.rel, dirOnly: t.dirOnly };
+    };
+
+    /** `/` itself: a read-only folder holding the roots, its times those of `/files`. */
+    const topStat = async (syscall: string, given: string): Promise<ReaderStat> =>
+        ({ ...(await ask<ReaderStat>("stat", [""], syscall, given)), kind: "dir", size: 0, readonly: true });
+
     /** stat one resolved path; a trailing slash on a file is ENOTDIR, as Node's. */
     const statOf = async (given: string, syscall: string): Promise<ReaderStat> => {
-        const { rel, dirOnly } = resolveFsPath(given);
-        const s = await ask<ReaderStat>("stat", [rel], syscall, given);
+        const { rel, dirOnly } = locate(given, syscall);
+        const s = rel === null ? await topStat(syscall, given) : await ask<ReaderStat>("stat", [rel], syscall, given);
         if (dirOnly && s.kind !== "dir") throw nodeError("ENOTDIR", syscall, given);
         return s;
     };
 
-    /** Every entry of one directory, page by page. */
-    const listAll = async (rel: string, given: string): Promise<Array<{ name: string } & ReaderStat>> => {
+    /** The code a call rejected with, or null when it resolved; a failure with no file-system code is thrown on. */
+    const codeOf = async (p: Promise<unknown>): Promise<string | null> => {
+        try { await p; return null; } catch (e) {
+            const c = (e as NodeError)?.code;
+            if (typeof c === "string" && c in DESC) return c;
+            throw e;
+        }
+    };
+
+    /**
+     * What making a link at `given` answers on a file system that has none: EEXIST when something is there, the parent's
+     * error when it is missing or a file, EROFS in a read-only folder, else EPERM (as the Python mount answers a link).
+     */
+    const linkRefusal = async (given: string, syscall: string): Promise<string> => {
+        const here = await codeOf(statOf(given, syscall));
+        if (here === null) return "EEXIST";
+        const t = resolveFsPath(given);
+        if (t.root === null) return "ENOENT";
+        const parent = t.root === "/" || !t.rel ? "/" : `/${t.root}/${t.rel.split("/").slice(0, -1).join("/")}`;
+        let ps: ReaderStat;
+        try { ps = await statOf(parent, syscall); } catch (e) {
+            const c = (e as NodeError)?.code;
+            if (typeof c === "string" && c in DESC) return c;
+            throw e;
+        }
+        if (ps.kind !== "dir") return "ENOTDIR";
+        return ps.readonly ? "EROFS" : "EPERM";
+    };
+
+    /** Every entry of one directory, page by page; `null` is `/` itself, which lists the roots. */
+    const listAll = async (rel: string | null, given: string): Promise<Array<{ name: string } & ReaderStat>> => {
+        if (rel === null) return [{ name: "files", ...(await ask<ReaderStat>("stat", [""], "scandir", given)) }];
         const out: Array<{ name: string } & ReaderStat> = [];
         let cursor: string | undefined;
         do {
@@ -357,13 +435,14 @@ export function mlFs(call: FsTransport): Record<string, unknown> {
         async [Symbol.asyncDispose](): Promise<void> { await this.close(); }
     }
 
-    /** Node's `Dir`, paging the reader's listing. */
+    /** Node's `Dir`, paging the reader's listing; `rel` null is `/`, whose few roots are one page. */
     class Dir {
         readonly path: string;
-        #rel: string; #page: Array<{ name: string } & ReaderStat> = []; #next: string | undefined; #started = false; #closed = false;
-        constructor(given: string, rel: string) { this.path = given; this.#rel = rel; }
+        #rel: string | null; #page: Array<{ name: string } & ReaderStat> = []; #next: string | undefined; #started = false; #closed = false;
+        constructor(given: string, rel: string | null) { this.path = given; this.#rel = rel; }
         async read(): Promise<Dirent | null> {
             if (this.#closed) throw codeError("ERR_DIR_CLOSED", "Directory handle was closed");
+            if (this.#rel === null && !this.#started) { this.#page = await listAll(null, this.path); this.#started = true; }
             while (!this.#page.length && (!this.#started || this.#next)) {
                 const page = await ask<{ entries: Array<{ name: string } & ReaderStat>; next?: string }>("opendir", [this.#rel, { limit: PAGE, ...(this.#next ? { cursor: this.#next } : {}) }], "opendir", this.path);
                 this.#started = true; this.#page = page.entries; this.#next = page.next;
@@ -384,7 +463,9 @@ export function mlFs(call: FsTransport): Record<string, unknown> {
     async function open(path: unknown, flags: unknown = "r"): Promise<FileHandle> {
         const given = pathArg(path);
         if (flags !== "r" && flags !== 0 && flags !== undefined) throw nodeError("EROFS", "open", given);
-        const { rel, dirOnly } = resolveFsPath(given);
+        const { rel, dirOnly } = locate(given, "open");
+        // `/` opens as a folder does; reading it is EISDIR.
+        if (rel === null) return new FileHandle(-1, 0, true);
         let o: { fd: number; size: number };
         try { o = await call("open", [rel]) as { fd: number; size: number }; } catch (e) {
             // A folder opens, as Node's does; reading it is EISDIR.
@@ -456,16 +537,17 @@ export function mlFs(call: FsTransport): Record<string, unknown> {
             const given = pathArg(path);
             const o = (typeof options === "string" ? { encoding: options } : options ?? {}) as { withFileTypes?: boolean; recursive?: boolean; encoding?: unknown };
             if (o.encoding !== undefined && o.encoding !== null && o.encoding !== "buffer") encodingOf(o.encoding);
-            const { rel } = resolveFsPath(given);
-            const s = await ask<ReaderStat>("stat", [rel], "scandir", given);
+            const { rel } = locate(given, "scandir");
+            const s = await statOf(given, "scandir");
             if (s.kind !== "dir") throw nodeError("ENOTDIR", "scandir", given);
             const out: Array<string | Dirent> = [];
-            const walk = async (r: string, shown: string, prefix: string) => {
+            const walk = async (r: string | null, shown: string, prefix: string) => {
                 for (const e of await listAll(r, given)) {
                     const isDir = e.kind === "dir";
                     out.push(o.withFileTypes ? new Dirent(e.name, shown, isDir) : prefix + e.name);
                     if (out.length > ML_FS_READDIR_MAX) throw codeError("ERR_ML_FS_TOO_MANY", `ml.fs: more than ${ML_FS_READDIR_MAX.toLocaleString("en-US")} entries under '${given}'; list a smaller folder, or page it with opendir().`);
-                    if (o.recursive && isDir) await walk(r ? `${r}/${e.name}` : e.name, joinPath(shown, e.name), `${prefix}${e.name}/`);
+                    // Under `/`, the one root listed (`files`) is the reader's own root, "".
+                    if (o.recursive && isDir) await walk(r === null ? "" : r ? `${r}/${e.name}` : e.name, joinPath(shown, e.name), `${prefix}${e.name}/`);
                 }
             };
             await walk(rel, given, "");
@@ -473,8 +555,8 @@ export function mlFs(call: FsTransport): Record<string, unknown> {
         },
         async opendir(path: unknown) {
             const given = pathArg(path);
-            const { rel } = resolveFsPath(given);
-            const s = await ask<ReaderStat>("stat", [rel], "opendir", given);
+            const { rel } = locate(given, "opendir");
+            const s = await statOf(given, "opendir");
             if (s.kind !== "dir") throw nodeError("ENOTDIR", "opendir", given);
             return new Dir(given, rel);
         },
@@ -489,12 +571,40 @@ export function mlFs(call: FsTransport): Record<string, unknown> {
         },
         async realpath(path: unknown) {
             const given = pathArg(path);
-            const { rel } = resolveFsPath(given);
+            const { rel } = locate(given, "realpath");
             await statOf(given, "realpath");
-            return rel ? `${ROOT}/${rel}` : ROOT;
+            return rel === null ? "/" : rel ? `/files/${rel}` : "/files";
+        },
+        /** A file system with no links: an existing path is not one (EINVAL, as Node's on a regular file). */
+        async readlink(path: unknown) {
+            const given = pathArg(path);
+            await statOf(given, "readlink");
+            throw nodeError("EINVAL", "readlink", given);
+        },
+        async symlink(target: unknown, path: unknown) {
+            const t = pathArg(target), given = pathArg(path);
+            throw nodeError(await linkRefusal(given, "symlink"), "symlink", t, given);
+        },
+        async link(existing: unknown, path: unknown) {
+            const from = pathArg(existing), given = pathArg(path);
+            const there = await codeOf(statOf(from, "link"));
+            throw nodeError(there ?? await linkRefusal(given, "link"), "link", from, given);
         },
         open: (path: unknown, flags?: unknown) => open(path, flags),
     };
+    // A mode or times: nothing to change on a writable node, EROFS on a read-only one. An owner: EPERM, or EROFS on a
+    // read-only node. A missing path is ENOENT first, as Node's.
+    for (const [name, syscall] of Object.entries(NOOP_ATTR_OPS))
+        members[name] = async (path: unknown) => {
+            const given = pathArg(path);
+            if ((await statOf(given, syscall)).readonly) throw nodeError("EROFS", syscall, given);
+        };
+    for (const [name, syscall] of Object.entries(OWNER_OPS))
+        members[name] = async (path: unknown) => {
+            const given = pathArg(path);
+            const s = await statOf(given, syscall);
+            throw nodeError(s.readonly ? "EROFS" : "EPERM", syscall, given);
+        };
     for (const [name, syscall] of Object.entries(WRITES))
         members[name] = async (path: unknown) => { throw nodeError("EROFS", syscall, typeof path === "string" ? path : undefined); };
 

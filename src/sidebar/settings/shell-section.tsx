@@ -75,8 +75,10 @@ export function ShellSectionBody({ c, setField, initial, platform: givenPlatform
     // Offered until a host has answered (this worker's last hello, else any earlier one in this profile); not before the
     // first measurement, so a person with a working host never sees it flash.
     const missing = !!status && !status.ready && !(status.hostAnswers ?? status.hostSeen);
-    // An answering host that is behind the pin gets the same line as an update; both versions are the worker's parsed forms.
-    const update = !missing && status?.hostOutdated && status.hostVersion && status.pinnedHostVersion ? { installed: status.hostVersion, pinned: status.pinnedHostVersion } : undefined;
+    // A host behind the pin gets the same line as an update; both versions are the worker's parsed forms. One that no longer
+    // answers (`silent`: a host from before 0.12 is registered under the old name, which this build does not ask for) is
+    // still an update, never "no host": the person has one, and the line replaces it.
+    const update = status?.hostOutdated && status.hostVersion && status.pinnedHostVersion ? { installed: status.hostVersion, pinned: status.pinnedHostVersion, ...(missing ? { silent: true } : {}) } : undefined;
     const install: HostInstall | null = (missing || update) && platform ? hostInstall(platform, id) : null;
     return (
         <>

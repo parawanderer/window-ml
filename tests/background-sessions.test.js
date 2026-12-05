@@ -438,6 +438,33 @@ test("an unarchived session comes back with no tab id: an archive has no live ta
     assert.equal(rows().get("arch0042").page.url, "https://example.com/42");
 });
 
+test("an archived session moves with its own folder, and comes back with it only when it is that session's", T, async () => {
+    const now = Date.now();
+    const summary = (hash) => ({ id: { runtime: "local", hash }, kind: "agent", status: "done", createdTs: now, lastTs: now, pendingApprovals: 0, saved: true });
+    const ws = "/Users/p/git/proj";
+    // arch0043's archive row (a month file edited by something else) names arch0044's folder; arch0045's summary
+    // carries another id than the key it was read under.
+    const held = {
+        arch0042: { summary: summary("arch0042"), events: [start("arch0042")], history: null, folder: { root: ws, name: "2026-11-20-q3-arch00" } },
+        arch0043: { summary: summary("arch0043"), events: [start("arch0043")], history: null, folder: { root: ws, name: "2026-11-20-q3-9f00aa" } },
+        arch0045: { summary: summary("f00d0045"), events: [start("f00d0045")], history: null, folder: { root: ws, name: "2026-11-20-q3-arch00" } },
+    };
+    const { IDBFactory } = require("fake-indexeddb");
+    const idb = new IDBFactory();
+    const bg = loadBackground({
+        config: { ...config, sessionArchive: true }, indexedDB: idb,
+        onArchiveOp: async (msg) => (msg.op === "read" ? { ok: true, result: held[msg.args?.hash] ?? null } : { ok: true, result: msg.op === "list" ? [] : null }),
+    });
+    const { port, rows } = openPage(bg);
+    for (let i = 0; i < 20; i++) await flush();
+    for (const [i, h] of ["arch0042", "arch0043", "arch0045"].entries()) port.send({ type: "cmd", id: 20 + i, command: { type: "session.unarchive", session: { runtime: "local", hash: h } } });
+    for (let i = 0; i < 100 && !(rows().has("arch0042") && rows().has("arch0043") && rows().has("f00d0045")); i++) await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 20; i++) await flush();
+    assert.deepEqual((await storedRow(idb, "arch0042")).folder, { root: ws, name: "2026-11-20-q3-arch00" });
+    assert.equal((await storedRow(idb, "arch0043")).folder, undefined, "another session's folder is not taken");
+    assert.equal((await storedRow(idb, "f00d0045")).folder, undefined, "checked against the id the row is kept under");
+});
+
 test("every command the contract defines reaches the handler through the port", T, async () => {
     // The port kept its own list of known commands, which went stale: slice 5's commands were built and tested in the
     // handler and answered `unsupported` from here, which is the only way the chat page reaches them.

@@ -23,7 +23,8 @@ import { rev, view, sessionMap, outMaxH, showOutTimes, focusMode, lsSet, BENCH_C
 import { poolColor } from "../palette";
 import { timeForOffset, alignedMarks, elideHour, hhmmss, hhmmssms, fmtDelta, fmtDur, hourNow, armHourTick, dayBreaks } from "../timestamps";
 import { markdown, truncate, pretty, highlight } from "../format";
-import { codeNotes, notesState, notesHidden, fetchLineNotes, toggleLineNotes } from "./summaries";
+import { codeNotes, notesState, notesHidden, fetchLineNotes, toggleLineNotes, LocalAddressLine } from "./summaries";
+import { localHostOf } from "../../local-address";
 import { Prose } from "./prose";
 import { JsonNode, JT_CUT, JT_SEEN } from "./json-tree";
 import { parseLooseJson } from "../../json-repair";
@@ -1990,6 +1991,8 @@ export function RenderPanel({ d, marks, live, failLine, ranMs, ranSince, ctx, li
             if (d.selector) return <RenderElements items={[{ path: d.selector, ...(d.target ? { text: d.target } : {}) }]} />;
             if (d.target) {
                 const target = d.target;
+                // A fetch's URL, which after the call is the one the answer came from, a redirect's included.
+                const local = d.verb === "fetch" ? localHostOf(target) : null;
                 return (
                     <div class="r-action">
                         <div>
@@ -2002,6 +2005,7 @@ export function RenderPanel({ d, marks, live, failLine, ranMs, ranSince, ctx, li
                                 ])}>{target}</span>
                             {d.note ? <span class="r-action-note"> · {d.note}</span> : null}
                         </div>
+                        {local ? <LocalAddressLine host={local} /> : null}
                         {/* The Markdown ladder — which URL these bytes actually came from, and whether the
                             Markdown is the site's own or ours. Absent unless negotiation ran. */}
                         {d.attempts?.length ? <FetchLadder attempts={d.attempts} resolvedBy={d.resolvedBy} /> : null}

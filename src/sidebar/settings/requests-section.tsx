@@ -62,7 +62,7 @@ function SelfApprovalConfirm({ r, onDecide }: { r: WaitingRequest; onDecide: (an
     return (
         <div class="set-note req-confirm" role="alertdialog" aria-label={`${r.origin} wants to approve its own actions.`}>
             <b>{r.origin} wants to approve its own actions.</b>
-            <div>If you allow this, the site can run code, click and type on your behalf, run Python with network access, and fetch pages using your logins, without asking you each time. Only allow this for a site you control or fully trust.</div>
+            <div>If you allow this, the site can run code, click and type on your behalf, run Python with network access, fetch pages using your logins, and reach addresses on your machine and local network, without asking you each time. Only allow this for a site you control or fully trust.</div>
             {r.reason ? <div class="req-says">{`The site says: “${r.reason}”`}</div> : null}
             <div class="perm-add">
                 <button class="test-btn req-deny" onClick={() => onDecide("deny")}>Deny</button>

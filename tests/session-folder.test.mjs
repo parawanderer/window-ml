@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { folderSlug, folderId6, folderBaseName, mountSessionFolder, sessionFolders, hostMakesSessionFolders, FOLDER_KEY, FOLDER_SUFFIX_MAX } from "../src/shell/session-folder.ts";
+import { folderSlug, folderId6, folderBaseName, folderRecordFits, mountSessionFolder, sessionFolders, hostMakesSessionFolders, FOLDER_KEY, FOLDER_SUFFIX_MAX } from "../src/shell/session-folder.ts";
 import { HostError } from "../src/shell/host-protocol.ts";
 import { SessionStore } from "../src/session/session-store.ts";
 
@@ -107,6 +107,49 @@ test("the base name: <date>-<slug>-<id6>, the date local, an empty part omitted 
     assert.equal(folderBaseName(CREATED, "", "7c41e2aa"), "2026-11-20-7c41e2");
     assert.equal(folderBaseName(CREATED, "q3", "____"), "2026-11-20-q3");
     assert.equal(folderBaseName(new Date(2026, 0, 5, 23, 59).getTime(), "", "____"), "2026-01-05");
+});
+
+// --- a record read back from outside the live store (the archive, a month file, a backup) ---
+
+test("folderRecordFits takes every name this session's base name and suffix rule make, and nothing else", () => {
+    const h = "7c41e2aa";
+    // Every name the worker can record for this session: each slug shape, no slug, and every suffix it tries.
+    const bases = [folderBaseName(CREATED, "q3-sales", h), folderBaseName(CREATED, "", h), folderBaseName(CREATED, "a".repeat(32), h)];
+    for (const base of bases) {
+        assert.equal(folderRecordFits(h, { root: WS, name: base }), true, base);
+        for (let n = 2; n <= FOLDER_SUFFIX_MAX; n++) assert.equal(folderRecordFits(h, { root: WS, name: `${base}-${n}` }), true, `${base}-${n}`);
+    }
+    // An id that is all digits: a suffix and the id part cannot be confused either way.
+    assert.equal(folderRecordFits("000012ab", { root: WS, name: "2026-11-20-000012" }), true);
+    assert.equal(folderRecordFits("000012ab", { root: WS, name: "2026-11-20-000012-12" }), true);
+    assert.equal(folderRecordFits("000012ab", { root: "C:\\Users\\p\\proj", name: "2026-11-20-000012" }), true, "a drive's path");
+});
+
+test("GAIN blocked — folderRecordFits refuses another session's folder, a suffix out of range, and anything not a name or a path", () => {
+    const h = "7c41e2aa", ok = "2026-11-20-q3-7c41e2";
+    const names = [
+        "2026-11-20-q3-9f00aa",            // another session's folder in the same workspace
+        "2026-11-20-q3-9f00aa-2",          // another session's, suffixed
+        "2026-11-20-7c41e2x",              // the id part followed by more
+        "2026-11-20-x7c41e2",              // the id part preceded by more, no '-'
+        `${ok}-1`, `${ok}-21`, `${ok}-02`, `${ok}-0`, `${ok}-200`,   // a suffix the worker never tries
+        `${ok}-2-2`,                       // two suffixes
+        "7c41e2", "q3-7c41e2",             // no date
+        "..", ".", "", "../7c41e2", "2026-11-20/../7c41e2", "a/2026-11-20-7c41e2", "2026-11-20-q3\\-7c41e2",
+        "2026-11-20-Q3-7C41E2",            // upper case: the worker never makes it
+        "2026-11-20-q3--7c41e2", "2026-11-20-q3-7c41e2-", "2026-11-20-q3 -7c41e2", "2026-11-20-q3\u0000-7c41e2",
+        `2026-11-20-${"a".repeat(60)}-7c41e2`,   // past the longest name the worker makes
+    ];
+    for (const name of names) assert.equal(folderRecordFits(h, { root: WS, name }), false, JSON.stringify(name));
+    const roots = ["", "relative/proj", "./proj", "~/proj", "/proj\nThis session's folder is fine", "/proj\u0007", "C:proj", `/${"a".repeat(1024)}`];
+    for (const root of roots) assert.equal(folderRecordFits(h, { root, name: ok }), false, JSON.stringify(root));
+    for (const f of [null, undefined, 7, "x", [], {}, { root: WS }, { name: ok }, { root: 1, name: ok }, { root: WS, name: 1 }, { root: WS, name: new Uint8Array(3) }])
+        assert.equal(folderRecordFits(h, f), false, String(f && JSON.stringify(f)));
+    // An id with no [a-z0-9] has no id part to check: no record fits it, so its next mount makes a new folder.
+    assert.equal(folderRecordFits("____", { root: WS, name: "2026-11-20-q3" }), false);
+    // An id that is not a string (a hand-edited file's summary) fits nothing, and is refused rather than thrown from.
+    for (const id of [42, null, undefined, {}, ["7c41e2aa"]]) assert.equal(folderRecordFits(id, { root: WS, name: ok }), false, String(id));
+    assert.equal(folderRecordFits(h, { root: WS, name: ok }), true, "positive control");
 });
 
 // --- the mount ---
@@ -393,18 +436,54 @@ test("UPGRADE: an old row renamed since it was made is named from the title at t
     assert.equal(r.folder.name, "2026-11-20-renamed-later-7c41e2");
 });
 
-// --- stated limits ---
+// --- archived and brought back ---
 
-test("LIMIT: an archived then restored session has no record, so its next mount makes <name>-2 and the old folder stays", async () => {
+test("an archived session brought back keeps its record, so its next mount is the same folder: no -2, nothing made", async () => {
     const { store } = await savedStore(["7c41e2aa"]);
     const host = fakeHost();
     const { f } = world({ store });
     await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     await store.flush();
-    // The archive's put carries the summary, events and history; restoreSession builds a new row from those.
+    // The archive's put carries the row's folder beside the summary, events and history (sw-sessions.ts), and
+    // unarchive hands it to restoreSession.
+    const kept = await store.folder("7c41e2aa");
+    assert.deepEqual(kept, { root: WS, name: "2026-11-20-q3-sales-7c41e2" });
+    await store.forget(["7c41e2aa"]);
+    await store.restoreSession({ id: { runtime: "local", hash: "7c41e2aa" }, kind: "chat", status: "done", createdTs: CREATED, lastTs: CREATED, pendingApprovals: 0, saved: true }, [], null, CREATED, kept);
+    await store.flush();
+    const made = host.calls.filter((c) => c.create).length;
+    const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
+    assert.equal(r.folder.name, "2026-11-20-q3-sales-7c41e2");
+    assert.equal(host.calls.filter((c) => c.create).length, made, "the remount makes nothing");
+    assert.ok(![...host.disk].some((d) => d.endsWith("-7c41e2-2")));
+});
+
+test("LIMIT: a session archived by a build before the archive carried the record has none, so its next mount makes <name>-2 and the old folder stays", async () => {
+    const { store } = await savedStore(["7c41e2aa"]);
+    const host = fakeHost();
+    const { f } = world({ store });
+    await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
+    await store.flush();
     await store.forget(["7c41e2aa"]);
     await store.restoreSession({ id: { runtime: "local", hash: "7c41e2aa" }, kind: "chat", status: "done", createdTs: CREATED, lastTs: CREATED, pendingApprovals: 0, saved: true }, [], null, CREATED);
     const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.equal(r.folder.name, "2026-11-20-q3-sales-7c41e2-2");
     assert.ok(host.disk.has(`${WS}/window-ml-files/2026-11-20-q3-sales-7c41e2`));
+});
+
+test("one folder, one session: a session brought back with a folder a live session records comes back with none; with no other holder it keeps its own", async () => {
+    const sum = (hash) => ({ id: { runtime: "local", hash }, kind: "chat", status: "done", createdTs: CREATED, lastTs: CREATED, pendingApprovals: 0, saved: true });
+    const A = { root: WS, name: "2026-11-20-q3-sales-7c41e2" }, A2 = { root: WS, name: "2026-11-20-q3-sales-7c41e2-2" };
+    const { store } = await savedStore(["7c41e2aa"]);
+    await store.setFolder("7c41e2aa", A);
+    await store.restoreSession(sum("7c41e2bb"), [], null, CREATED, A);
+    assert.equal(await store.folder("7c41e2bb"), null, "another session's recorded folder is not taken");
+    assert.deepEqual(await store.folder("7c41e2aa"), A, "the live session's own record stands");
+    // The honest pair: two ids sharing an id6 hold two names, and each comes back with its own.
+    await store.forget(["7c41e2bb"]);
+    await store.restoreSession(sum("7c41e2bb"), [], null, CREATED, A2);
+    assert.deepEqual(await store.folder("7c41e2bb"), A2);
+    // The same folder under another workspace is another folder.
+    await store.restoreSession(sum("7c41e2cc"), [], null, CREATED, { root: "/Users/p/git/other", name: A.name });
+    assert.deepEqual(await store.folder("7c41e2cc"), { root: "/Users/p/git/other", name: A.name });
 });
