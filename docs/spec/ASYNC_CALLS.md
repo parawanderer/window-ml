@@ -8,8 +8,8 @@ a page change (#1751, bf6c7f3e); rule 4b slices A to D: a task outlives its turn
 table and the cap setting (#1854, 43f88825), a finished task starts a turn (#1929, a9bca8b2), the lifetimes in the
 prompt (#1942, 642b4691), and slice E, the HUD task mark (#2082); the chat page's no-tab state and task mark; the
 release of a run whose tab closed (points 1 to 7, the last #2232); and pieces 1 and 3 of the sign-in flow, a running task's
-tail gets a pointer and the worked example in `agent_api_docs` (2026-12-02). How each works: [`docs/dev/async-calls.md`](../dev/async-calls.md). Not built: mode 1
-on `exec` and on a fetch, modes 2 and 3, the task list and its cancel, and piece 2 of the sign-in flow
+tail gets a pointer and the worked example in `agent_api_docs` (2026-12-02); mode 1 on a worker-built run's isolated `exec` (#2263, "Mode 1 on `exec`"). How each works: [`docs/dev/async-calls.md`](../dev/async-calls.md). Not built: mode 1
+on a fetch, modes 2 and 3, the task list and its cancel, and piece 2 of the sign-in flow
 ("A detached call that asks the person to sign in"). This is the one place the design lives. The memories, the
 open-topics map and the specs that touch a piece of it point here, and a build of any mode starts from this file.
 
@@ -169,9 +169,8 @@ inbox at the next turn boundary, as a steer does, labelled with the id.
      BETWEEN STEPS (shape (b), open) would re-key the inbox, so a runtime-bound task's result reaches the run on its
      new tab and never the old one. A same-tab navigation keeps the tab id and needs no re-key.
 
-   Today no page-bound task exists (only `ml.sh` and `python_exec` detach, and mode 2 is unbuilt), so the rule changes
-   nothing that runs now. It must hold before a detached `exec` or a DOM subscription is built, and each of those PRs
-   carries its red-team row: a task cancelled by a page change is reported, and never resolves against the new page.
+   The first page-bound task is a detached `exec` (built 2026-12-03, "Mode 1 on `exec`" below); mode 2 is unbuilt. It holds for the detached `exec`, whose PR carried its red-team row (tests/redteam-exec-mode1.test.mjs), and must hold
+   before a DOM subscription is built, whose PR carries the same row: a task cancelled by a page change is reported, and never resolves against the new page.
    **4b. A detached task survives the end of its turn.** RULED 2026-11-12 (Shane: "that is what a user expects of
    background tasks"; the coordinator's text with the async lane's additions). BUILT 2026-11-13 in part (the async
    lane, slices A and B): `settle` calls `closeTurnTasks` and leaves tasks running; `endTasks` runs at session release and
@@ -346,6 +345,61 @@ inbox at the next turn boundary, as a steer does, labelled with the id.
    inspects more with `tail(id, { lines })` on the handle, and the full capped output is a value it can point at, as
    a tool's large result is today.
 
+### Mode 1 on `exec` (built 2026-12-03)
+
+Designed by the async lane (2026-12-02), ruled by the coordinator, from measurements in headless Chrome for Testing (the
+lane's FINDINGS F1 to F6 and M1 to M7, quoted where a rule rests on one). Code: `src/sw/sw-exec-task.ts`, the figures in
+`src/agent/exec-lease.ts`, rows in `tests/exec-lease.test.mjs`.
+
+- **Only an isolated exec of a run the worker built detaches**: the userScripts world and the CDP isolated world. An exec
+  in the page's world never does, extending ruling (a) ("a delegated DOM tool takes no lease"): the content relay's 120 s
+  and `cdpEval`'s 120 s cap end it, a sync loop there holds the page's thread so detaching it frees the loop only to fail,
+  and the one-call-in-flight-per-run invariant of the page's maps would break. A page-built run's model is offered no
+  `expect_ms`, and one given to a page's-world exec is answered with a note that it was ignored.
+- **The lease.** `EXEC_LEASE_MS` 15 s, a PLACEHOLDER under rule 1 with its bench define (`__EXEC_LEASE_MS__`); the
+  bench question is the same as python's. `expect_ms` replaces it, capped at `EXEC_LEASE_MAX_MS` (150 s, half the
+  cap). Time inside a served `ml.sh` call does not count: it has its own lease. Past the lease the call answers
+  `execDetachedText` (rule 2's three phrasings) with the console so far, and the task is offered through `task`
+  (`offersTask` gains exec).
+- **It ends with its turn** (rule 4 kept, not 4b): it holds the debugger, it is page-bound, and surviving the answer
+  would start turns from a page script. `settle` cancels it through `endTurnTasks` before the debugger is released
+  (bounded by `EXEC_CANCEL_BOUND_MS`), and parks what the cancel did for the next turn ("it was still running when your
+  turn ended: …"); it starts no turn. A page change cancels it through `cancelPageTasks` (rule 4a). Its cap,
+  `EXEC_DETACHED_MAX_MS`, is 5 min from its start (a pending evaluate kept the worker alive through 330 s, M2).
+- **Arming.** A detached exec is armed when its lease ends: the Debugger domain is enabled with breakpoints inactive,
+  bounded by 1 s (`EXEC_ARM_MS`). A script in a synchronous loop at that moment is unarmed, and that is the runaway case a
+  stop matters most for; past roughly 20,000 parsed scripts the bound is missed too (F2: about 40 µs a script). The
+  userScripts route arms only with CDP on and its permission held; without them its task is never armed.
+- **An unarmed task in a synchronous loop cannot be stopped safely, only abandoned**: the domain cannot be enabled while
+  the thread is busy (F1), the worker's word that the first segment is still running lags the renderer (a terminate on it
+  killed a page handler once in 34 trials, M6), and a terminate that gets no answer lands on the next script on the
+  thread, whoever's it is (M6b). So no late terminate is ever sent. An enable that misses its bound stays pending and arms
+  the task when the thread frees; a cancel after that takes the armed path, one before it answers orphaned. A pending
+  enable keeps the debugger attached until the task ends, so settle drops it at the run's end whether or not it answered
+  (M7).
+- **The cancel** refuses the script's further served calls (`ml.sh`, `ml.fs`, a pointer read), then, armed: pause
+  (`EXEC_PAUSE_WAIT_MS` 200 ms); the paused stack's OUTERMOST frame is the task's own (its wrapper's sourceURL
+  `wml-exec-<tag>`, or its CDP world's context) → `Runtime.terminateExecution`, resume, then a fresh evaluate within
+  `EXEC_TERMINATE_MS` confirms it (F3: a paused thread answers the terminate only after it resumes); anyone else's frame
+  → resume, never terminate (M4, M5: 0 of 68 page handlers killed); no pause → our script was idle at an await, and the
+  pending pause is taken back by a disable (M3). A real result that arrives within the verify window wins over the
+  verdict (M5); an error then is the terminate's. Verdicts and their texts: terminated, idle, not-confirmed, orphaned
+  (`execCancelText`).
+- **The tail** is a worker ring of the call's console, `EXEC_TAIL_BYTES` (64 KiB, a placeholder), fed from the call's
+  live stream ONLY while the run streams tool output; scrubbed on read like every tail. The design note fed it always;
+  built narrower because `tests/redteam-isolated.test.mjs` pins that the userScripts world is configured for messaging
+  only for a call that streams or asks the worker for a read, so a tail would have opened a channel a short exec does
+  not. With streaming off, `task tail` answers `EXEC_TAIL_ABSENT` and the console arrives with the result (`await`).
+- **A cancel the debugger does not confirm** (not-confirmed, orphaned) leaves the task `orphaned`, through `task cancel`
+  as through a page change or the turn's end; `TaskOutcome` gained the status for it.
+- **A Stop while it runs attached** never makes it a task, and refuses its served calls from then on; nothing is sent to
+  the page, which is armed only at a detach (row: "a Stop while an exec runs attached", `tests/exec-lease.test.mjs`).
+- **The release after the turn's end** waits on the cancels, and acts only if nothing used the debugger in the
+  meantime (`releaseDebuggerAfter`, sw-cdp.ts): a new turn that started inside the wait keeps its attachment (row: "a
+  new turn that uses the debugger inside the release's wait keeps it", `tests/cdp-exec-hold.test.mjs`).
+- **The lifetimes list** gains "An exec task: until you answer, the page changes, or 5 min" (`lifetimesClause`).
+- **What a page sees**: `docs/dev/detection-surface.md`, row 29.
+
 ## A detached call that asks the person to sign in (proposed 2026-11-20, Shane's ruling; pieces 1 and 3 built 2026-12-02)
 
 **Status: pieces 1 and 3 built (2026-12-02); piece 2 not (another lane's).** A device-flow login
@@ -428,9 +482,9 @@ meets the situation.
 - The executors do NOT share their detached text. Each formats its own: `pyDetachedText`
   (`src/sw/sw-python-task.ts:66-74`) and `detachedText` (`src/sw/sw-shell-call.ts:274-281`). They share only copied
   wording ("use the task tool (await, tail, cancel). Its result arrives as a [task <id> …] message"). `exec` does not
-  detach today (rule 4a: only `ml.sh` and `python_exec` do), so "all three executors" is two now.
+  detach today (rule 4a: only `ml.sh` and `python_exec` do), so "all three executors" is two now. (Built 2026-12-03: an isolated `exec` detaches too, "Mode 1 on `exec`" above. Every detached call's text ends with `SIGN_IN_HINT`, except exec's: its task ends with the turn, so there is nothing to sign in for, and its row asserts the hint is absent.)
 - **Built: one shared constant, `SIGN_IN_HINT`, beside `TASK_AWAIT_MAX_MS` in `sw-tasks.ts`.** Both detached
-  texts append it, a detached `exec` appends it when built, and a test asserts each executor's text ends with it
+  texts append it, and a test asserts each executor's text ends with it
   (`python_exec`'s carries it before the cell's output, so it is never placed after the program's own text). The
   text, in the call form that reaches the section (static sections are in the list `search` scans):
   `If its output asks the person to sign in or open a link: agent_api_docs({search: "sign-in prompts"}).` That is 101
@@ -519,7 +573,7 @@ would set it to a stand-in that prints the URL to stdout, where piece 1 picks it
 6. A page cannot cause a tail, read a snapshot, or make a call detach. None of `task`'s paths is in `HANDLE_MAP` or a
    page-started type.
 
-## A run whose tab closed: the release (ruled 2026-11-22; points 1 to 7 built, and point 8's nsLoss rule)
+## A run whose tab closed: the release (ruled 2026-11-22; points 1 to 8 built)
 
 **Status: ruled by the coordinator 2026-11-22 (#2085). Points 1 to 5 and 7 are built (`sw-release.ts`); point 6, the namespace-drop record, is built too (`dropNamespace` in `offscreen.ts`, `pythonNamespaceDropped` in `sw-sessions.ts`, over the store's `noteNsDropped`), and with it point 8's `nsLoss` rule. A `PY_DELETE_RUN` with no reason writes no record and clears `nsLoss`, as point 4 says.** The release itself is decided in
 [`TABLESS_RUN.md`](TABLESS_RUN.md) ("It ships FIRST", Shane, 2026-11-14), and so is the boundary with the move-run lane
@@ -591,9 +645,10 @@ read against main 69a73569. The rest was the lane's proposal, now ruled.
    `release { hash }`, from an extension page only. It releases at once with reason `person`, and is refused while a
    turn runs. The chat-page lane draws the marker and the button.
 8. **The model.** The release adds no model line: the move-run lane's reader says "namespace reset at <time>:
-   <reason>" from the record, as ruled. Until that reader lands, the run's next cell prints the line that `nsLoss`
-   already prints for a reap, because `dropNamespace` sets `nsLoss` for every reason except `archived` and `deleted`
-   (point 6).
+   <reason>" from the record, as ruled. Built (TABLESS_RUN.md, "As built, part 6"): `dropNamespace` sets `nsLoss` for
+   every reason except `archived` and `deleted` (point 6), and when the offscreen document closed after the release and
+   took `nsLoss` with it, the worker sends the stored record with the run's next cell (`PY_RUN` `loss`), told once by
+   the run's `nsToldAt`.
 
 ### Rulings (the coordinator, 2026-11-22, on #2085)
 

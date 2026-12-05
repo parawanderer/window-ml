@@ -1053,7 +1053,7 @@ test("a run the worker still holds when its tab closes goes on with no tab: no r
 
 test("a run the worker no longer holds, its tab closed, keeps the composer: the first message resumes it with no tab, and the page chip puts it on a tab", async () => {
     // TABLESS_RUN.md step 4. Shane's report (2026-11-14) is still the bar for the tab half: ONE divider per resume, and
-    // nothing left offering to move a run that has a page.
+    // once the run has a page the chip names that page (it opens the picker only to detach, where the extension can).
     const fake = await startFakeLlm({ model: "fake-model" });
     const site = await startPageServer({});
     const ext = await launchExtension();
@@ -1100,6 +1100,8 @@ test("a run the worker no longer holds, its tab closed, keeps the composer: the 
         await expect(chat.locator(".resume-divider")).toHaveCount(2);
         // The run has a page now: the chip names it, and (the extension can detach) still opens the picker, whose "No tab" row detaches it.
         await expect(chip, "the run has a page, so the chip names it").not.toHaveText("page: none ▾", { timeout: 10_000 });
+        // The page it names is the tab it was attached to, the only one open, by its host: never an empty or "undefined" label.
+        await expect(chip).toHaveText(`${new URL(site2.url()).host} ▾`);
         await expect(chip).toHaveAttribute("aria-label", "Pick a tab for this session, or no tab");
         expect(fake.calls().length).toBe(2);
         expect(errors).toEqual([]);

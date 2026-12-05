@@ -237,6 +237,10 @@ export interface StartRunPayload {
      *  until the run takes a tab: a later resume with no tab whose note reads the same gives none. The worker's to set;
      *  a page's payload has it removed. */
     noTabTold?: string;
+    /** The `at` of the last Python namespace loss the model was told of (TABLESS_RUN.md, "As built, part 6"): by a cell's
+     *  loss line or by a resume note. A stored drop record with another `at` is told once more. The worker's to set; a
+     *  page's payload has it removed. */
+    nsToldAt?: number;
     /** may this run navigate to OTHER SITES? false → the `navigate` tool refuses cross-origin; true → a new
      *  cross-origin nav gates for consent (see navNeedsConsent). */
     crossOrigin?: boolean;

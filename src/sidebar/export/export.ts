@@ -9,6 +9,7 @@
 // (markdown ⇄ HTML). Adding a third format means adding a sink, not a walker.
 // Includes a tiny dependency-free store-method ZIP writer (PNGs are already
 // deflated). Extracted from app.tsx.
+import { pythonResumeText } from "../../python/ns-reset";
 import atomOneLight from "highlight.js/styles/atom-one-light.css";
 import { ladderLines } from "./fetch-ladder";
 import { CALL_TITLE } from "../../tools/tool-params";
@@ -374,6 +375,7 @@ function writeAgent(s: Session, d: Sink): void {
             d.divider(`${r.url ? `resumed on ${r.url}` : "resumed with no tab"}${r.fromUrl ? ` (was ${r.fromUrl})` : ""} · after ${fmtDur(r.afterMs)}`);
             d.note(`did not survive the resume: ${r.dropped.join("; ")}`);
             if (r.kept?.length) d.note(`kept across the resume: ${r.kept.join("; ")}`);
+            if (r.python) d.note(pythonResumeText(r.python));
             return;
         }
         const a = x.answer;

@@ -336,7 +336,9 @@ test("the tools the page runs are shown to the model as the page's own definitio
     const { withComposeNote } = await import("../src/tools/tools.ts");
     const page = withComposeNote(withToolDetails([...ml.domTools, ml.clickTool(), ml.typeTool(), ml.pythonTool(), ml.chatMetaTool(), ml.fetchTool(), ...docs]), offered.has("exec")).slice(0, docs.length ? -1 : undefined);
     const compared = page.filter((t) => offered.has(t.name) && !WORKER_TOOL_NAMES.has(t.name));
-    for (const t of compared) assert.equal(offered.get(t.name), t.description, `${t.name}: the worker shows the model the page's description`);
+    // …and a run the worker drives offers exec's lease, whose sentence ends exec's description (sw-exec-task.ts `withExecLease`).
+    const { EXEC_DETACH_DESC } = await import("../src/sw/sw-exec-task.ts");
+    for (const t of compared) assert.equal(offered.get(t.name), t.name === "exec" ? `${t.description} ${EXEC_DETACH_DESC}` : t.description, `${t.name}: the worker shows the model the page's description`);
     assert.ok(compared.length >= 10, `the comparison covered the kit, not two tools: ${compared.length}`);
 });
 

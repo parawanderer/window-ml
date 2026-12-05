@@ -27,6 +27,7 @@ import { ensureDebuggerAttached, touchDebugger, holdDebugger, hasDebuggerPermiss
 import { siteDecision } from "./sw-site-access";
 import { ISOLATED_KIT_SOURCE } from "../isolated-kit.gen";
 import type { IsoAnswer } from "./iso-channel";
+import { execSourceUrl } from "./sw-exec-task";
 
 /** What the worker binds in the isolated world: the pointer reads the script names, `ml.current` (or why not), and
  *  whether `ml.sh` is there (the script names it and the worker bound it to the step; its calls ride the channel). */
@@ -88,6 +89,13 @@ export function onIsolatedMessage(msg: unknown, sender: chrome.runtime.MessageSe
     c.serve(m.req).then(sendResponse, (e) => sendResponse({ error: (e as Error)?.message || String(e) }));
     return true;
 }
+
+/** What a leased call adds (sw-exec-task.ts): the tag its wrapper's sourceURL carries, by which a cancel tells its frames
+ *  from the page's, and who is told the CDP world's context once it exists. */
+export interface IsoLeaseHooks { tag?: string; onContext?: (id: number) => void }
+
+/** The comment that names a call's script `wml-exec-<tag>`, ending its source; none without a tag. */
+const sourceUrlTail = (tag: string | undefined): string => (tag ? `\n//# sourceURL=${execSourceUrl(tag)}` : "");
 
 /** A fresh random nonce for one call. */
 const nonce = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -228,7 +236,7 @@ export async function userScriptsAvailable(): Promise<boolean> {
  * @param onStream the call's live-output sink
  * @param serve the call's pointer-read server (iso-channel.ts), or undefined when it has nothing to ask for
  */
-export async function runInUserScriptWorld(tabId: number, documentId: string, runId: string, code: string, b: IsolatedBindings, onStream?: (text: string, ts?: number) => void, serve?: (req: unknown) => Promise<IsoAnswer>): Promise<IsolatedResult> {
+export async function runInUserScriptWorld(tabId: number, documentId: string, runId: string, code: string, b: IsolatedBindings, onStream?: (text: string, ts?: number) => void, serve?: (req: unknown) => Promise<IsoAnswer>, hooks: IsoLeaseHooks = {}): Promise<IsolatedResult> {
     const us = chrome.userScripts;
     const worldId = `wml-${runId}`;
     const n = nonce();
@@ -237,7 +245,7 @@ export async function runInUserScriptWorld(tabId: number, documentId: string, ru
     const stream = onStream ? `chrome.runtime.sendMessage({ type: "ISO_EXEC_STREAM", nonce: ${JSON.stringify(n)}, text: __t, ts: __ts })` : "";
     const ask = serve ? `((req) => chrome.runtime.sendMessage({ type: "ISO_EXEC_ASK", nonce: ${JSON.stringify(n)}, req }))` : "";
     const run = async (inner: string): Promise<unknown> => {
-        const [res] = await us.execute({ target: { tabId, documentIds: [documentId] }, worldId, injectImmediately: true, js: [{ code: isolatedWrapper(inner, b, n, stream, ask) }] });
+        const [res] = await us.execute({ target: { tabId, documentIds: [documentId] }, worldId, injectImmediately: true, js: [{ code: isolatedWrapper(inner, b, n, stream, ask) + sourceUrlTail(hooks.tag) }] });
         return (res as { result?: unknown } | undefined)?.result;
     };
     try {
@@ -276,7 +284,7 @@ const ISO_BINDING = "__mlIsoStream";
  * @param onStream the call's live-output sink
  * @param serve the call's pointer-read server (iso-channel.ts), or undefined when it has nothing to ask for
  */
-export async function runInCdpWorld(tabId: number, documentId: string, runId: string, code: string, b: IsolatedBindings, onStream?: (text: string, ts?: number) => void, serve?: (req: unknown) => Promise<IsoAnswer>): Promise<IsolatedResult> {
+export async function runInCdpWorld(tabId: number, documentId: string, runId: string, code: string, b: IsolatedBindings, onStream?: (text: string, ts?: number) => void, serve?: (req: unknown) => Promise<IsoAnswer>, hooks: IsoLeaseHooks = {}): Promise<IsolatedResult> {
     const at = await ensureDebuggerAttached(tabId);
     if ("error" in at) return { error: `Couldn't attach the debugger to run exec in an isolated world (${at.error}).` };
     const target: chrome.debugger.Debuggee = { tabId };
@@ -320,6 +328,7 @@ export async function runInCdpWorld(tabId: number, documentId: string, runId: st
         const world = await chrome.debugger.sendCommand(target, "Page.createIsolatedWorld", { frameId, worldName, grantUniveralAccess: false }) as { executionContextId?: number };
         contextId = world?.executionContextId;
         if (contextId === undefined) return { error: "The isolated exec could not create its world." };
+        hooks.onContext?.(contextId);
         // Created on whatever document the frame held; checked AFTER, so a world on any later document is refused (a
         // context dies with its document, so one created on the routed document cannot outlive it).
         if (!(await stillOn(tabId, documentId))) { contextId = undefined; return { error: "The exec did not run: the page navigated before it started." }; }
@@ -328,7 +337,7 @@ export async function runInCdpWorld(tabId: number, documentId: string, runId: st
         const ask = bound && serve ? `(() => { const P = new Map(); let k = 0; globalThis.__mlIsoAnswer = (id, r) => { const f = P.get(id); if (f) { P.delete(id); f(r); } }; return (req) => new Promise((res) => { const id = ++k; P.set(id, res); ${ISO_BINDING}(JSON.stringify({ nonce: ${JSON.stringify(n)}, ask: id, req })); }); })()` : "";
         type EvalResult = { result?: { value?: unknown }; exceptionDetails?: { exception?: { description?: string }; text?: string } };
         const evaluate = (inner: string) => chrome.debugger.sendCommand(target, "Runtime.evaluate",
-            { expression: isolatedWrapper(inner, b, n, stream, ask), contextId, awaitPromise: true, returnByValue: true, userGesture: true }) as Promise<EvalResult>;
+            { expression: isolatedWrapper(inner, b, n, stream, ask) + sourceUrlTail(hooks.tag), contextId, awaitPromise: true, returnByValue: true, userGesture: true }) as Promise<EvalResult>;
         const syntaxErr = (r: EvalResult) => /SyntaxError/.test(r?.exceptionDetails?.exception?.description || r?.exceptionDetails?.text || "");
         const [expr, body] = forms(code);
         let r = await evaluate(expr);
@@ -397,6 +406,9 @@ export async function runIsolatedExec(o: {
     fs?: boolean;
     /** Reads `ml.settings()`'s entries for a script that names it, in a run the worker built (undefined: none). */
     settings?: () => Promise<Record<string, unknown>>;
+    /** The tag its sourceURL carries and who learns its CDP world's context: given by its lease (sw-exec-task.ts). */
+    tag?: string;
+    onContext?: (id: number) => void;
 }): Promise<{ result: string; renderIn: RenderDescriptor; renderOut?: RenderDescriptor }> {
     const renderIn = execCodeIn(o.js);
     const b: IsolatedBindings = { reads: o.reads, ...(o.sh && o.serve ? { sh: true } : {}), ...(o.fs && o.serve ? { fs: true } : {}) };
@@ -410,7 +422,8 @@ export async function runIsolatedExec(o: {
     }
     const code = expandPointers(o.js).code;
     const serve = o.reads.some((r) => r.error === undefined) || b.sh || b.fs ? o.serve : undefined;
-    const r = o.how === "userScripts" ? await runInUserScriptWorld(o.tabId, o.documentId, o.runId, code, b, o.onStream, serve) : await runInCdpWorld(o.tabId, o.documentId, o.runId, code, b, o.onStream, serve);
+    const hooks: IsoLeaseHooks = { ...(o.tag ? { tag: o.tag } : {}), ...(o.onContext ? { onContext: o.onContext } : {}) };
+    const r = o.how === "userScripts" ? await runInUserScriptWorld(o.tabId, o.documentId, o.runId, code, b, o.onStream, serve, hooks) : await runInCdpWorld(o.tabId, o.documentId, o.runId, code, b, o.onStream, serve, hooks);
     const note = `(Ran in an isolated world because ${WHY[o.reason]}: it shares the page's DOM (clicks and reads work), but the page's own scripts and globals are not visible there; ml has only ${isolatedMembers(b).map((m) => `ml.${m}`).join(", ")}, and ml.queryAll does not cross closed shadow roots. If the page behaved differently, read what you need in a read-only exec and act in the next.)`;
     // A page global's miss, where the call could have run in the page's world: the one line that says how.
     const hint = "error" in r ? pageGlobalHint({ where: "isolated", reason: o.reason }, r.error) : "";

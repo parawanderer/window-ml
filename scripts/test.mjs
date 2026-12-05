@@ -94,8 +94,8 @@ const GENRES = {
     // Detached tasks (docs/spec/ASYNC_CALLS.md, docs/dev/async-calls.md): a detached call's result as the run reads and
     // shows it, a finished task starting the run's next turn, and a session's task counts on its index row.
     task: {
-        about: "detached tasks: the result the run reads, a finished task starting a turn, the counts on a session's row",
-        files: ["task-say.test.mjs", "task-turn.test.mjs", "task-starts-turn.test.mjs", "task-row.test.mjs", "task-tail-pointer.test.mjs", "sign-in-docs.test.mjs"],
+        about: "detached tasks: the result the run reads, a finished task starting a turn, the counts on a session's row, an isolated exec's lease",
+        files: ["exec-lease.test.mjs", "exec-expect-note.test.mjs", "task-say.test.mjs", "task-turn.test.mjs", "task-starts-turn.test.mjs", "task-row.test.mjs", "task-tail-pointer.test.mjs", "sign-in-docs.test.mjs"],
     },
     // Tables (docs/dev/wire-and-fetch.md, docs/plan/repl/ML_TABLE.md): the one table type and its parsers, a table's
     // summary, the `ml.table("…")` literals a cell names, and an `ml.table` answer made ready for the sandbox.

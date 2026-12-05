@@ -65,6 +65,7 @@ import { readScan, type ScanResult } from "./python/pkg-scan-note";
 import { holdResult, takeResult } from "./python/py-held-results";
 import { shownText } from "./python/pkg-card";
 import { MARKED_AGAIN, MARKED_FIRST, postMarks } from "./python/py-mark";
+import { nsResetLine } from "./python/ns-reset";
 import { makeHideRule } from "./session/files-hide-rule";
 import type { HideEntry } from "./files-hide";
 
@@ -141,7 +142,7 @@ async function storeReturnedTable(r: PyResult & { ipc?: ArrayBuffer; valueKey?: 
 // `bootMs`/`runMs` come from the WORKER, which is the executor — anything measured downstream of it is
 // measuring the message bus as well. See python-worker.ts.
 type PyEnv = { python: string; pyodide: string; packages: { name: string; version?: string }[] };
-type PyResult = { stopped?: "restarted"; prewarm?: "started" | "already" | "warm" | "starting"; ok: boolean; env?: PyEnv; completions?: { name: string; type: string; complete: string }[]; bench?: { id: string; vars: { name: string; type: string }[] }; value?: unknown; stdout: string; error?: string; table?: { columns: string[]; rows: (string | number | null)[][] }; render?: "latex" | "img" | "figure"; bootMs?: number; runMs?: number; nsReset?: string; dropped?: { count: number; afterCell: number }; fatal?: boolean; notInDialect?: string;
+type PyResult = { stopped?: "restarted"; prewarm?: "started" | "already" | "warm" | "starting"; ok: boolean; env?: PyEnv; completions?: { name: string; type: string; complete: string }[]; bench?: { id: string; vars: { name: string; type: string }[] }; value?: unknown; stdout: string; error?: string; table?: { columns: string[]; rows: (string | number | null)[][] }; render?: "latex" | "img" | "figure"; bootMs?: number; runMs?: number; nsReset?: string; nsResetAt?: number; dropped?: { count: number; afterCell: number }; fatal?: boolean; notInDialect?: string;
     /** This document's word, never the worker's: the inside try was refused by the outside mark (py-mark.ts). */
     marked?: true;
     /** This document's word, never the worker's: this cell's post set the outside mark. */
@@ -555,8 +556,9 @@ function ensureWorker(principal: string, readonly: boolean): Worker {
             const loss = (result as { notInDialect?: string }).notInDialect ? undefined : nsLoss.get(runId);
             if (loss) {
                 nsLoss.delete(runId);
-                const line = `namespace reset at ${new Date(loss.at).toISOString()}: ${loss.reason === "idle" ? "idle (python_exec keep: true holds it through long waits)" : loss.reason === "idle-between-turns" ? "idle between turns" : loss.reason === "kernel-death" ? "the interpreter crashed" : loss.reason}`;
-                Object.assign(result, { stdout: result.stdout ? `${line}\n${result.stdout}` : line, nsReset: line });
+                const line = nsResetLine(loss.at, loss.reason);
+                // `nsResetAt` tells the service worker WHICH loss was told, so it does not supply the same one again (`PY_RUN` `loss`).
+                Object.assign(result, { stdout: result.stdout ? `${line}\n${result.stdout}` : line, nsReset: line, nsResetAt: loss.at });
             }
         }
         if (entry) { pending.delete(id); clearTimeout(entry.timer); entry.resolve(result); armReap(entry.principal); }
@@ -908,6 +910,15 @@ chrome.runtime.onMessage.addListener((msg: any, sender, sendResponse) => {
     const ownLive = !sender.tab && !!wireStamp?.run && msg.principal === `run:${wireStamp.run}`;
     if (ownLive && msg.turnLive === true) endedRuns.delete(wireStamp!.run!);   // a cell of a live turn: the run is between turns no more
     if (msg.keep === true && ownLive && (msg.turnLive === true || !endedRuns.has(wireStamp!.run!))) keptPrincipals.add(msg.principal);
+    // A LOSS the session's record holds and the run was not told (TABLESS_RUN.md, "As built, part 6"): this document
+    // closed after the release, so its own `nsLoss` went with it. Taken only from the service worker, for the run's own
+    // cell, when this document holds no namespace for the run and no loss of its own: its own is the newer word.
+    if (ownLive) {
+        const run = wireStamp!.run!;
+        const l = msg.loss as { at?: unknown; reason?: unknown } | undefined;
+        if (l && typeof l.at === "number" && Number.isFinite(l.at) && typeof l.reason === "string" && l.reason.length <= 64 && !nsLoss.has(run) && !runPrincipals.get(run)?.size)
+            nsLoss.set(run, { at: l.at, reason: l.reason });
+    }
     Promise.resolve()
         .then(async () => {
             const principal = String(msg.principal ?? (msg.hardened !== false ? "own" : "full"));
@@ -1079,7 +1090,11 @@ chrome.runtime.onMessage.addListener((msg: any, sender, sendResponse) => {
 chrome.runtime.onMessage.addListener((msg: any, sender, sendResponse) => {
     if (msg?.type !== "PY_HAS_RUN" || typeof msg.run !== "string" || !msg.run) return undefined;
     if (sender.id !== chrome.runtime.id || sender.tab) return undefined;
-    sendResponse({ held: !!runPrincipals.get(String(msg.run))?.size });
+    const run = String(msg.run);
+    const held = !!runPrincipals.get(run)?.size;
+    // The count is of the names the run's last cell reported (`runNsVars`); absent when no cell reported any.
+    const vars = held ? runNsVars.get(run)?.vars : undefined;
+    sendResponse({ held, ...(vars ? { count: vars.length } : {}) });
     return undefined;
 });
 
