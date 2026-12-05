@@ -14,6 +14,11 @@
 //   6. A live session's own record is not replaced by one an archive read hands back.
 //   7. A file's summary carrying a non-string id is refused, not the read that meets it.
 //   8. A session id with no [a-z0-9] part never fits any record: the session makes its own folder.
+//   9. Two honest sessions sharing the six-character part keep their own folders through archive and restore.
+//  10. LIMIT, stated: a folder no session HERE holds is not a known holder, so a record naming it is taken.
+//  11. A month file's record is refused while an ARCHIVED session (not a live one) holds that folder.
+//  12. A table whose two rows name one folder hands it to neither.
+//  13. A crafted row naming a live session's folder does not cost that session its record when it is archived.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -115,10 +120,15 @@ test("GAIN blocked — session B is not handed session A's folder when their ids
         assert.equal(importBytes(sqlite3, db.raw, bytesOf(src)), 1, `${bHash} came in`);
         const { store } = await liveStore([{ hash: aHash, folder: aFolder }]);
         const took = await unarchiveInto(store, db, bHash);
+        assert.equal(await store.folder(bHash), null, `${bHash} took ${JSON.stringify(took)}: live session ${aHash} holds that folder`);
         const host = fakeHost({ dirs: [`${WS}/window-ml-files/${aFolder.name}`] });
         const r = await foldersOver(store).mount(host, HELLO, { session: bHash, workspace: WS, mode: "rw", startedBy: "person" });
-        assert.notEqual(r.folder?.name, aFolder.name, `${bHash} served ${aHash}'s folder: ${JSON.stringify(took)}`);
-        assert.ok(!host.calls.some((c) => c.uploads === `window-ml-files/${aFolder.name}`), `${bHash} mounted ${aHash}'s folder at the host`);
+        assert.notEqual(r.folder?.name, aFolder.name, `${bHash} served ${aHash}'s folder`);
+        assert.equal(r.folder?.name, `${aFolder.name}-2`, `${bHash} did not make its own folder beside ${aFolder.name}`);
+        // A create the host refuses with `Exists` is not a mount: with no record, every session tries the base name
+        // first. What must not happen is a mount of A's folder, i.e. a call naming it that is not that create attempt.
+        const named = host.calls.filter((c) => c.uploads === `window-ml-files/${aFolder.name}`);
+        assert.ok(named.every((c) => c.create === true), `${bHash} remounted ${aHash}'s folder at the host`);
     }
 });
 
@@ -259,4 +269,123 @@ test("GAIN blocked — a session id with no [a-z0-9] part fits no record and mou
     assert.equal(host.calls.length, 2, "one Exists and one create");
     for (const c of host.calls) assert.equal(c.create, true, `${c.uploads}: the existing folder was mounted, not tried and left alone`);
     assert.equal(host.calls[1].uploads, "window-ml-files/2026-11-20-q3-sales-2");
+});
+
+// --- 9. an honest pair sharing six characters: both keep their folders through archive and restore ---
+
+test("GAIN blocked — two honest sessions whose ids share the six-character part keep their own folders through archive and restore", async () => {
+    // The pair the suffix rule exists for: A's folder ends `-abc12x`, B's is the same base with `-2`. Each is the
+    // session's own; a refusal that drops B's record because the folder is "another session's" would lose it.
+    const A = "abc12xaaaa", B = "abc12xbbbb";
+    const fa = { root: WS, name: base(A) };
+    const fb = { root: WS, name: `${base(A)}-2` };
+    const db = fresh();
+    await putInto(db, A, fa);
+    await putInto(db, B, fb);
+    const { store } = await liveStore();
+    for (const [hash, want] of [[A, fa], [B, fb]]) {
+        const took = await unarchiveInto(store, db, hash);
+        assert.deepEqual(took, want, `${hash} lost its own folder to the archive read`);
+        const host = fakeHost({ dirs: [`${WS}/window-ml-files/${want.name}`] });
+        const r = await foldersOver(store).mount(host, HELLO, { session: hash, workspace: WS, mode: "rw", startedBy: "person" });
+        assert.equal(r.folder?.name, want.name, `${hash} mounted ${JSON.stringify(r.folder)}, not its own folder`);
+        assert.equal(r.made, undefined, `${hash} made a folder instead of mounting its own`);
+        assert.ok(host.calls.every((c) => !c.create), `${hash}: the host was asked to create a folder`);
+    }
+});
+
+// --- 10. the stated limits: a folder no session HERE holds is not a known holder ---
+
+test("LIMIT (stated) — a record naming a folder no session here holds is taken: holder deleted here, or holder only on another machine", async () => {
+    // The refusal the repair adds is scoped to a KNOWN holder: another session this install knows already holds that
+    // root+name (its live row, or another hash's session_folder row). Two cases leave no such session, and both reduce
+    // to the same archive: the holder was deleted here and its folder left on disk, or the holder lives only on another
+    // machine. In both the record is taken and the session mounts the folder. A stated limit, asserted so it is not
+    // mistaken for a guarantee.
+    for (const [i, why] of ["the holder was deleted here and its folder left on disk", "the holder lives only on another machine"].entries()) {
+        const hash = `f00d000${i}`;
+        const f = { root: WS, name: base(hash) };
+        const src = fresh();
+        await putInto(src, hash, f);
+        const db = fresh();
+        importBytes(sqlite3, db.raw, bytesOf(src));
+        const { store } = await liveStore();       // no session here holds the folder
+        const took = await unarchiveInto(store, db, hash);
+        assert.deepEqual(took, f, `${why}: the record was dropped though no session here holds the folder`);
+        const host = fakeHost({ dirs: [`${WS}/window-ml-files/${f.name}`] });   // the folder is on disk
+        const r = await foldersOver(store).mount(host, HELLO, { session: hash, workspace: WS, mode: "rw", startedBy: "person" });
+        assert.equal(r.folder?.name, f.name, `${why}: the session did not mount the folder`);
+        assert.equal(r.made, undefined, `${why}: a folder was made`);
+        assert.deepEqual(host.calls.map((c) => c.create), [undefined], `${why}: the host was asked to create`);
+    }
+});
+
+// --- 11. a month file's record, while another ARCHIVED session holds that folder ---
+
+test("GAIN blocked — a month file's record is refused while another archived session holds that folder", async () => {
+    // The holder is not live: it is an archived row this archive already has. The month file brings B naming A's
+    // folder; the import must not take the row, and a later read must not hand it back.
+    const A = "abc12xaaaa", B = "abc12xbbbb";
+    const F = { root: WS, name: base(A) };
+    const db = fresh();
+    await putInto(db, A, F);
+    const src = fresh();
+    await putInto(src, B, F);
+    assert.equal(mergeBytes(sqlite3, db.raw, bytesOf(src)).added, 1, "B came in");
+    assert.deepEqual(readArchived(db, A).folder, F, "the archived holder lost its own folder");
+    assert.equal(readArchived(db, B).folder, null, "B was handed the archived session's folder");
+    const { store } = await liveStore();
+    const took = await unarchiveInto(store, db, B);
+    assert.equal(await store.folder(B), null, `B took ${JSON.stringify(took)} from a month file`);
+    const host = fakeHost({ dirs: [`${WS}/window-ml-files/${F.name}`] });
+    const r = await foldersOver(store).mount(host, HELLO, { session: B, workspace: WS, mode: "rw", startedBy: "person" });
+    assert.equal(r.folder?.name, `${F.name}-2`, "B did not make its own folder beside the archived session's");
+    const named = host.calls.filter((c) => c.uploads === `window-ml-files/${F.name}`);
+    assert.ok(named.every((c) => c.create === true), "B remounted the archived session's folder");
+});
+
+// --- 12. one folder's row for two hashes: neither is handed it ---
+
+test("GAIN blocked — a table whose two rows name one folder hands it to neither", async () => {
+    // Only a hand-edited archive reaches this state: the import skips a row another hash holds, and writeSession
+    // deletes the other row. Read back anyway, a folder two sessions claim is neither's, and the session makes its own.
+    const A = "abc12xaaaa", B = "abc12xbbbb";
+    const F = { root: WS, name: base(A) };
+    const db = fresh();
+    await putInto(db, A, F);
+    await putInto(db, B, null);
+    db.exec({ sql: "INSERT OR REPLACE INTO session_folder(hash, root, name) VALUES (?, ?, ?)", bind: [B, F.root, F.name] });
+    assert.equal(db.selectValue("SELECT count(*) FROM session_folder WHERE root = ? AND name = ?", [F.root, F.name]), 2, "the fixture is not two rows");
+    assert.equal(readArchived(db, A).folder, null, "A was handed a folder two sessions claim");
+    assert.equal(readArchived(db, B).folder, null, "B was handed a folder two sessions claim");
+    const { store } = await liveStore();
+    await unarchiveInto(store, db, A);
+    const host = fakeHost({ dirs: [`${WS}/window-ml-files/${F.name}`] });
+    const r = await foldersOver(store).mount(host, HELLO, { session: A, workspace: WS, mode: "rw", startedBy: "person" });
+    assert.equal(r.folder?.name, `${F.name}-2`, "the session did not make its own folder");
+    const named = host.calls.filter((c) => c.uploads === `window-ml-files/${F.name}`);
+    assert.ok(named.every((c) => c.create === true), "the shared folder was mounted");
+});
+
+// --- 13. the write rule: an archive write takes the folder for the session that holds it live ---
+
+test("GAIN blocked — a crafted row naming a live session's folder does not cost that session its record when it is archived", async () => {
+    // A crafted file lands its row for A's folder while A is live: no archived session holds it, so the import takes
+    // it. Archiving A — whose record comes from the live store — must take the folder back, not leave it to the file.
+    const A = "abc12xaaaa", B = "abc12xbbbb";
+    const F = { root: WS, name: base(A) };
+    const { store } = await liveStore([{ hash: A, folder: F }]);
+    const db = fresh();
+    const src = fresh();
+    await putInto(src, B, F);
+    assert.equal(importBytes(sqlite3, db.raw, bytesOf(src)), 1, "B came in");
+    assert.deepEqual(readArchived(db, B).folder, F, "the crafted row did not land");   // no known holder yet
+    await putInto(db, A, F);       // the worker archives A, whose folder is the live row's
+    const rows = db.selectObjects("SELECT hash FROM session_folder WHERE root = ? AND name = ?", [F.root, F.name]);
+    assert.deepEqual(rows.map((r) => r.hash), [A], "the folder is recorded for someone other than the live session");
+    assert.deepEqual(readArchived(db, A).folder, F, "A lost its folder record to the crafted row");
+    assert.equal(readArchived(db, B).folder, null, "B was handed the folder after A's write");
+    assert.deepEqual(await store.folder(A), F, "A's live record changed");
+    await unarchiveInto(store, db, B);
+    assert.equal(await store.folder(B), null, "B took A's folder");
 });
