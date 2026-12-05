@@ -880,7 +880,13 @@ test("desktop: a run whose page has gone offers a resume instead of a composer, 
     // resuming takes no turn.
     await expect(page.locator(".chat-dialog .tp-pill-tab")).toContainText("The front page");
     await expect(page.locator('[data-field="text"]')).toHaveCount(0);
-    // What it will lose is said BEFORE it happens, not reported in the transcript after.
+    // What it will lose is one press away BEFORE it happens, not drawn by default: the info control opens it.
+    await expect(page.locator('[data-field="lost"]')).toBeHidden();
+    const info = page.locator(".chat-dialog-title .appr-info");
+    await expect(info).toHaveAttribute("aria-expanded", "false");
+    await info.click();
+    await expect(info, "the control says it is open, for a screen reader as well as the eye").toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator('[data-field="lost"]')).toBeVisible();
     await expect(page.locator('[data-field="lost"]')).toContainText("approval grants");
 
     await page.locator(".chat-dialog .tp-pill-tab").click();
@@ -3976,6 +3982,29 @@ test("a run with no tab shows a banner, keeps the composer, and the page chip be
     await page.locator(".composer .chat-pagepick-go").click();
     await expect(page.locator(".chat-dialog h2")).toHaveText("Pick a tab");
     await expect(page.locator(".chat-dialog .tp-pill-tab")).toBeVisible();
+    // Over the composer, not in its place: the bar stays under the backdrop.
+    await expect(page.locator(".composer")).toBeVisible();
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+test("the attach form offers the tab picked last time when it opens again, and so does the start page", async () => {
+    const { page, errors } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
+    const pill = page.locator(".chat-dialog .tp-pill-tab");
+    await page.locator(".composer .chat-pagepick-go").click();
+    await expect(pill).toContainText("The front page");
+    await pill.click();
+    await page.locator(".tp-pop .tp-title", { hasText: "Your cart" }).click();
+    await expect(pill).toContainText("Your cart");
+    await page.locator(".chat-dialog-actions .btn", { hasText: "Cancel" }).click();
+    await expect(page.locator(".chat-dialog")).toHaveCount(0);
+
+    await page.reload();
+    await page.locator(".composer .chat-pagepick-go").click();
+    await expect(pill, "the pick outlives the dialog and a reload").toContainText("Your cart");
+    await page.locator(".chat-dialog-actions .btn", { hasText: "Cancel" }).click();
+    await page.goto(page.url().replace(/#.*$/, "#/"));
+    await expect(page.getByRole("button", { name: /^Where it runs/ }), "one memory per runtime, shared with the start page").toContainText("Your cart");
     expect(errors).toEqual([]);
     await page.close();
 });
@@ -4042,6 +4071,23 @@ test("the page chip waits for a running turn to end, and reads the tab's title o
     await page.evaluate((k) => globalThis.__chatFake.updateSummary(k, { status: "capped", page: { url: "https://fares.example/search", title: "Fare search", tabId: 9 } }), CAPPED);
     // The demo runtime says `detachTab`, so a run with a tab opens the picker, whose "No tab" row detaches it.
     await expect(page.locator(".composer .chat-pagepick")).toHaveText("Fare search ▾");
+    expect(errors).toEqual([]);
+    await page.close();
+});
+
+test("the attach form on a run with a tab says what a detach keeps once No tab is chosen, and what a move keeps before", async () => {
+    const { page, errors } = await open(DESKTOP, `#s=${encodeURIComponent(CAPPED)}`);
+    await page.evaluate((k) => globalThis.__chatFake.updateSummary(k, { status: "capped", page: { url: "https://fares.example/search", title: "Fare search", tabId: 9 } }), CAPPED);
+    await page.locator(".composer .chat-pagepick").click();
+    await expect(page.locator(".chat-dialog h2")).toHaveText("Pick a tab");
+    const info = page.locator(".chat-dialog-title .appr-info"), lost = page.locator('[data-field="lost"]');
+    await info.click();
+    await expect(lost, "a move to another tab: the resume text").toContainText("approval grants");
+    await page.locator(".chat-dialog .tp-pill-tab").click();
+    await page.getByRole("option", { name: /^No tab/ }).click();
+    // Leaving the tab is not moving to another: the tab keeps its page and its approvals, and the run takes its own things.
+    await expect(lost).toContainText("The tab it leaves keeps its page and the approvals given in it");
+    await expect(lost).not.toContainText("on the page you pick");
     expect(errors).toEqual([]);
     await page.close();
 });

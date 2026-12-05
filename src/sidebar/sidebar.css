@@ -4675,6 +4675,9 @@ button.chat-chip.on { background: var(--accent); color: var(--accent-fg); }
 .chat-dialog.wide { width: min(520px, 100%); }
 .chat-dialog:focus { outline: none; }
 .chat-dialog h2 { margin: 0 0 8px; font-size: 1.12em; font-weight: 600; }
+/* A dialog's heading with a control beside it (the resume dialog's info button). */
+.chat-dialog-title { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; }
+.chat-dialog-title h2 { margin: 0; }
 .chat-dialog p { margin: 0 0 18px; color: var(--fg-dim); line-height: 1.5; }
 .chat-dialog p b { color: var(--fg); font-weight: 600; }
 /* The form rows inside an asking dialog, spaced like the start page's — the same rows, in a card instead of a page. */

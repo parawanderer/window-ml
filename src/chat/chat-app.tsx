@@ -586,12 +586,14 @@ export function SessionPane({ store, sessionKey, narrow, extras, native, onGate 
                     : <button class="chat-resume" onClick={() => setResuming(true)}>
                         <span class="chat-resume-what">The tab this run worked in has closed.</span><span class="chat-resume-go">Resume on a page</span>
                     </button>
-            ) : attaching && (detached || !!rt?.capabilities.detachTab) && id && rt ? <ResumeSession store={store} rt={rt} session={{ runtime: id.runtime, hash: id.hash }} extras={extras} attach fromTab={summary?.page?.tabId != null && !!rt.capabilities.detachTab}
-                onResumed={() => setAttaching(false)} onCancel={() => setAttaching(false)} />
-            : s && canDrive && !(noTab && canResume) ? <Composer s={s} multiline keys={{ learned: knowsKeys(keyUse.value), used: noteKeyUse }}
+            ) : s && canDrive && !(noTab && canResume) ? <Composer s={s} multiline keys={{ learned: knowsKeys(keyUse.value), used: noteKeyUse }}
                 tools={composerTools(store, rt, summary, sessionKey, modelBelow, () => setAttaching(true))} />
                 : s && rt && !(noTab && canDrive) ? <div class="chat-readonly">{!rt.online ? `${rt.name} is offline. You can read this session, and send to it once it is back.` : `This device may watch sessions on ${rt.name}, not drive them.`}</div>
                     : null}
+            {/* The attach form is a dialog OVER the composer, beside it rather than in its place: in its place, opening
+                the page chip unmounted the composer, and the bar under the backdrop vanished. */}
+            {!native && !(!noTab && canResume) && attaching && (detached || !!rt?.capabilities.detachTab) && id && rt ? <ResumeSession store={store} rt={rt} session={{ runtime: id.runtime, hash: id.hash }} extras={extras} attach fromTab={summary?.page?.tabId != null && !!rt.capabilities.detachTab}
+                onResumed={() => setAttaching(false)} onCancel={() => setAttaching(false)} /> : null}
             {filesShown ? <FilesPanel store={store} sessionKey={sessionKey} narrow={narrow} /> : null}
         </main>
     );
