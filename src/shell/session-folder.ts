@@ -79,12 +79,12 @@ const FOLDER_ROOT_MAX = 1024;
  * The host checks a name's shape, but it cannot tell whose folder a name is: a record naming another session's folder
  * would mount that folder as this session's `/files`. A session whose id has no `[a-z0-9]` has no id part to check, so
  * its record never fits and its next mount makes a new folder.
- * @param hash the session's id
+ * @param hash the session's id, of any type: a hand-edited file's summary can carry a number, which fits nothing
  * @param f the record as read, of any type
  */
-export function folderRecordFits(hash: string, f: unknown): f is SessionFolder {
+export function folderRecordFits(hash: unknown, f: unknown): f is SessionFolder {
     const r = f as Partial<SessionFolder> | null | undefined;
-    if (!r || typeof r.root !== "string" || typeof r.name !== "string") return false;
+    if (typeof hash !== "string" || !r || typeof r.root !== "string" || typeof r.name !== "string") return false;
     const { root, name } = r;
     // eslint-disable-next-line no-control-regex
     if (root.length > FOLDER_ROOT_MAX || /[\u0000-\u001f\u007f]/.test(root) || !(root.startsWith("/") || /^[A-Za-z]:[\\/]/.test(root))) return false;

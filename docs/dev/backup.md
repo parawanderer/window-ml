@@ -317,7 +317,8 @@ uses to find the session's folder again (FILE_ATTACHMENTS.md, "Sessions and moun
 `ARCHIVE_SCHEMA` stays 1: an older reader names the tables it copies and ignores it, and a file without it (from before
 it) imports with no records. An older install that rewrites the month drops the records, and those sessions make a new
 `-2` folder at their next mount. A record is taken from a file only for a session that import brings in, and is read
-back only when `folderRecordFits` takes it for that session (archive.md, "Why it is built this way").
+back only when `folderRecordFits` takes it for that session and no other session holds the same folder (archive.md,
+"Why it is built this way").
 
 ### 3b. Deletes that travel
 

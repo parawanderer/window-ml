@@ -43,7 +43,10 @@ here instead. Decided with Shane on 2026-09-19; the design and the probe behind 
   file lacks is simply absent (`importSessions` checks for it), and an old install never reads it; `ARCHIVE_SCHEMA`
   stays 1, as when `removed` was added. A row is written and read back only when `folderRecordFits` (session-folder.ts)
   takes it for that session's hash, because a month file or a backup is outside the extension and the record names the
-  folder a mount uses (FILE_ATTACHMENTS.md, "Sessions and mounts").
+  folder a mount uses (FILE_ATTACHMENTS.md, "Sessions and mounts"). One folder, one session: an import skips a row
+  naming a folder another hash already holds, `readArchived` hands back none for a folder two rows hold, and
+  `writeSession` (the live store's own record) removes another hash's row for the same folder. Unarchive does the same
+  against the live rows (`SessionStore.restoreSession`).
 - **A failed move KEEPS the session.** Deleting what someone asked to have archived is the one outcome that cannot be
   undone. It is logged as `sessions/archive-failed` and not retried for an hour (`ARCHIVE_RETRY_MS`).
 - **Nothing starts SQLite unless the archive is on.** A delete, and the Storage report, ask the archive only then.

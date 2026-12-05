@@ -147,6 +147,8 @@ test("GAIN blocked — folderRecordFits refuses another session's folder, a suff
         assert.equal(folderRecordFits(h, f), false, String(f && JSON.stringify(f)));
     // An id with no [a-z0-9] has no id part to check: no record fits it, so its next mount makes a new folder.
     assert.equal(folderRecordFits("____", { root: WS, name: "2026-11-20-q3" }), false);
+    // An id that is not a string (a hand-edited file's summary) fits nothing, and is refused rather than thrown from.
+    for (const id of [42, null, undefined, {}, ["7c41e2aa"]]) assert.equal(folderRecordFits(id, { root: WS, name: ok }), false, String(id));
     assert.equal(folderRecordFits(h, { root: WS, name: ok }), true, "positive control");
 });
 
@@ -467,4 +469,21 @@ test("LIMIT: a session archived by a build before the archive carried the record
     const r = await f.mount(host, HELLO, { session: "7c41e2aa", workspace: WS, mode: "rw" , startedBy: "person" });
     assert.equal(r.folder.name, "2026-11-20-q3-sales-7c41e2-2");
     assert.ok(host.disk.has(`${WS}/window-ml-files/2026-11-20-q3-sales-7c41e2`));
+});
+
+test("one folder, one session: a session brought back with a folder a live session records comes back with none; with no other holder it keeps its own", async () => {
+    const sum = (hash) => ({ id: { runtime: "local", hash }, kind: "chat", status: "done", createdTs: CREATED, lastTs: CREATED, pendingApprovals: 0, saved: true });
+    const A = { root: WS, name: "2026-11-20-q3-sales-7c41e2" }, A2 = { root: WS, name: "2026-11-20-q3-sales-7c41e2-2" };
+    const { store } = await savedStore(["7c41e2aa"]);
+    await store.setFolder("7c41e2aa", A);
+    await store.restoreSession(sum("7c41e2bb"), [], null, CREATED, A);
+    assert.equal(await store.folder("7c41e2bb"), null, "another session's recorded folder is not taken");
+    assert.deepEqual(await store.folder("7c41e2aa"), A, "the live session's own record stands");
+    // The honest pair: two ids sharing an id6 hold two names, and each comes back with its own.
+    await store.forget(["7c41e2bb"]);
+    await store.restoreSession(sum("7c41e2bb"), [], null, CREATED, A2);
+    assert.deepEqual(await store.folder("7c41e2bb"), A2);
+    // The same folder under another workspace is another folder.
+    await store.restoreSession(sum("7c41e2cc"), [], null, CREATED, { root: "/Users/p/git/other", name: A.name });
+    assert.deepEqual(await store.folder("7c41e2cc"), { root: "/Users/p/git/other", name: A.name });
 });

@@ -279,3 +279,32 @@ test("GAIN blocked — a month file's folder rows are taken only for sessions it
     for (const h of ["f01d000b", "f01d000c", "f01d000d"]) assert.equal(readArchived(db, h).folder, null, h);
     assert.equal(db.selectValue("SELECT count(*) FROM session_folder WHERE hash = 'f01d00ee'"), 0, "no row for a session that did not come in");
 });
+
+test("one folder, one session: a file's record naming a folder another archived session holds is not taken, and the archive's own record stands", async () => {
+    const A = folderFor("f01d0010"), A2 = folderFor("f01d0010", "-2");   // f01d0011 shares the id6 f01d00
+    const db = fresh();
+    await putWith(db, "f01d0010", SEPT, A);
+    const src = fresh();
+    await putWith(src, "f01d0011", SEPT, A);          // fits on the six characters, names the other's folder
+    await putWith(src, "f01d0012", SEPT, A2);         // the honest pair: same id6, its own name
+    assert.equal(importBytes(sqlite3, db.raw, sqlite3.capi.sqlite3_js_db_export(src.raw.pointer)), 2);
+    assert.equal(readArchived(db, "f01d0011").folder, null, "the file's claim on a held folder is not taken");
+    assert.deepEqual(readArchived(db, "f01d0010").folder, A, "the holder keeps its own");
+    assert.deepEqual(readArchived(db, "f01d0012").folder, A2, "a session sharing the id6 under its own name keeps it");
+});
+
+test("one folder, one session: two rows for one folder hand it to neither, until the live store archives its holder again", async () => {
+    // What a file-made table can hold (a file importing into an empty archive brings both claims at once).
+    const A = folderFor("f01d0013");
+    const db = fresh();
+    await put(db, "f01d0013", SEPT);
+    await put(db, "f01d0014", SEPT);
+    for (const h of ["f01d0013", "f01d0014"]) db.exec({ sql: "INSERT INTO session_folder(hash, root, name) VALUES (?, ?, ?)", bind: [h, A.root, A.name] });
+    assert.equal(readArchived(db, "f01d0013").folder, null);
+    assert.equal(readArchived(db, "f01d0014").folder, null);
+    // The live store's record is the session's own: archiving it again takes the folder back from the other row.
+    await putWith(db, "f01d0013", SEPT, A);
+    assert.deepEqual(readArchived(db, "f01d0013").folder, A);
+    assert.equal(readArchived(db, "f01d0014").folder, null);
+    assert.equal(db.selectValue("SELECT count(*) FROM session_folder WHERE hash = 'f01d0014'"), 0);
+});
