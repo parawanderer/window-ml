@@ -806,6 +806,13 @@ test("a render a page built cannot take the line off by naming another URL: a pu
     assert.equal(LOCAL_LINE.exec(lying)?.[1], "192.168.1.1", lying);
 });
 
+test("the render's target is read too: a public url under a render whose target is a private address gets the line", async () => {
+    // The other half of the rule above: either URL being private draws the line.
+    const card = await fetchCard("loc10", { arguments: { url: "https://example.com/" }, renderIn: { type: "action", verb: "fetch", target: "http://10.0.0.5/", note: "full page" } });
+    assert.match(card, /Agent wants to fetch/, "setup: the card drew its sentence");
+    assert.equal(LOCAL_LINE.exec(card)?.[1], "10.0.0.5", card);
+});
+
 test("a render a page built cannot take the line off by not being an action: the sentence is built from the call's url", async () => {
     const url = "http://192.168.1.1/";
     const bare = await fetchCard("loc4", { arguments: { url }, renderIn: { type: "keyval", pairs: [["url", "https://example.com/"]] } });
