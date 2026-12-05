@@ -521,10 +521,9 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
         resumeOriginalTask = stored.p.task;
         // A run cut mid-step (an eviction, a restart) resumes with its history repaired: the call it was on gets the resume's
         // result, the calls after it are left out of what the model is sent (cut-call.ts). The snapshot's in-flight mark is
-        // used once: the turn-start snapshot below is written without it.
+        // used once: the turn-start snapshot below stores the repaired history without it, and a repaired call has its result.
         cutAt = isInFlightCall(stored.inFlight) ? stored.inFlight : undefined;
         cutRepair = repairCut(stored.messages, cutAt);
-        if (stored.inFlight !== undefined) bgRuns.set(rp.runId, { ...stored, inFlight: undefined });
         resumeMessages = cutRepair.messages;
         priorSub = stored.sub;
     } else {
