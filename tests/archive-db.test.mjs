@@ -3,6 +3,7 @@
 // last activity.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import init from "@sqlite.org/sqlite-wasm";
 import { ARCHIVE_SCHEMA, appendEvents, wasmDb, archiveStats, listArchived, migrate, prepareSession, readArchived, removeArchived, writeSession } from "../src/archive/db.ts";
 
@@ -222,6 +223,10 @@ test("a month file carries each session's folder, and a fresh profile importing 
     await putWith(db, "f01d0005", SEPT, folderFor("f01d0005"));
     await put(db, "f01d0006", SEPT);
     await putWith(db, "f01d0007", OCT, folderFor("f01d0007", "-2"));
+    // The file itself holds only its own sessions' folders: never another month's path, whatever the import takes.
+    const inFile = (month) => withAttachedBytes(sqlite3, fresh().raw, exportMonth(sqlite3, db.raw, month).bytes, (d, s) => d.selectValues(`SELECT hash FROM ${s}.session_folder ORDER BY hash`));
+    assert.deepEqual(inFile("2026-09"), ["f01d0005"]);
+    assert.deepEqual(inFile("2026-10"), ["f01d0007"]);
     const restored = fresh();
     importBytes(sqlite3, restored.raw, exportMonth(sqlite3, db.raw, "2026-09").bytes);
     assert.deepEqual(readArchived(restored, "f01d0005").folder, folderFor("f01d0005"));
@@ -232,11 +237,10 @@ test("a month file carries each session's folder, and a fresh profile importing 
 });
 
 test("UPGRADE: a month file an older build wrote (no session_folder table) imports as before, its sessions with no folder", async () => {
-    // The file as an older build writes it: the same tables, minus this one.
-    const old = fresh();
-    await put(old, "f01d0008", SEPT);
-    old.exec("DROP TABLE session_folder");
-    const bytes = sqlite3.capi.sqlite3_js_db_export(old.raw.pointer);
+    // Written by main's src/archive/db.ts at 484db120 (`exportMonth` of September, one session put as `put` puts it),
+    // before session_folder existed.
+    const bytes = new Uint8Array(readFileSync(new URL("./fixtures/archive/month-2026-09-main-484db120.sqlite", import.meta.url)));
+    assert.equal(withAttachedBytes(sqlite3, fresh().raw, bytes, (d, s) => d.selectValue(`SELECT count(*) FROM ${s}.sqlite_master WHERE name = 'session_folder'`)), 0, "the fixture is the old form");
     const db = fresh();
     assert.equal(importBytes(sqlite3, db.raw, bytes), 1);
     const back = readArchived(db, "f01d0008");
