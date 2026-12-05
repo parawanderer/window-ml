@@ -23,7 +23,7 @@ import { NO_TAB_ROW_DETACH, NO_TAB_TIP, NO_TAB_TIP_DETACH, TabPicker } from "./t
 import { blankStartState } from "./blank-start";
 import { BlankStartDialog } from "./blank-start-dialog";
 import { IconInfo, IconWarn } from "../sidebar/icons";
-import { cursorTipOn } from "../sidebar/ui-kit";
+import { cursorTipPlain } from "../sidebar/ui-kit";
 import { lastTargets, rememberTarget, type RememberedTarget } from "./view-mode";
 
 /** What a new session can be. */
@@ -318,7 +318,7 @@ export function ResumeSession({ store, rt, session, onResumed, onCancel, extras,
             <div class="chat-dialog-title">
                 <h2 id="chat-res-h">{attach ? "Pick a tab" : "Resume this run"}</h2>
                 <button type="button" class="appr-info" aria-label="What carries over" aria-expanded={why} aria-controls="chat-res-p"
-                    {...cursorTipOn(carries)} onClick={() => setWhy(!why)}><IconInfo /></button>
+                    {...cursorTipPlain(carries)} onClick={() => setWhy(!why)}><IconInfo /></button>
             </div>
             {/* `inline`, not `fields`: the same pickers the start page uses, with the page's own icon on a tab and the
                 group rail down its list. The `fields` pair is a native `<select>` each, which reads as a different
