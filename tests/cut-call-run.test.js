@@ -41,6 +41,10 @@ test("the snapshot names the call in flight from its START, under the session's 
     } }, { tab: { id: 3 } });
     assert.deepEqual(atTool?.inFlight, { tool: "noop", step: 11, seq: 6 }, "named while the call runs, as the session's events number it");
     assert.equal(atTool.messages.at(-1).tool_calls?.[0]?.id, "c1", "the snapshot holds the reply that made the call");
+    // The START write is the snapshot a resurrection reads after a cut mid-call: its bases are past the steps and seqs
+    // emitted so far, or the resumed turn's steps would patch the cut turn's rows.
+    assert.equal(atTool.p.stepBase, 11, "the START snapshot's step base is past the steps emitted so far");
+    assert.equal(atTool.p.seqBase, 6, "and its seq base past the seqs");
     assert.ok(atNext, "a snapshot exists at the next model call");
     assert.equal(atNext.inFlight, undefined, "the result's checkpoint clears the mark");
     assert.ok(atNext.messages.some((m) => m.role === "tool" && m.tool_call_id === "c1"), "and holds the result");
@@ -62,8 +66,8 @@ test("storage writes of the run's snapshot per step: turn start, the call's STAR
     } }, { tab: { id: 3 } });
     const marks = log.map((s) => (s.inFlight ? "start" : s.messages.at(-1)?.role ?? "none"));
     // One write at the turn's start (empty history: a first turn), one naming the call at its START, one after its result.
-    // A reply with text adds one at its thought. Before the cut call: the turn start and the thought only, the result
-    // checkpointed at the next step's thought.
+    // A reply with text adds one at its thought. Before the cut call: the turn start, the thought, the DONE (without the
+    // result) and one per streamed-output chunk.
     assert.deepEqual(marks, ["none", "start", "tool"], JSON.stringify(marks));
     assert.equal(log.filter((s) => s.inFlight).length, 1, "exactly one write names the call");
 });
@@ -139,6 +143,34 @@ test("upgrade: a snapshot written before the in-flight mark resumes with no resu
     const row = events.find((e) => e?.kind === "agent-step" && e.neverStarted);
     assert.deepEqual(row?.neverStarted, ["noop", "noop"]);
     assert.equal(row.seq, undefined, "on a row of its own, patching no call's row");
+});
+
+test("a tool whose name the stored scrub would change: the mark names it as the history does, and the resume still writes the result", async () => {
+    // A tool named like a secret: `forStored` would write `[REDACTED:…]` (or, with the secrets unreadable, the withheld
+    // text), never the name the history's call carries, and the resume would then send a started call as never started.
+    const NAME = "sk-cutcall-secret-tool-0123456789";
+    const tool = { ...NOOP, name: NAME };
+    let atTool;
+    const bg = loadBackground({
+        config: { ...config(), apiKey: NAME },
+        onFetch: () => jsonResponse({ choices: [{ message: { content: "", tool_calls: [toolCall("c1", NAME)] } }] }),
+        onTabMessage: (_t, msg) => {
+            if (pageTool(msg)) { atTool ??= structuredClone(bg.localStore.ml_bgrun_sec1); return { result: "ok" }; }
+            return undefined;
+        },
+    });
+    await bg.send({ type: "START_RUN", payload: {
+        runId: "sec1", task: "go", systemPrompt: "S", tools: [tool], model: "m", think: null, maxSteps: 1,
+        autoApprovePython: false, autoApproveReadonly: false, surface: "devtools",
+    } }, { tab: { id: 7 } });
+    assert.ok(atTool, "the snapshot at the call's START");
+    assert.equal(atTool.inFlight?.tool, NAME, "the mark names the call as the history does");
+    // The worker is evicted there: a resurrection reads that snapshot.
+    const { events, bodies } = await resurrect({ ...atTool, p: { ...atTool.p, tools: [tool], rebuild: { tools: [NAME] }, crossPage: true } });
+    const results = bodies[0].messages.filter((m) => m.role === "tool");
+    assert.deepEqual(results.map((m) => [m.tool_call_id, m.content]), [["c1", CUT_RESULT]], "the started call gets the resume's result");
+    assert.ok(events.some((e) => e?.kind === "agent-step" && e.resumeResult), "and its row is the resume's");
+    assert.ok(!events.some((e) => e?.neverStarted?.length), "nothing is named never started");
 });
 
 test("a malformed mark from storage is ignored: no result is written, and the calls are left out", async () => {
