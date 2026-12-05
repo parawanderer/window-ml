@@ -426,3 +426,37 @@ test("a chat step still running exports as such, and one with no `turn` is not w
     const old = serializeSession({ ...base, steps: [{ step: 1, seq: 1, tool: "read_pages", arguments: {}, result: "R" }] }).md;
     assert.doesNotMatch(old, /read_pages · in/);
 });
+
+// --- a call the run was stopped on, and the calls of its reply that never started ---
+
+const cutSession = (steps) => ({ hash: "abc", kind: "agent", model: "m", tag: "session", createdTs: 1, lastTs: 2, status: "ok", turns: [], task: "t", steps, answers: [] });
+const CUT_LINE = "The run was stopped while this call ran, so there is no result. It may or may not have taken effect.";
+
+test("the Markdown export says the result is the resume's, and lists the calls that never started as literal text", () => {
+    const { md } = serializeSession(cutSession([
+        { step: 1, seq: 1, ts: 1, tool: "exec", arguments: { js: "1" }, result: CUT_LINE, resumeResult: true, neverStarted: ["fetch_url", "<img src=x onerror=1>**bold**"] },
+    ]));
+    assert.match(md, /> _No result: the run stopped while this call ran, and the resume told the model so\. It may or may not have taken effect\._/);
+    assert.ok(md.includes(CUT_LINE), "the result stays as the model saw it");
+    assert.match(md, /\*\*Never started — not sent to the model after the resume:\*\*\n\n```\nfetch_url\n<img src=x onerror=1>\*\*bold\*\*\n```/);
+});
+
+test("the HTML (PDF) export escapes a hostile tool name", () => {
+    const html = sessionToHtml(cutSession([
+        { step: 1, seq: 1, ts: 1, tool: "exec", arguments: { js: "1" }, result: CUT_LINE, resumeResult: true, neverStarted: ["<img src=x onerror=1>"] },
+    ]), "run");
+    assert.doesNotMatch(html, /<img src=x onerror=1>/);
+    assert.match(html, /&lt;<span[^>]*>img/, "the name is escaped text (the highlighter may wrap it in spans)");
+    assert.match(html, /No result: the run stopped while this call ran/);
+});
+
+test("a step of its own with neverStarted prints the block and no thought header", () => {
+    const { md } = serializeSession(cutSession([{ step: 2, ts: 1, neverStarted: ["exec"] }]));
+    assert.match(md, /Never started — not sent to the model after the resume/);
+    assert.doesNotMatch(md, /thought|Step 2/);
+});
+
+test("UPGRADE: a step from before these fields prints neither line", () => {
+    const { md } = serializeSession(cutSession([{ step: 1, seq: 1, ts: 1, tool: "exec", arguments: { js: "1" }, result: "ok" }]));
+    assert.doesNotMatch(md, /Never started|No result:/);
+});
