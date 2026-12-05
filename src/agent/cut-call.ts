@@ -16,6 +16,14 @@ export interface InFlightCall {
     seq: number;
 }
 
+/** Whether `v` is an {@link InFlightCall} as a snapshot stores it: a non-empty tool name and non-negative integer step and seq.
+ *  A snapshot comes back from storage, so the resume reads its mark only through this. */
+export const isInFlightCall = (v: unknown): v is InFlightCall => {
+    const o = v as Partial<InFlightCall> | null;
+    return !!o && typeof o === "object" && typeof o.tool === "string" && o.tool.length > 0
+        && Number.isSafeInteger(o.step) && o.step! >= 0 && Number.isSafeInteger(o.seq) && o.seq! >= 0;
+};
+
 /** The ids of every tool call answered by a `tool` message at or after `from`. */
 const answeredFrom = (messages: readonly NeutralMessage[], from: number): Set<string> => {
     const ids = new Set<string>();

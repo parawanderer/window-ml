@@ -275,6 +275,14 @@ export interface DebugAgentStep extends DebugBase {
      *  (pending: true, no result yet) with the completed DONE and patch the row in place. Thoughts
      *  have no seq. `pending` marks the START (render "running…" until the DONE arrives). */
     seq?: number; pending?: boolean;
+    /** The result was written by the RESUME, not by the tool: the call was in flight when the run stopped (an eviction, a
+     *  restart), and `result` is the line the model was given in its place (`CUT_RESULT`, cut-call.ts). The call may or may
+     *  not have taken effect. Absent on every other step, and on every event older code wrote. */
+    resumeResult?: true;
+    /** The calls of the cut reply that never started, by tool name, in order: no result, and left out of what the model
+     *  was sent after the resume (docs/dev/architecture.md, "The cut call"). On the resume's step for the cut, or on a
+     *  step of its own (no `seq`) when no call was in flight. */
+    neverStarted?: string[];
     /** In a CHAT session, the chat turn this tool call belongs to: that turn's `chat` event `id`. A step there carries
      *  `step` and `seq` as the session's count of tool calls (SESSION_CONTRACT.md, "Session events"). Absent in an
      *  agent run. */
