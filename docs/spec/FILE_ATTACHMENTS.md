@@ -867,7 +867,8 @@ version. Node's own fields keep Node's meaning, and a field we cannot answer is 
 **Paths.** One root, the session's files.
 
 - `/` is that root; `/files/` is the same directory, so `/files/x` and `/x` name one file, and a path a Python cell
-  printed works unchanged.
+  printed works unchanged. AMENDED 2026-12-05 (the coordinator, not built): `/shared` becomes a root of its own, and
+  an absolute path outside `/files` and `/shared` answers `ENOENT` ("The principle" and "`/shared/packages/`", below).
 - A relative path resolves against `/files/agent/`, the working directory (AMENDED 2026-11-19, the coordinator's
   layout call after ruling 86: this said `/files/`; "The layout"). `..` is resolved lexically and stops at the root:
   `/files/../../etc/x` is `/etc/x` under the root, which does not exist.
@@ -1808,7 +1809,8 @@ configured roots (`configure`), one list, not a second one beside it.
   no longer contain a mount drops it, since the roots are the ceiling it was checked against; the connection closing
   drops every mount. AMENDED 2026-11-29 (the files-host lane, against host main): the host drops a mount when its root
   is no longer the deepest root that holds its path (`session.rs`), so a `configure` that adds a root nested between the
-  mount's root and its path drops it too.
+  mount's root and its path drops it too. AMENDED 2026-12-05 (the coordinator, "`/shared/packages/`" below): `/shared`
+  joins the reserved prefixes, so a mount at, under or above it is refused. Not built.
 - H3. The host holds each mount's directory descriptor from `mount` and compares its device and inode on every request;
   a mismatch refuses the request and reports the mount as replaced.
   AMENDED 2026-11-13 (host lane): the id plus the session string is checked on every request. A host port cannot tell
@@ -2387,15 +2389,18 @@ Shared by both:
   allow. The scope of `/shared/` (the runtime, the person across
   runtimes, a workspace); how backup and the archive folder carry it; where it lives on disk once a host backs
   `/files` (ruling 91); whether a note the model wrote is marked apart from one the person wrote, or provenance stays
-  the files panel's history.
+  the files panel's history. SETTLED 2026-12-05 for `/shared/packages/` only ("`/shared/packages/`", below): it is
+  never writable, it lives on disk as the host's one-way read-only export outside every workspace, and backup and the
+  archive folder never carry it, only which packages are installed. Still open for `notes/` and `lib/`: who writes
+  them, where they live on disk, how backup and the archive folder carry them, and the scope of `/shared/`.
 
 ### `lib/`: modules the model writes and a later cell imports (IDEA, Shane, 2026-11-22; nothing assigned, nothing built)
 
 The same split for code: the model writes a helper in `/files/lib/`, uses it from later cells, and moves it to
-`/shared/lib/` (with `/shared/`, deferred above) when it is worth keeping. It may copy and move between the two
-freely. JavaScript modules are run by the read-only `exec` dialect, Python modules by `python_exec`. The question is a
-cell whose code lives partly in a file it does not contain. The rule: **a decision about a cell is a decision about all
-the code the cell runs.**
+`/shared/lib/` (deferred; of `/shared/`, only `packages/` below is ruled) when it is worth keeping. It may copy and move
+between the two freely. JavaScript modules are run by the read-only `exec` dialect, Python modules by `python_exec`. The
+question is a cell whose code lives partly in a file it does not contain. The rule: **a decision about a cell is a
+decision about all the code the cell runs.**
 
 - **Inside a dialect, the evaluator decides, so an import changes nothing.** The JS dialect's interpreter is the
   whitelist and never compiles a string ([`../dev/readonly-exec.md`](../dev/readonly-exec.md)); Python's membership is
@@ -2430,6 +2435,148 @@ the code the cell runs.**
   model-written module or skill proposed and approved before it runs are amended to this section (Shane, 2026-12-03:
   [`AGENT_SKILLS.md`](AGENT_SKILLS.md), [`PERSISTENT_RUNTIME_SPEC.md`](PERSISTENT_RUNTIME_SPEC.md),
   [`STATE_INSPECTOR.md`](STATE_INSPECTOR.md)).
+
+### The principle: to the model it is a file system with unusual permissions (Shane, 2026-12-05)
+
+Shane, in the coordinator's session, 2026-12-05: "The core thing I think we should enforce is that from the model's
+point of view in its scripting REPLs it should just behave like a file system with weird permissions on it. Because it
+knows how to operate that. Our weird glue code implementation details should be irrelevant". And the same day: "So a
+file system can be read-only and the model could have a reason for why that specific folder is read-only, but it
+shouldn't be weird about it."
+
+What follows from it (the coordinator's reading, 2026-12-05):
+
+- One path means one thing in every REPL. A Python cell, `ml.fs`, the dialect and a program run through `ml.sh` name the
+  same file by the same absolute path.
+- A refusal is the errno a file system gives (`EROFS`, `EACCES`, `ENOENT`, `ENOSPC`), with the path. It is never a
+  bespoke message about how we store things.
+- What `stat` and a listing report (mode bits, read-only) agrees with what a write will do, so the model finds the rules
+  by looking. `/shared/packages/` (below) lists as 0444 files in 0555 directories.
+- Where our storage cannot do what a file system does, that is a stated limit in this spec with its errno, not a
+  surprise.
+- The behaviour is the plain one: a write to a read-only folder fails with `EROFS` and the path, and the listing shows
+  it read-only. The REASON a folder is read-only lives in the docs the model reads, one line per root saying what it is
+  and why it cannot be written. It never lives in a special error shape, a special member or a different way to read the
+  folder.
+
+**Where today's code departs from it.** Read 2026-12-05 from the files named, not run; each is to check at build before
+anyone acts on it. Listed, not ruled, except where a ruling is named.
+
+- `ml.fs` reads an absolute path as a path under `/files`: `resolveFsPath` drops a leading `files` segment and keeps the
+  rest as the session-relative path (`src/ml/ml-fs.ts`). So `/x` and `/files/x` are one file, `/shared/...` lands under
+  `/files`, and so does any other absolute path, where a Python cell's `/x` is the sandbox's `/x`. RULED (the
+  coordinator, 2026-12-05): once `/shared` is a root, an absolute path outside `/files` and `/shared` answers `ENOENT`
+  in `ml.fs`. This is a behaviour change, with an upgrade row: a survey that wrote `/agent/x` for `/files/agent/x` gets
+  `ENOENT` naming `/agent/x`. What a listing of `/` shows then is to settle at build.
+- `ml.fs` resolves a relative path against `/files/` (`resolveFsPath`, `src/ml/ml-fs.ts`), where "The layout" and
+  Python's mount put the working directory at `/files/agent/`. One relative path names two files in two REPLs.
+- Python's mount gives every node write bits, files 0644 and directories 0755, whatever the folder allows (`modeOf`,
+  `src/python/files-mount.ts`), because Emscripten checks the mode before it calls the mount and would answer `EACCES`
+  where the refusal is `EROFS`. So a stat in `attached/` says writable, and a write there fails with `EROFS`.
+- `ml.fs`'s `stat` carries no `mode`, and `chmod` is a missing member ("the session's files have no modes",
+  `src/ml/ml-fs.ts`), so a script cannot see read-only by looking. Its `access(p, W_OK)` answers `EROFS` for every path,
+  `agent/` included, while the write members are not built: true of a write today, untrue once they land.
+- A hidden file's read is refused with `EACCES` and the message `EACCES: '<path>' is hidden` (`hiddenRefusal`,
+  `src/session/ranged-reader.ts`), and a listing carries `hidden: true`. The errno is a file system's; the word "hidden"
+  and the listing field are ours.
+- A missing `ml.fs` member throws `ERR_ML_FS_UNSUPPORTED`, naming the form that works ("Narrower than Node, listed
+  once"). No file system has that code; whether it counts as a stated limit is not ruled.
+- An `ml.sh` argv item the host cannot map fails with a sentence of its own, `/files is on disk while the host is
+  connected: ~/...` (H9, as this spec writes it), not an errno.
+
+### `/shared/packages/`: the installed packages' source, read-only (ruled 2026-12-05; nothing built)
+
+RULED 2026-12-05, in the coordinator's session. What it is for, the folder and its being read-only are Shane's; that
+installed packages are read-only to cells is Shane's confirmation; the host export, the mount rules and `ml.fs`'s root
+are the coordinator's rulings; patching is PROPOSED. Nothing is built.
+
+**What it is for** (Shane). The model can read the code of the packages it imports, at a stable path, the way it reads
+any file. A traceback path into a package is something it can open. Shane's framing: `/files` is like the model's home
+directory; `/shared` sits at a fixed location.
+
+**What it is.**
+
+- `/shared/packages/` shows the source of the installed Python packages, read-only to everything: Python cells, `ml.fs`,
+  the dialect and the file viewer. It is a view of what is installed, not a second copy the model can change. Files list
+  as 0444 and directories as 0555 (the principle above).
+- It is the first built piece of `/shared/` (the notes and `lib/` subsections above). The write rule is per subtree:
+  `packages/` is never writable; `notes/` and `lib/` keep their own rules, still Open.
+- A compiled package shows its Python layer and its binary files (its compiled extension modules) as files. The docs
+  line the model reads says so plainly.
+- In the sandbox it is the same directory as site-packages (`site.getsitepackages()[0]`, read once at the worker's boot,
+  `src/python/python-worker.ts`), so what it shows and what runs are one copy. How the path is made there (a read-only
+  mount over the same nodes, or a link) is to check at build. A traceback names the file under site-packages; whether
+  the traceback the model reads writes it as `/shared/packages/...`, or both paths open the one file in every REPL, is
+  to settle at build by the principle's first point.
+
+**Installed packages are read-only to cells** (CONFIRMED by Shane, 2026-12-05: "I would currently say yes").
+
+- Today nothing in the worker stops a cell writing into site-packages. Wheels are unpacked there from JavaScript
+  (`installWheels`, `src/python/python-worker.ts`), and no code mounts over the directory or changes its modes (read
+  2026-12-05; a cell's write was not reproduced, so the first failing row checks it at build). The bridge gate trusts a
+  frame whose code was compiled from a file under the stdlib's directory, site-packages included (`_ml_bridge_gate`'s
+  `root` and `answered`, `src/python/lockdown.ts`), so a module a cell wrote there and then imported would count as
+  library code to the gate.
+- The rule: a cell's write, create, rename onto, delete or mode change under site-packages fails with `EROFS` and the
+  path. The only writer is the approved install path (`installWheels`, `src/python/python-worker.ts`), which runs from
+  JavaScript, outside any cell. So what `/shared/packages/` shows and what runs are one copy.
+- This is a behaviour change, and its PR says so. Upgrade note: nothing stored changes. Site-packages lives in the
+  worker's memory and dies with the worker; the next worker is given the run's wheels again (`installedWheels`,
+  `src/python/python-worker.ts`).
+
+**Patching a package** (PROPOSED by the coordinator, 2026-12-05; not decided). Shane, verbatim: "I think there is a case
+to be made that sometimes you want to patch your libraries when they are bugged. Which is the nice thing about these
+scripting languages. I think if you allow that then the file should become flagged in some way. Idk."
+
+- The proposal: a patch is a copy of the module in the session's `/files/lib/`, on `sys.path` ahead of site-packages,
+  that shadows the installed one. To the gate it is session code, never trusted library code: `/files/lib/` lies outside
+  the gate's library root (to check at build against `root` in `src/python/lockdown.ts`).
+- Every load is logged by path and hash, as `lib/` already says ("The log carries what ran"). A module that shadows an
+  installed package is FLAGGED on the step and in the load log, naming the package and version it shadows.
+- It comes with `lib/` and waits for it.
+
+**Under a host** (RULED by the coordinator, 2026-12-05, after Shane asked what happens when the file system is mounted
+and whether the OS could mount it read-only).
+
+- No OS-level virtual file system: a plain folder does the job with nothing to install.
+- With a host connected, `/shared/packages/` is a ONE-WAY read-only export: plain files in a fixed folder the host owns,
+  outside every workspace and every session folder. Files are mode 0444 and directories 0555. There is one directory per
+  package version, so an export is incremental. It is written only from the installed wheels and is NEVER read back into
+  the browser.
+- A program run through `ml.sh` may READ it, so a search tool works on package source. The host maps `/shared/packages`
+  in argv to that folder, as H9 maps `/files`; the mechanism, and a sandbox profile that lets a program read the folder
+  and never write it, are to check at build. Nothing a program or the person does to the folder reaches the sandbox, and
+  the next export overwrites it.
+- The exact folder is named by the host lane in the build PR and comes to the coordinator.
+- It is never part of the session folder's two-way sync ("The sync"), the backup or the archive folder's month files.
+  What those may record is which packages are installed.
+- H2's refusal list gains `/shared`: a mount at, under or above it is refused (amended there).
+- Where `/shared/notes/` and `/shared/lib/` live on disk stays Open.
+
+**`ml.fs` and the viewer** (RULED by the coordinator, 2026-12-05).
+
+- Today `ml.fs` reads `/x` as `/files/x` (`resolveFsPath`, `src/ml/ml-fs.ts`), so `/shared/...` reads as a path under
+  `/files`. The build makes `/shared` a root of its own. An absolute path outside `/files` and `/shared` then answers
+  `ENOENT` (the principle, above).
+- A session that already has a `shared/` folder under `/files` keeps it at `/files/shared/`, and the two never collide:
+  an upgrade fixture. Since "The layout" lets nothing be made at the root, which such folder the fixture holds is to
+  settle at build.
+- Reads through `ml.fs` and the viewer go through the same scrubbing reader as `/files` ("Python's view", above). The
+  scrub is on every read path the model has, whatever the content. Python's own import is unchanged.
+
+**Red team and tests the build owes**, each a row that fails first:
+
+- a cell cannot write, rename onto, delete or chmod anything under site-packages or `/shared/packages/`, each its own
+  row;
+- a file planted in the disk export never reaches the sandbox;
+- `ml.fs` path traversal from `/shared/packages/` reaches nothing else;
+- the listing is bounded: a large package's file count;
+- the dialect's unasked reads of it are charged in steps as other reads are (`src/python/listing-charge.ts` charges a
+  listing).
+
+**Owner and order.** The Python side (read-only site-packages, the path in the sandbox, `ml.fs` and the viewer) goes to
+the packages lane after its fetch work. The host export goes to the host lane. No build starts before each lane's plan
+comes to the coordinator.
 
 ### `ml.fs` (rulings 22 and 23)
 
@@ -2958,3 +3105,7 @@ and later message), `tests/ml-sh-redteam.test.mjs` (a put writes the text as att
 - Whether the page-image fallback for a scanned page without a vision model uses the reader model or OCR.
 - Whether embeddings of an attached document are kept with it, keyed by the blob's SHA-256, so a second question does
   not embed every page again.
+- `/shared/packages/` (ruled 2026-12-05): the host's export folder (the host lane names it in the build PR); how the
+  path is made in the sandbox and which name a traceback gives; which `shared/` folder the `ml.fs` upgrade fixture
+  holds; what a listing of `/` shows in `ml.fs`; patching by a flagged shadow copy in `/files/lib/` (proposed, waits
+  for `lib/`).
