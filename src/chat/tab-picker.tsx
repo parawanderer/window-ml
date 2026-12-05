@@ -7,7 +7,7 @@
 // sent it as a data URL (`faviconSrc`), otherwise the site's first letter stands in.
 import { IconCheck, IconPlus, IconTab, IconWarn } from "../sidebar/icons";
 import { truncate } from "../sidebar/format";
-import { cursorTipOn } from "../sidebar/ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../sidebar/ui-kit";
 import { cutTip } from "./cut-tip";
 import { useRef, useState } from "preact/hooks";
 import { usePickerPop } from "./pop-picker";
@@ -18,6 +18,10 @@ import { faviconSrc, tabHost, tabMatches, tabTree, type TabGroupView, type TabTr
 export type TabChoice = number | "blank" | "none";
 
 /** What the "No tab" row's tip says a run with no page can and cannot do, as the runtime answers its tools today. */
+/** The page chip's "No tab" row on a run that HAS a tab (`capabilities.detachTab`): what choosing it does to the next turn. */
+export const NO_TAB_ROW_DETACH = "No tab: the next turn runs with no page";
+/** What choosing "No tab" for a run that HAS a tab does (the page chip's detach, TABLESS_RUN.md "As built, part 5"). */
+export const NO_TAB_TIP_DETACH = "The run leaves its tab, which stays open as it is. Its next turn runs with no page: Python, fetching URLs, this session's files and tasks still work; it cannot read or act on a page until you bring it to a tab. If no one talks to it for a while, its Python names and saved values are let go; its transcript is kept.";
 export const NO_TAB_TIP = "The run starts with no page. It can run Python, fetch URLs, read this session's files from Python at /files, look at attached files, and start tasks. ml.sh works only from a Python cell, and asks you on every call. It cannot read or act on a page (exec, click, type, look at a tab, ml.fs) until you bring the session to a tab.";
 
 /** Chromium's group colours, as the page draws them (the browser's own palette, dimmed a little for the dark ground). */
@@ -63,7 +67,7 @@ function TabIcon({ tab }: { tab: TabView }) {
  * `groupsHint` is said under the list when some group is only known to be together (no names or colours).
  * Keyboard: arrows move, Enter picks, Escape closes; typing goes to the filter.
  */
-export function TabPicker({ tabs, groups, value, onChange, onOpen, groupsHint, groupsGrant, runtime, withheld = 0, sitesGrant, loading, noTab = false }: {
+export function TabPicker({ tabs, groups, value, onChange, onOpen, groupsHint, groupsGrant, runtime, withheld = 0, sitesGrant, loading, noTab = false, noTabRow }: {
     tabs: readonly TabView[] | null;
     groups?: readonly TabGroupView[];
     value: TabChoice;
@@ -84,6 +88,9 @@ export function TabPicker({ tabs, groups, value, onChange, onOpen, groupsHint, g
     loading?: boolean;
     /** offer "No tab" after "New tab": the runtime starts runs with no page (`capabilities.detached`) and this is a start */
     noTab?: boolean;
+    /** the "No tab" row's whole line, as one full-width row with no hint beside it: the page chip's detach-from-tab form, where the
+     *  row says what the next turn does ({@link NO_TAB_ROW_DETACH}). Absent, the row reads "No tab" with its hint. */
+    noTabRow?: string;
 }) {
     const [asking, setAsking] = useState<"" | "groups" | "sites">("");
     // A group starts folded as the browser's strip has it, then as it was last left here; typing opens every group,
@@ -151,10 +158,10 @@ export function TabPicker({ tabs, groups, value, onChange, onOpen, groupsHint, g
                         {value === "blank" ? <span class="tp-check" aria-hidden="true"><IconCheck /></span> : null}
                     </button>
                     {noTab ? (
-                        <button type="button" role="option" aria-selected={value === "none"} {...p.row("none")} {...cursorTipOn(NO_TAB_TIP)}>
+                        <button type="button" role="option" aria-selected={value === "none"} {...p.row("none")} {...cursorTipPlain(NO_TAB_TIP)}>
                             <span class="tp-fav tp-new" aria-hidden="true"><IconTab /></span>
-                            <span class="tp-title">No tab</span>
-                            <span class="tp-host">Python, fetch, files</span>
+                            <span class="tp-title">{noTabRow ?? "No tab"}</span>
+                            {noTabRow ? null : <span class="tp-host">Python, fetch, files</span>}
                             {value === "none" ? <span class="tp-check" aria-hidden="true"><IconCheck /></span> : null}
                         </button>
                     ) : null}

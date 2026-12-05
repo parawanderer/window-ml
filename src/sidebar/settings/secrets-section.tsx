@@ -6,7 +6,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { secretAsked } from "./secret-asked";
 import { entryRefusal, REGISTRY_MAX_ENTRIES } from "../../secret-registry";
-import { cursorTipOn } from "../ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../ui-kit";
+import { SecretInput } from "../secret-input";
 
 /** What the worker's `SECRET_REGISTRY` answers (`RegistryView`, src/sw/sw-secret-registry.ts): names and a count, never a value. */
 export interface SecretsView { names: string[]; count: number }
@@ -89,7 +90,7 @@ export function SecretsSectionBody({ initial }: { initial?: SecretsView }) {
                         <div class="pol-row secrets-row" key={n} data-secret-name={n}>
                             <div class="pol-head">
                                 <span class="pol-label"><code>{n}</code></span>
-                                <button class="perm-x" aria-label={`Remove the secret ${n}`} {...cursorTipOn(`Remove the secret ${n}`)} onClick={() => { void send({ op: "remove", name: n }); }}>✕</button>
+                                <button class="perm-x" aria-label={`Remove the secret ${n}`} {...cursorTipPlain(`Remove the secret ${n}`)} onClick={() => { void send({ op: "remove", name: n }); }}>✕</button>
                             </div>
                         </div>
                     ))}
@@ -98,7 +99,7 @@ export function SecretsSectionBody({ initial }: { initial?: SecretsView }) {
             <div class="pol-add secrets-add">
                 <div class="set-hint">Add one. The name is A-Z, 0-9 and _, up to 40 characters; a name already registered is replaced.</div>
                 <input type="text" class="secrets-name" aria-label="Secret name" placeholder="GITHUB_TOKEN" autocomplete="off" spellcheck={false} value={name} onInput={(e: any) => setName(e.target.value)} />
-                <input type="password" class="secrets-value" aria-label="Secret value" placeholder="value" autocomplete="off" spellcheck={false} value={value} onInput={(e: any) => setValue(e.target.value)} />
+                <SecretInput class="secrets-value" aria-label="Secret value" placeholder="value" autocomplete="off" spellcheck={false} value={value} onInput={(e: any) => setValue(e.target.value)} />
                 <button class="test-btn" onClick={add}>Add</button>
             </div>
         </>

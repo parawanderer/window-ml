@@ -23,7 +23,7 @@ import { UI_OUT_CAP } from "../contract/contract-chat";
 import { clipOut } from "../dom/dom";
 import { grantableOrigin } from "../site-access";
 import { pageGlobalHint, type ExecReason, type Isolation } from "./exec-routing";
-import { ensureDebuggerAttached, touchDebugger, hasDebuggerPermission, stillOn } from "./sw-cdp";
+import { ensureDebuggerAttached, touchDebugger, holdDebugger, hasDebuggerPermission, stillOn } from "./sw-cdp";
 import { siteDecision } from "./sw-site-access";
 import { ISOLATED_KIT_SOURCE } from "../isolated-kit.gen";
 import type { IsoAnswer } from "./iso-channel";
@@ -301,6 +301,9 @@ export async function runInCdpWorld(tabId: number, documentId: string, runId: st
                 { expression: `globalThis.__mlIsoAnswer(${JSON.stringify(m.ask)}, ${JSON.stringify(ans)})`, contextId: ctxNow })).catch(() => {});
         }
     };
+    // Held until the finally: the idle timer must not detach under the pending evaluate (a detach rejects it while the
+    // script runs on). The run's end, a Stop, a navigation or the tab's closing still detach.
+    const release = holdDebugger(tabId);
     try {
         await chrome.debugger.sendCommand(target, "Runtime.enable");
         if (onStream || serve) {
@@ -337,6 +340,7 @@ export async function runInCdpWorld(tabId: number, documentId: string, runId: st
     } catch (e) {
         return { error: `The isolated exec failed (${(e as Error)?.message || e}).` };
     } finally {
+        release();
         if (bound) {
             chrome.debugger.onEvent.removeListener(onEvent);
             await chrome.debugger.sendCommand(target, "Runtime.removeBinding", { name: ISO_BINDING }).catch(() => {});

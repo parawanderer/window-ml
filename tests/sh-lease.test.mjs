@@ -155,6 +155,11 @@ test("the Detached text says which case it was: the script's own estimate, or th
     assert.ok(SH_LEASE_MS >= 1000 && SH_LEASE_MS < 60_000, "the placeholder is seconds, not minutes");
 });
 
+test("every ml.sh Detached text ends with the sign-in hint, whichever case it was (docs/spec/ASYNC_CALLS.md, sign-in piece 3)", async () => {
+    const { SIGN_IN_HINT } = await import("../src/sw/sw-tasks.ts");
+    for (const d of [detachedText("t1", SH_LEASE_MS, {}), detachedText("t1", 1000, { expectMs: 5000, timeoutMs: 600_000 })]) assert.ok(d.endsWith(` ${SIGN_IN_HINT}`), d);
+});
+
 test("what the model reads about ml.sh.run names no lease number, which a build's __SH_LEASE_MS__ would falsify, and the host's real limit", async () => {
     const { readFile } = await import("node:fs/promises");
     const src = await readFile(new URL("../src/contract.ts", import.meta.url), "utf8");
@@ -276,6 +281,8 @@ test("task tail on a running ml.sh call says the host reports output at the end,
 
 // Long enough for the scrub to treat it as a key (sw-scrub's MIN_KEY is 12); the config below is given it for these rows.
 const PEEK_KEY = "sk-peek-0123456789abcdef";
+/** What the model reads of a tail: the text, whether the answer is a notice (a string) or the program's output (cited). */
+const textOf = (t) => (typeof t === "string" ? t : t.content);
 const b64 = (s) => ({ $bytes: Buffer.from(s).toString("base64") });
 const peekOf = (out, err = "") => ({ stdout: { size: Buffer.byteLength(out), truncated: false, data: b64(out) }, stderr: { size: Buffer.byteLength(err), truncated: false, data: b64(err) } });
 /** A detached call on a host that answers `peek` with `answer(args)`. */
@@ -289,7 +296,9 @@ async function detachedPeeking(runId, answer, opts = {}) {
 test("task tail on a host that answers peek returns the latest lines of each stream, asked for by the call's id", T, async () => {
     const seen = [];
     const { host, task } = await detachedPeeking("run-peek", (a) => { seen.push(a); return peekOf("one\ntwo\nthree\n", "warn\n"); });
-    const t = await taskAction("run-peek", { op: "tail", id: task, lines: 2 });
+    const a = await taskAction("run-peek", { op: "tail", id: task, lines: 2 });
+    assert.equal(a.cite, task, "the program's output is cited under its task's id");
+    const t = textOf(a);
     assert.match(t, /^stdout \(14 B so far, last 2 lines\):\ntwo\nthree\nstderr \(5 B so far\):\nwarn$/, t);
     assert.equal(seen.length, 1);
     assert.match(seen[0].id, /^c\d+$/);
@@ -316,7 +325,7 @@ test("task tail on a host without hello.peek says SH_TAIL_ABSENT and never calls
 test("a secret in a running call's output (the API key, a bearer token) never reaches the model through tail or the tasks row", T, async () => {
     sync.apiKey = PEEK_KEY;
     const { host, task } = await detachedPeeking("run-peek-secret", () => peekOf(`starting\nkey=${PEEK_KEY}\nAuthorization: Bearer ${PEEK_KEY}\n`, `${PEEK_KEY}\n`));
-    const t = await taskAction("run-peek-secret", { op: "tail", id: task, lines: 10 });
+    const t = textOf(await taskAction("run-peek-secret", { op: "tail", id: task, lines: 10 }));
     assert.ok(t.includes("starting"), t);
     assert.ok(!t.includes(PEEK_KEY), t);
     const [row] = (await withTasks(snap(), "run-peek-secret")).tasks.rows;
@@ -354,9 +363,10 @@ test("any other peek failure is one short sentence, and a secret in the host's m
 test("the tail the model asks for is lines first: N whole lines under 8 KiB, even where a line is over 500 characters", T, async () => {
     const lines = Array.from({ length: 30 }, (_, i) => `L${i}:${"w".repeat(100)}`);
     const { host, task } = await detachedPeeking("run-peek-lines", () => peekOf(lines.join("\n") + "\n"));
-    const t = await taskAction("run-peek-lines", { op: "tail", id: task, lines: 30 });
-    assert.equal(typeof t, "string", "nothing was cut, so there is nothing to point at");
-    const body = t.split("\nstderr")[0].split("\n").slice(1);
+    const a = await taskAction("run-peek-lines", { op: "tail", id: task, lines: 30 });
+    assert.equal(a.textValue, undefined, "nothing was cut, so no stored whole");
+    assert.equal(a.cite, task, "cited all the same: the snapshot is the pointer's value");
+    const body = a.content.split("\nstderr")[0].split("\n").slice(1);
     assert.deepEqual(body, lines, "all 30 lines whole (3 KB, well past the 500-character bound of an unasked tail)");
     host.finish();
     await endTasks("run-peek-lines");
@@ -366,7 +376,7 @@ test("lines past 200 are clamped to 200, and the bytes asked leave room for them
     const seen = [];
     const lines = Array.from({ length: 300 }, (_, i) => `n${i}`);
     const { host, task } = await detachedPeeking("run-peek-200", (a) => { seen.push(a); return peekOf(lines.join("\n") + "\n"); });
-    const t = await taskAction("run-peek-200", { op: "tail", id: task, lines: 5000 });
+    const t = textOf(await taskAction("run-peek-200", { op: "tail", id: task, lines: 5000 }));
     const body = t.split("\nstderr")[0].split("\n").slice(1);
     assert.equal(body.length, 200);
     assert.equal(body[0], "n100");
@@ -404,10 +414,35 @@ test("a tail cut by the ceiling names a stored value of the whole peeked stream;
         for (const l of lines) assert.ok(whole.includes(l), "the stored whole holds every peeked line, including the cut ones");
         assert.ok(whole.startsWith("stdout ("));
         const small = await taskAction("run-peek-ptr", { op: "tail", id: task, lines: 2 });
-        assert.equal(typeof small, "string", "2 lines of 400 characters fit the ceiling: no value to point at");
+        assert.equal(small.textValue, undefined, "2 lines of 400 characters fit the ceiling: no stored whole");
+        assert.equal(small.cite, task, "but the snapshot itself is still cited");
         host.finish();
         await endTasks("run-peek-ptr");
     } finally { delete globalThis.indexedDB; }
+});
+
+test("a registered secret only in the part of a stream the tail cut is scrubbed out of the stored whole: the value, the snapshot and a pipe view over it", T, async () => {
+    const { IDBFactory } = (await import("node:module")).createRequire(import.meta.url)("fake-indexeddb");
+    globalThis.indexedDB = new IDBFactory();
+    const { _setRegistryForTest } = await import("../src/sw/sw-secret-registry.ts");
+    _setRegistryForTest([{ name: "PLUG_PASSWORD", value: "REALSECRET-4b1d-77" }]);
+    try {
+        const { readStoredText, claimValue } = await import("../src/sw/sw-values.ts");
+        const { runPipe } = await import("../src/pointers/text-pipe.ts");
+        const lines = ["pw=REALSECRET-4b1d-77", ...Array.from({ length: 40 }, (_, i) => `row${i}:${"q".repeat(400)}`)];
+        const { host, task } = await detachedPeeking("run-peek-cutsecret", () => peekOf(lines.join("\n") + "\n"));
+        const t = await taskAction("run-peek-cutsecret", { op: "tail", id: task, lines: 41 });
+        assert.equal(typeof t.textValue, "string", "the tail was cut, so the whole was stored");
+        assert.ok(!t.content.includes("pw="), "the secret's line is only in the cut part, so only the stored whole could hold it");
+        await claimValue(t.textValue, "run-peek-cutsecret");
+        const whole = await readStoredText(t.textValue, "run-peek-cutsecret");
+        assert.ok(whole.includes("pw="), "positive control: the stored whole holds the cut line");
+        assert.ok(!whole.includes("REALSECRET"), `the stored whole (the pointer's value) is scrubbed: ${whole.slice(0, 120)}`);
+        assert.ok(!t.content.includes("REALSECRET"), "and the snapshot (:out)");
+        assert.ok(!runPipe(whole, "grep pw=").includes("REALSECRET"), "and a pipe view over the value");
+        host.finish();
+        await endTasks("run-peek-cutsecret");
+    } finally { _setRegistryForTest([]); delete globalThis.indexedDB; }
 });
 
 test("the task tool hands the stored value on as its result's textValue, which the loop turns into a pointer", async () => {

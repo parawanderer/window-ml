@@ -1098,7 +1098,9 @@ test("a run the worker no longer holds, its tab closed, keeps the composer: the 
         await dialog.getByRole("button", { name: "Attach" }).click();
         await expect(dialog).toHaveCount(0, { timeout: 10_000 });
         await expect(chat.locator(".resume-divider")).toHaveCount(2);
-        await expect(chat.locator(".chat-pagepick-go"), "the run has a page, so nothing offers to pick one").toHaveCount(0, { timeout: 10_000 });
+        // The run has a page now: the chip names it, and (the extension can detach) still opens the picker, whose "No tab" row detaches it.
+        await expect(chip, "the run has a page, so the chip names it").not.toHaveText("page: none ▾", { timeout: 10_000 });
+        await expect(chip).toHaveAttribute("aria-label", "Pick a tab for this session, or no tab");
         expect(fake.calls().length).toBe(2);
         expect(errors).toEqual([]);
     } finally { await ext.context.close(); await site.stop(); await fake.stop(); }

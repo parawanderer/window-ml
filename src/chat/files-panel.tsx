@@ -16,7 +16,7 @@ import type { SessionKey } from "../session/session-host";
 import { formatBytes } from "../resource/resource-model";
 import { IconChevron, IconClose, IconEye, IconEyeOff, IconFile } from "../sidebar/icons";
 import { shortStamp, fullStamp } from "../sidebar/format";
-import { cursorTipOn } from "../sidebar/ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../sidebar/ui-kit";
 import type { ChatStore } from "./chat-store";
 import type { PlatformPrefs } from "./platform";
 import { FileRowMenu, FileShowConfirm, fileAction } from "./files-menu";
@@ -148,6 +148,12 @@ export function filesLabel(count: { attached: number; agent?: number }): { n: nu
     return { n, text: count.agent == null ? `${n} attached ${noun(n)}` : `${n} ${noun(n)}` };
 }
 
+/** Whether {@link FilesButton} draws for a session: the runtime has given it a file count. The session pane reads the
+ * same test to put `has-corner-files` on `.chat-main`, so the class and the button cannot disagree. */
+export function filesButtonShown(store: ChatStore, sessionKey: SessionKey): boolean {
+    return !!store.filesCount.value.get(sessionKey);
+}
+
 /**
  * The header button: the files icon and the session's file count, opening and closing the panel. Absent where the runtime
  * has not said (it answers `files.list` as unsupported, or has not answered yet).
@@ -156,13 +162,13 @@ export function filesLabel(count: { attached: number; agent?: number }): { n: nu
  * @gallery none needs a ChatStore that has been told a count
  */
 export function FilesButton({ store, sessionKey }: { store: ChatStore; sessionKey: SessionKey }) {
-    const count = store.filesCount.value.get(sessionKey);
-    if (!count) return null;
+    if (!filesButtonShown(store, sessionKey)) return null;
+    const count = store.filesCount.value.get(sessionKey)!;
     const { n, text } = filesLabel(count);
     const on = filesOpen.value;
     return (
         <button class={`chat-files-btn${on ? " on" : ""}`} aria-label={text} aria-expanded={on} aria-pressed={on}
-            {...cursorTipOn(text)} onClick={() => setFilesOpen(!on)}>
+            {...cursorTipPlain(text)} onClick={() => setFilesOpen(!on)}>
             <IconFile /><span class="chat-files-n">{n}</span>
         </button>
     );
@@ -199,7 +205,7 @@ export function RowNotes({ entry, parentReadonly = false }: { entry: FileListEnt
     return (
         <span class="fp-notes">
             {entry.hidden ? <span class="fp-note fp-hidden" role="img" aria-label="Hidden" {...cursorTipOn("Hidden from the model")}><IconEyeOff /></span> : null}
-            {sees != null ? <span class="fp-note fp-sees" role="img" aria-label={`The model sees this as ${sees}`} {...cursorTipOn(`The model sees this as ${sees}`)}><IconEye /></span> : null}
+            {sees != null ? <span class="fp-note fp-sees" role="img" aria-label={`The model sees this as ${sees}`} {...cursorTipPlain(`The model sees this as ${sees}`)}><IconEye /></span> : null}
             {entry.readonly && !parentReadonly ? <span class="fp-note fp-ro" role="img" aria-label="Read-only" {...cursorTipOn("Read-only")}><IconLock /></span> : null}
         </span>
     );
@@ -218,11 +224,11 @@ function BaseRow({ entry, open, shared, onToggle, notes, parentReadonly, menu, h
     const body = <>
         {dir ? <span class={`tri${open ? " open" : ""}`} aria-hidden="true"><IconChevron /></span> : <span class="tri-gap" aria-hidden="true" />}
         <span class="fp-kind" aria-hidden="true">{dir ? <IconFolder /> : <IconFile />}</span>
-        <span class="fp-name" {...cursorTipOn(label, { delayMs: 500, onlyIf: truncated })}>{label}</span>
-        {handle != null ? <span class="fp-handle" {...cursorTipOn(`In attached/${handle}/`)}>{handle}</span> : null}
+        <span class="fp-name" {...cursorTipPlain(label, { delayMs: 500, onlyIf: truncated })}>{label}</span>
+        {handle != null ? <span class="fp-handle" {...cursorTipPlain(`In attached/${handle}/`)}>{handle}</span> : null}
         {notes ? <RowNotes entry={entry} parentReadonly={parentReadonly} /> : null}
         <span class="fp-size">{dir ? "" : formatBytes(entry.size)}</span>
-        <span class="fp-time" {...cursorTipOn(entry.mtimeMs ? fullStamp(entry.mtimeMs) : "No time")}>{entry.mtimeMs ? shortStamp(entry.mtimeMs) : "—"}</span>
+        <span class="fp-time" {...cursorTipPlain(entry.mtimeMs ? fullStamp(entry.mtimeMs) : "No time")}>{entry.mtimeMs ? shortStamp(entry.mtimeMs) : "—"}</span>
     </>;
     // A folder whose shown name two entries share cannot be opened: the runtime refuses the path rather than guess.
     const row = dir && shared ? <div class="fp-row fp-dir fp-shared" aria-disabled="true" {...cursorTipOn("Two entries share this name")}>{body}</div>

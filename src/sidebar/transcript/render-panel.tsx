@@ -30,7 +30,7 @@ import { parseLooseJson } from "../../json-repair";
 import { notesByLine } from "../code/annotate";
 import { followDrag } from "../drag";
 import {
-    openCtxMenu, ClickableImg, Code, panelCodeLinks, CopyBtn, SheetChip, inlineText, stepKey, cursorTipOn, PointerChip, TipText,
+    openCtxMenu, ClickableImg, Code, panelCodeLinks, CopyBtn, SheetChip, inlineText, stepKey, cursorTipOn, cursorTipPlain, PointerChip, TipText,
     highlightToken, highlightEl, clearHighlight, tokenHover, pickedHover,
 } from "../ui-kit";
 import { displaySource } from "../code-block";
@@ -117,7 +117,7 @@ function FetchAsk({ ask, answeredBy }: { ask: string; answeredBy?: string }) {
     const tip = driver && driver === answeredBy
         ? `${driver} wrote this question and sent the fetched page to a SEPARATE call of itself with it. That call read the page; this conversation got back only its answer.`
         : `${driver || "The model running this session"} wrote this question and sent the fetched page to ${reader} with it. It never read the page itself, only the answer below.`;
-    return <div class="r-action-ask"><span class="r-action-ask-lbl" {...cursorTipOn(tip)}>Model asked:</span>{" "}<q class="r-action-ask-q">{ask}</q></div>;
+    return <div class="r-action-ask"><span class="r-action-ask-lbl" {...cursorTipPlain(tip)}>Model asked:</span>{" "}<q class="r-action-ask-q">{ask}</q></div>;
 }
 
 function LocateRender({ d }: { d: Extract<RenderDescriptor, { type: "locate" }> }) {
@@ -454,8 +454,8 @@ export function PyDfTable({ columns, rows, noCollapse, rowCount, dtypes, delimit
                     <button class="tt r-df-btn" aria-label={collapsed ? "Show the table" : "Hide the table"} onClick={() => setCollapsed(v => !v)}>
                         {collapsed ? <IconEyeOff /> : <IconEye />}<span class="tt-pop left" role="tooltip">{collapsed ? "Show the table" : "Hide the table"}</span>
                     </button>
-                    {!collapsed ? <button class="tt r-df-btn" aria-label={copyLabel} onClick={() => { void copyCsv(); }} {...cursorTipOn(`${copyLabel} — ${copyTip}`)}>{copied ? <IconCheck /> : <IconCopy />}</button> : null}
-                    {!collapsed ? <button class="tt r-df-btn" aria-label={mode === "summary" ? "rows" : "summary"} onClick={() => setMode((m) => (m === "summary" ? "rows" : "summary"))} {...cursorTipOn(modeTip)}>{mode === "summary" ? <IconRows /> : <IconSummary />}</button> : null}
+                    {!collapsed ? <button class="tt r-df-btn" aria-label={copyLabel} onClick={() => { void copyCsv(); }} {...cursorTipPlain(`${copyLabel} — ${copyTip}`)}>{copied ? <IconCheck /> : <IconCopy />}</button> : null}
+                    {!collapsed ? <button class="tt r-df-btn" aria-label={mode === "summary" ? "rows" : "summary"} onClick={() => setMode((m) => (m === "summary" ? "rows" : "summary"))} {...cursorTipPlain(modeTip)}>{mode === "summary" ? <IconRows /> : <IconSummary />}</button> : null}
                     {/* HOW IT WAS READ, which the model is told and the reader was not: the shape, the
                         delimiter we GUESSED (a wrong guess shows as mangled columns, so it should be legible
                         rather than inferred), and whether the column names were decided rather than read. */}
@@ -500,7 +500,7 @@ export function PyDfTable({ columns, rows, noCollapse, rowCount, dtypes, delimit
                                             could not be serialised (circular, a Map, a Set). Naming the wrong
                                             cause sends the reader looking in the wrong half of the system. */}
                                         {text ?? <span class="tok-unresolved r-td-unrend"
-                                            {...cursorTipOn(markedType(c)
+                                            {...cursorTipPlain(markedType(c)
                                                 ? `This cell holds a ${dfCellType(c)}, which has no JSON form — without this marker it would show as an empty object, which is a value it is not. The run itself is unaffected; only this preview cannot show it.`
                                                 : `This cell holds a ${dfCellType(c)} that could not be serialised for display (circular, or not JSON-representable). The model received the value itself; only this preview cannot show it.`)}>unrenderable {dfCellType(c)}</span>}
                                     </td>;
@@ -643,7 +643,7 @@ function RevisionSwitch({ views, picked, narrow, onPick }: { views: [RevisionVie
         <span class="r-diff-seg" role="group" aria-label="View">
             {views.map(([v, tip]) => <button key={v} type="button" class={`r-diff-segbtn${picked === v ? " on" : ""}`}
                 aria-pressed={picked === v} data-fallback={v === "split" && narrow ? "" : undefined}
-                onClick={() => onPick(v)} {...cursorTipOn(tip)}>{v}</button>)}
+                onClick={() => onPick(v)} {...cursorTipPlain(tip)}>{v}</button>)}
         </span>
     );
 }
@@ -812,7 +812,7 @@ function PythonInRender({ d, live, failLine, ctx, failed }: { d: Extract<RenderD
                 through the other would couple them for the sake of one number. */}
             {(() => {
                 const blk = (
-                    <div class="code-block" data-cite="in" data-rev={rv} data-py-map={fmt.changed ? JSON.stringify(fmt.map) : undefined}
+                    <div class={`code-block${find.bar ? " finding" : ""}`} data-cite="in" data-rev={rv} data-py-map={fmt.changed ? JSON.stringify(fmt.map) : undefined}
                         ref={block} tabIndex={0} onKeyDown={find.onKey}>
                         {find.bar ? <div class="code-find">{find.bar}</div> : null}
                         {ctx ? <CodeTools ctx={ctx} lang="python" src={fmt.text} /> : null}
@@ -959,7 +959,7 @@ export function TimedOutput({ text, marks, groups, groupKeys, headWidth }: { tex
         const head = g != null && headWidth ? line.slice(0, headWidth) : null;
         rows.push(
             <div class="r-ts-row" key={i}>
-                <span class={`r-ts${tip ? " hoverable" : ""}`} {...(tip ? cursorTipOn(tip) : {})}>{repeat ? "" : label}</span>
+                <span class={`r-ts${tip ? " hoverable" : ""}`} {...(tip ? cursorTipPlain(tip) : {})}>{repeat ? "" : label}</span>
                 {head == null
                     ? <span class="r-ts-line"><LinkedLine line={line} /></span>
                     : <span class="r-ts-line"><span class="r-ts-g" style={{ "--g": colorOf.get(g!) }}>{head}</span><LinkedLine line={line.slice(headWidth)} /></span>}
@@ -1464,7 +1464,7 @@ export function RanFor({ live, ms, since, remote }: { live?: boolean; ms?: numbe
     // the one that paid for it: every later run is warm and has nothing to explain.
     const boot = remote?.bootMs;
     if (boot != null) return (
-        <div class="r-ranfor" {...cursorTipOn(`${fmtDur(boot)} starting the Python sandbox (downloading the runtime and its packages — once per session), then ${fmtDur(remote!.durationMs)} actually running your code. This call paid for the cold start; later ones will not.`)}>
+        <div class="r-ranfor" {...cursorTipPlain(`${fmtDur(boot)} starting the Python sandbox (downloading the runtime and its packages — once per session), then ${fmtDur(remote!.durationMs)} actually running your code. This call paid for the cold start; later ones will not.`)}>
             ran in {fmtDur(ms)} — <b class="r-ranfor-part">{fmtDur(boot)}</b> cold start,{" "}
             <b class="r-ranfor-part">{fmtDur(remote!.durationMs)}</b> script
         </div>
@@ -1739,7 +1739,7 @@ export function CodeRender({ d, failLine, ctx, failed }: { d: Extract<RenderDesc
                 notes={notesForBlock(ctx, rv)} />
     </>;
     return (
-        <div class="code-block" data-cite="in" data-rev={rv} data-py-map={map ? JSON.stringify(map) : undefined}
+        <div class={`code-block${find.bar ? " finding" : ""}`} data-cite="in" data-rev={rv} data-py-map={map ? JSON.stringify(map) : undefined}
             ref={block} tabIndex={0} onKeyDown={find.onKey}>
             {find.bar ? <div class="code-find">{find.bar}</div> : null}
             {/* The toolbar is positioned against its nearest positioned ancestor. On a revising call that has to be
@@ -1862,7 +1862,7 @@ export function ValueOut({ text, fill, seen, after, treeFirst }: { text: string;
     // copies the TEXT whichever view is showing, since a tree is a way of reading the same thing.
     const corner = <>
         <CopyBtn text={text} tip="copy the value" />
-        <button class={`code-tool${asTree ? " on" : ""}`} aria-pressed={asTree} {...cursorTipOn(tip)} onClick={() => setAsTree(v => !v)}>{asTree ? "text" : "tree"}</button>
+        <button class={`code-tool${asTree ? " on" : ""}`} aria-pressed={asTree} {...cursorTipPlain(tip)} onClick={() => setAsTree(v => !v)}>{asTree ? "text" : "tree"}</button>
     </>;
     return (
         <OutputCell fill={fill} corner={corner}>

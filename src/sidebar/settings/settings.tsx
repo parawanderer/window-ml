@@ -4,7 +4,7 @@
 // with the popup. Text fields persist on change (blur) to avoid chatty writes; the
 // signal updates on input for a responsive UI + the utility-field enable gating.
 import { SITE_ACCESS_KEYS, levelsFor, originFromInput, uncoveredApprovals, type AgentLevel, type SiteEdit, type SiteLists } from "../../site-access";
-import { cursorTipOn } from "../ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../ui-kit";
 import { SecretInput } from "../secret-input";
 import { StorageBody } from "./storage-section";
 import { LocalArchiveFolder } from "./archive-section";
@@ -224,7 +224,7 @@ function ServerToolsSection() {
                                     const name = srvToolName(b.id, f.name);
                                     const on = !(c.serverToolsOff || []).includes(name);
                                     return (
-                                        <label class="set-check srv-fn" key={name} {...cursorTipOn(SETTING_TEXT.serverToolsOff!.tip!)}>
+                                        <label class="set-check srv-fn" key={name} {...cursorTipPlain(SETTING_TEXT.serverToolsOff!.tip!)}>
                                             <input type="checkbox" checked={on}
                                                 onChange={(e: any) => setField("serverToolsOff",
                                                     toggled(c.serverToolsOff || [], name, !e.target.checked))} />
@@ -903,7 +903,7 @@ function SiteApprovals() {
                                         {AGENT_CHOICES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                                     </select>
                                 </label>
-                                <button class="perm-x" aria-label={`Revoke ${o}`} {...cursorTipOn(`Revoke ${o}`)} onClick={() => edit({ op: "revoke", origin: o })}>✕</button>
+                                <button class="perm-x" aria-label={`Revoke ${o}`} {...cursorTipPlain(`Revoke ${o}`)} onClick={() => edit({ op: "revoke", origin: o })}>✕</button>
                             </div>
                         );
                     })}
@@ -916,7 +916,7 @@ function SiteApprovals() {
                         {marked.map((o) => (
                             <span class="perm-chip" key={o} data-visible={o}>
                                 <span class="perm-host">{o}</span>
-                                <button class="perm-x" aria-label={`Hide window.ml from ${o}`} {...cursorTipOn(`Hide window.ml from ${o}`)} onClick={() => edit({ op: "visible", origin: o, on: false })}>✕</button>
+                                <button class="perm-x" aria-label={`Hide window.ml from ${o}`} {...cursorTipPlain(`Hide window.ml from ${o}`)} onClick={() => edit({ op: "visible", origin: o, on: false })}>✕</button>
                             </span>
                         ))}
                     </div>
@@ -929,7 +929,7 @@ function SiteApprovals() {
                         {denied.map((o) => (
                             <span class="perm-chip" key={o}>
                                 <span class="perm-host">{o}</span>
-                                <button class="perm-x" aria-label={`Stop denying ${o}`} {...cursorTipOn(`Stop denying ${o}`)} onClick={() => edit({ op: "undeny", origin: o })}>✕</button>
+                                <button class="perm-x" aria-label={`Stop denying ${o}`} {...cursorTipPlain(`Stop denying ${o}`)} onClick={() => edit({ op: "undeny", origin: o })}>✕</button>
                             </span>
                         ))}
                     </div>
@@ -1121,7 +1121,7 @@ function SelfApprovalList() {
                         <span class="perm-chip" key={d}>
                             <span class="perm-host">{d}</span>
                             {lists.denied.includes(d) ? <span class="set-warn">(denied: the denial wins)</span> : null}
-                            <button class="perm-x" aria-label={`Remove ${d}`} {...cursorTipOn(`Remove ${d}`)} onClick={() => set(d, false)}>✕</button>
+                            <button class="perm-x" aria-label={`Remove ${d}`} {...cursorTipPlain(`Remove ${d}`)} onClick={() => set(d, false)}>✕</button>
                         </span>
                     ))}
                     {q && !shown.length ? <div class="set-hint">No sites match “{domainSearch.value}”.</div> : null}
@@ -1215,7 +1215,7 @@ export function PolicyRow({ policy, broken, onEdit, onRemove }: { policy: Policy
                 {policy.origin === "card" ? <span class="pol-tag">from a card</span> : null}
                 {policy.origin === "proposed" ? <span class="pol-tag">proposed by the model</span> : null}
                 {editing ? null : <button class="test-btn" onClick={open}>Edit</button>}
-                <button class="perm-x" aria-label={`Remove policy ${policy.label}`} {...cursorTipOn(`Remove policy ${policy.label}`)} onClick={onRemove}>✕</button>
+                <button class="perm-x" aria-label={`Remove policy ${policy.label}`} {...cursorTipPlain(`Remove policy ${policy.label}`)} onClick={onRemove}>✕</button>
             </div>
             {broken ? <div class="set-err pol-broken">Broken: {broken}. It decides nothing until fixed.</div> : null}
             {editing
@@ -1253,7 +1253,7 @@ export function FilesRuleRow({ policy, exposes, onRemove, onCancel }: { policy: 
                 <span class="pol-label">{policy.source}</span>
                 <span class="pol-tag">files</span>
                 {policy.origin === "proposed" ? <span class="pol-tag">proposed by the model</span> : null}
-                <button class="perm-x" aria-label={`Remove hiding rule ${policy.label}`} {...cursorTipOn(`Remove hiding rule ${policy.label}`)} onClick={() => onRemove(false)}>✕</button>
+                <button class="perm-x" aria-label={`Remove hiding rule ${policy.label}`} {...cursorTipPlain(`Remove hiding rule ${policy.label}`)} onClick={() => onRemove(false)}>✕</button>
             </div>
             {exposes
                 ? <div class="pol-confirm">

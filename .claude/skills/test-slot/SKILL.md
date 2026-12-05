@@ -60,7 +60,10 @@ slot ahead of tests). The rule of 2026-11-09:
   submit (or `run`) exits 2 with the figures when N exceeds the machine's worker cap (cores less two: 2 on a 4-core box),
   or when nothing runs and N workers' memory exceeds the room above the reserve; ask for fewer. Waiting would never end
   on a small box, and granting fewer breaks all-or-nothing. Submitted while something runs, it queues and waits for both.
-- The same command submitted with a different N is a different job (the dedupe key carries N).
+- The same command submitted with a different N is a different job (the dedupe key carries N). It also carries the
+  recorded environment subset (the variables a detached job is given, sorted, secrets excluded), so a submit that
+  differs in one of them (say `E2E_MODEL`) is a different job too. A variable the job is never given does not separate
+  two submits.
 - Every queued test job is judged before any batch job, whatever the submit order; at most ONE batch job runs at a time.
 - It counts toward the 3-run and 13-worker caps like any run.
 - Chunk it to about five minutes or less (guidance, not enforced). A run past 15 minutes is marked `overran: true` in
@@ -123,6 +126,16 @@ A DETACHED job runs in its own process, in the ticket's cwd, with a RECORDED sub
 `E2E_*`, `BENCH_*`, `PW_*` and a few more) and nothing named like a secret (`KEY`, `TOKEN`, `SECRET`, `PASS`, `CRED`,
 `AUTH`). A job that needs `E2E_KEY` uses `USE_ENV=1` instead, which reads `.env` in the job's cwd.
 
+## Mutants and experiments: never against the shared queue
+
+`scripts/test-slot.mjs` reaps and starts the shared queue on every read, so a mutant or an experimental copy of it never
+runs against that queue: on 2026-12-02 a review's mutants did, and two other sessions' tickets were lost. Submit through
+an UNMUTATED copy (`node <an unmutated clone>/scripts/test-slot.mjs submit -- …`), so the slot is still reserved in the
+real queue, and give the mutant a private queue for anything that reads the default directory: the setting exists, and
+it moves the queue, its logs and its footprints, `TEST_SLOT_DIR=<your own empty dir>` (a job does not inherit it, so put
+it on the command: `sh -c 'TEST_SLOT_DIR=… node --test tests/test-slot.test.mjs'`). Mutate the copy the test IMPORTS
+(tests import `scripts/test-slot.mjs` by path); leave the submitting copy untouched.
+
 ## The limit
 
 It covers only the runners above, in clones that have pulled it. A direct `node --import tsx --test <file>` does not
@@ -131,3 +144,9 @@ queue under its own locale, reads live jobs as a reused pid and frees their slot
 suites `lost`, three waiting tickets `abandoned`, a run granted while both suites still ran). Before either, check
 `pgrep -f 'node --import tsx --test'` and wait if another run is going. A current copy names such a writer once per
 queue folder, and `grep -c sameStart scripts/test-slot.mjs` is 0 on a clone that must pull.
+
+The zone does not travel in a record. A copy that has only a local key compares its own inherited zone with it, so any
+record read from a different zone than its writer's reads live as dead: a running job is marked `lost` and restored by
+the next read whose zones match (a flap between sessions), but a queued attached ticket is marked `abandoned`, which
+nothing restores — its waiting runner throws "ticket … was abandoned before it ran". This copy's records are exposed to
+an unpulled copy in another zone the same way; while such a job is not running, its planned memory counts as free.

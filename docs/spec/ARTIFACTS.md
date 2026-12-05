@@ -2,7 +2,7 @@
 
 **Status: spec-wip, nothing built.** Written 2026-10-24 from [issue #320](https://github.com/wanderdev0/window-ml/issues/320)
 (the "agent canvas", refined 2026-10-23 into artifacts) and a design session with @parawanderer the same day. The
-decisions marked RULED are his; everything else is proposed. The spike that answered the open questions is
+decisions marked RULED are theirs; everything else is proposed. The spike that answered the open questions is
 [docs/plan/artifacts/SPIKE.md](../plan/artifacts/SPIKE.md) (2026-10-24); what it changed is marked "(spike)" below.
 
 ## The problem
@@ -55,6 +55,10 @@ Everything an answer can draw is an element, so an artifact can draw it in any l
   separate.
 - **Rejected:** a JSON component tree. Safest of the three, but verbose, and models write it worse than Markdown or
   HTML.
+
+Views nest here (2026-12-03, PROPOSED, nothing built): a provenance view drawn as an `<ml-embed>` whose ref names a
+handle and a view, drawn by the host like any embed, with a count of verified views in the host-drawn border.
+[`PROVENANCE_TEMPLATES.md`](PROVENANCE_TEMPLATES.md), "Views and artifacts".
 
 Every write makes a new VERSION; old versions are kept and can be opened. Code is immutable per version; state is not
 versioned with the code, so a rewrite of the scripts keeps the data.
@@ -122,8 +126,8 @@ says WHERE it goes. It applies to every embed, not only artifacts.
 ## The artifact realm
 
 RULED in direction (2026-10-24): the model never writes a script that the browser runs. The scripts are data, run by
-the read-only dialect's evaluator (`docs/dev/readonly-exec.md`) in a fourth realm beside the page, the worker and the
-policy realms. The evaluator is our own code, loaded in the frame as `'self'` and run in a WORKER the frame starts
+the read-only dialect's evaluator (`docs/dev/readonly-exec.md`) in a realm of its own beside the page, the worker and
+the policy realms (the three built ones; a view realm is proposed too, [`PROVENANCE_TEMPLATES.md`](PROVENANCE_TEMPLATES.md)). The evaluator is our own code, loaded in the frame as `'self'` and run in a WORKER the frame starts
 from a blob (spike), so the frame's CSP keeps `script-src 'self'`, no model text is ever compiled, and an escape of
 the evaluator lands in a scope with no document, no `top` and no network (see [the frame](#the-frame-the-second-wall)).
 
@@ -201,6 +205,10 @@ The host prepends classless defaults (a plain `table`, `button`, `input` look ri
 (card, stat tile, pill, checklist row, two columns, output block, chart) on the chat page's palette, so artifacts follow
 the theme. Each artifact records the component set's version it was written against.
 
+One sheet (2026-12-03, Shane; the details PROPOSED, nothing built): this default is also the default for provenance
+views, with one Settings override for both, layered before an artifact's own `css`.
+[`PROVENANCE_TEMPLATES.md`](PROVENANCE_TEMPLATES.md), "The view stylesheet".
+
 ## Export
 
 An artifact exports as ONE self-contained HTML file with its current state baked in: its markup, style and scripts, the
@@ -223,6 +231,7 @@ The frame and the scripts are given the conversation's data on purpose. What mus
 | The host API as a confused deputy | read-only and scoped to the owning conversation; scrubbed like any other output (`sw-scrub.ts`); writes only its own state; no tool calls in phase 1 | the same |
 | The agent as the channel | state reaching the model is labelled as data | the same |
 | The person as the channel (a fake approval card, a "paste your key" form) | the host-drawn border and badge | the same |
+| An artifact making its own text carry a nested view's verified mark, as seen through the border control | the border control counts only views the host resolved, and shows them with the artifact's content off | the same |
 | Exhaustion (a hang, memory, a huge tree) | halting, step budgets, caps on source and state size | a frozen frame shows a host notice where the frame has its own process |
 
 Every row lands as a red-team test that fails first (`tests/redteam.test.js`, `tests/e2e/site-access.spec.mjs`), as

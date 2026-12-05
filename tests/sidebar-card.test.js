@@ -281,6 +281,44 @@ test("card surface: 'Add to current run' opens the composer in APPEND mode and s
     assert.equal(sent.elementContext.selector, "div#price", "carries the element context to fold in page-side");
 });
 
+test("card composer: opening the bring list, and its rows arriving, post a fresh height (the pinned body never resizes, so the card watches its own contents)", async () => {
+    const w = await loadSidebarWorld({ sync: { debugMode: "off", model: "m" } });
+    const posted = [];
+    w.window.postMessage = (d) => posted.push(d);
+    await w.raw({ __mlSidebarSurface: "card" });
+    await w.raw({ __mlAddToCurrentRun: { ctx: { selector: "p#x", role: "paragraph", text: "hi" } } });
+    await w.flush();
+    const open = w.window.document.querySelector(".card-mode-bring");
+    assert.ok(open, "the composer offers Bring a session here");
+    await new Promise((r) => setTimeout(r, 100));
+    const before = posted.filter((m) => m.__mlSidebarCardH !== undefined).length;
+    open.click();
+    await w.flush();
+    await new Promise((r) => setTimeout(r, 100));
+    assert.ok(w.window.document.querySelector(".card-body-bring .card-bring-list, .card-body-bring .card-bring-empty"), "the bring view is up");
+    assert.ok(posted.filter((m) => m.__mlSidebarCardH !== undefined).length > before, "the swap re-measured the card ");
+});
+
+test("card composer: the header is the switch: New task or Move session, the chosen one selected, no model picker while moving", async () => {
+    const w = await loadSidebarWorld({ sync: { debugMode: "off", model: "m" } });
+    await w.raw({ __mlSidebarSurface: "card" });
+    await w.raw({ __mlAddToCurrentRun: { ctx: { selector: "p#x", role: "paragraph", text: "hi" } } });
+    await w.flush();
+    const d = w.window.document;
+    const tabs = () => [...d.querySelectorAll(".card-head [role=tab]")].map((t) => `${t.textContent}:${t.getAttribute("aria-selected")}`);
+    assert.deepEqual(tabs(), ["New task:true", "Move session:false"]);
+    assert.ok(d.querySelector(".card-head .cmp-model"), "a new task shows the model picker");
+    assert.equal(d.querySelector(".card-foot .card-mode-bring"), null, "the switch is not in the footer");
+    d.querySelector(".card-head .card-mode-bring").click();
+    await w.flush();
+    assert.deepEqual(tabs(), ["New task:false", "Move session:true"]);
+    assert.equal(d.querySelector(".card-head .cmp-model"), null, "moving a session takes no model");
+    assert.equal(d.querySelector(".card-bring-back"), null, "the header replaces the Back link");
+    d.querySelector(".card-head [role=tab]").click();
+    await w.flush();
+    assert.ok(d.querySelector(".card-cmp-input"), "New task brings the input back");
+});
+
 test("card surface: 'Add to current run' with NO open run falls back to a fresh composer (never a dead entry)", async () => {
     const w = await loadSidebarWorld({ sync: { debugMode: "off", model: "m" } });   // a model is set so the new-run path isn't blocked by the preflight
     const posted = [];
@@ -664,7 +702,8 @@ test("card composer (Spotlight): opens as a task input, Send posts a real startR
     assert.ok(posted.some(m => m.__mlSidebarCard === "composer"), "the HUD morphs into the centered composer state");
     const input = doc.querySelector(".card-cmp-input");
     assert.ok(input, "the composer input renders");
-    assert.match(doc.querySelector(".card-head-txt").textContent, /New task/);
+    // The plain title, or, where sessions can be moved here, the selected tab of two.
+    assert.match((doc.querySelector(".card-head [role=tab][aria-selected=true]") ?? doc.querySelector(".card-head-txt")).textContent, /New task/);
 
     // Empty → Send disabled.
     const sendBtn = [...doc.querySelectorAll(".card-foot button")].find(b => /Send/.test(b.textContent));

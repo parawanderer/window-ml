@@ -1426,6 +1426,87 @@ host is mounted (Shane):
 - A file over the quota is never in the backup, so without the host the model's `/files` lists it as unavailable and
   opening it fails with `data.parquet is on disk only (3.2 GB, over this session's quota): connect the host to read it.`
 
+**The sync as it will be built** (scope accepted by the coordinator, 2026-11-30; nothing below is built). The session-
+store lane builds it in this order: the archive carrying the folder's record ("A stated limit", under "One folder per
+session"), then the pure parts, (b) and the change-set and conflict functions, then (a). The host wiring of (c) and (d)
+waits for the host's H14 and H6 amendments (below, PROPOSED) to merge, so no code is written against a guessed wire
+shape. Until slice 5 (the Pyodide lane's `/files` backed by the folder) calls `mountForSession`, the sync has no live
+caller.
+
+- **(a) The `~` form.** The two lines under "One folder per session" that name a folder's place (the folder gone, and
+  the folder recorded in another workspace) write the root with `~` from `mount`'s `tilde` (window-ml-host#62), with the
+  raw path when `tilde` is `null` or absent. The run log keeps the raw path. The two "until `mount`'s answer carries the
+  root's `~` form" sentences go with it.
+- **(b) The sync record.** Each file of the session's browser copy carries its disk basis as of the last sync: the
+  host's basis (`dev`, `ino`, `size`, `mtimeNs`) and the `sha256` of the bytes taken. It lives in the shelf's own entry
+  for that file, so the record and the file it describes are written together. A file with no basis has never been
+  synced. The basis sent with a `store` or a `remove` (H8) carries the hash only under the diff cap (1 MiB), as H8
+  decides; the record keeps the hash at every size.
+  - A file over the quota has a record with no bytes: its basis without a hash, marked on disk only. It is not re-read
+    as created at each pass, and is fetched again only when its `dev`, `ino`, `size` or `mtimeNs` changes.
+  - A file removed in the browser while no mount is held leaves a tombstone: its record, holding the basis, with no
+    bytes. A path with a tombstone is not read as created by (c). (d) clears it ("(d)", below). A cited file's frozen
+    copy stays whatever happens to its tombstone. A removal while the mount is held leaves none: the folder is primary
+    then ("The proposal: primary follows the host"), so the removal goes through the mount at once, and the next (c)
+    finds the path gone and removes it from the backup. Slice 5 (the Pyodide lane) builds that path; this is the rule it
+    builds to.
+- **(c) Disk to browser, at each call's end.** The host's listing of the session's folder (H14, amended) is compared
+  with the record: a path the record lacks is created, a path whose `dev`, `ino`, `size` or `mtimeNs` differs is
+  modified (an editor's replace or a checkout changes the inode alone), and a path the record has and the listing lacks
+  is removed. Each created or modified regular file is fetched with its listed basis and hashed; when the hash equals
+  the record's, only the basis is updated and no new version is kept. A symlink or a non-regular entry is never taken.
+  `.git` inside the folder is listed as one entry of kind `dir` and never descended, and nothing under it is taken. An
+  older host with no listing in `done` gets a recursive `list` of the folder through the mount instead, at the same
+  point.
+  - The quota. Created and modified files are taken in the UTF-8 byte order of their paths; each is taken when it fits
+    in what the quota has left, and one that does not is recorded as on disk only ((b)) while the next ones are still
+    tried. A modified file that no longer fits drops its old bytes from the backup (a cited version stays frozen) and
+    becomes on disk only. The order does not depend on the listing's order, so two passes over one folder take the same
+    files.
+  - `attached/` is never taken. A created, modified or removed entry under `attached/` changes nothing in the browser
+    copy, which keeps the frozen original. A modified one gets the panel's line once per change, `data.csv was changed
+    on disk; the original is kept in the browser copy`; a removed one is put back by the next (d).
+- **(d) Browser to disk, at a mount.** Each shelf entry changed since its basis is written with a `store` carrying that
+  basis. Each tombstone is sent as a `remove` carrying its basis (H8; host PROTOCOL.md, `remove`): the file goes when
+  the disk's file is the one the browser knew, and on `ChangedSinceJudged` the disk's file is kept. Either way the
+  tombstone is cleared, and a kept file is created in the browser copy at the next (c). Each upload the shelf holds and
+  the disk lacks, including one the person removed on disk, goes to `attached/<handle>/<name>` with `store` and `attach:
+  true` (H6, amended). The panel says `data.csv was put back in this session's folder from the browser copy` when the
+  record knew it on disk. `Exists` there leaves the disk's file as it is, and the frozen original stays in the browser
+  copy.
+- **One order at a mount.** Take the listing; compute the disk's changes and the browser's against the record; resolve
+  the conflicts; then apply both. (c) and (d) are one pass at a mount; a call's end runs (c) alone.
+- **A conflict**, a file changed on both sides since its basis or created on both sides with different bytes: the disk's
+  keeps its name and the browser's is stored create-only as `<stem> (browser copy)<ext>`. When that name exists too, the
+  next is `<stem> (browser copy 2)<ext>`, then 3, and so on. `<ext>` is the file name from its last `.`, that dot
+  included, and `<stem>` is the rest: `report.tar.gz` is `report.tar` and `.gz`, and a name with no `.` after its first
+  character has no `<ext>` (`.env` is all `<stem>`). The panel says `report.md was changed both here and on disk; the
+  browser's version is report (browser copy).md`, and a live run is told the same through its inbox. A file created on
+  both sides with the same bytes is not a conflict: it takes the disk's basis.
+- **A file gone from disk** that the record knew is removed from the backup, except when it is cited (the frozen copy
+  stays, as above) or was edited in the browser since its basis (the edit is kept and written back by (d)). A file
+  removed in the browser and edited on disk keeps the disk's edit, by the tombstone's `remove` failing (above).
+- **A file that changes while it is fetched** (`fetch` answers `ChangedSinceJudged` against the listed basis) is left
+  for the next pass, never half taken: its record is not touched.
+- **Unchanged means the same `dev`, `ino`, `size` and `mtimeNs`**, and such a file is never read. A file whose inode
+  alone changed is fetched, its hash equals the record's, and only its basis is updated, so the next `store` or `remove`
+  does not answer `ChangedSinceJudged` for a file that did not change. The listing carries `mtimeNs` in nanoseconds, as
+  `list` does, but the file system sets the resolution: nanoseconds on APFS and on ext4 with large inodes, one second on
+  HFS+, two seconds on FAT. A LIMIT, stated: an in-place change that keeps the size and the inode and lands inside that
+  resolution, or a writer that sets the mtime back, is not seen until the file changes again.
+- **Past the cap.** The listing stops at the host's `WALK_CAP`, 20 000 entries, with `truncated: true` (H14, amended). A
+  truncated listing cannot tell a removal from an entry it did not reach, so neither (c) nor (d) runs on it, at a call's
+  end or at a mount. The panel says once per session, until a full listing succeeds: `This session's folder holds over
+  20 000 entries, so its browser copy was not brought up to date.`
+- **The cost of the hashes.** The worker hashes only what it fetches: each created or modified regular file under the
+  quota, once per pass, so a pass hashes at most the session's quota in bytes, and each file at most the fetch cap. An
+  unchanged file is never read. The host hashes a file only to compare a `store`'s or a `remove`'s basis (H8), and only
+  under the 1 MiB diff cap.
+- **What goes to disk unmasked.** The attach store writes the upload's `data` as attached, unmasked (ruling 132's table,
+  "A text file at rest", gains the row). A spawned program reads that file raw, and its output is scrubbed as every
+  `ml.sh` output is.
+- **The cadence** (Open, below) needs no value: with no watch, the sync runs at a call's end and at a mount.
+
 **Provenance.** The browser keeps the record (path, hash, made by the person, run R's cell N, or an `ml.sh` call),
 since a disk listing cannot say who made a file; a file the record does not know reads as "made on disk".
 
@@ -1509,6 +1590,14 @@ coordinator the same day.
     `"person"` gets a folder; the file is the person's own, and restoring it is the person's act. A chat
     session has no folder: a worker chat has one tool (`read_pages`), no `ml.sh` and no cell, so nothing in it reads a
     folder on disk, and `runStartedBy` reads it as `"page"`.
+  - A chat continued as an agent run, as the code has it (2026-12-01): a chat never becomes an agent run under its own
+    id. `session.resume` refuses a chat with no page (`a chat with no page resumes on its next message; it needs no
+    tab`) and a saved chat with a page (`only a run resumes onto a page`). An agent run the person starts after a chat
+    (`agent.start`, with a tab or none) is a new run whose id the worker mints (`startUserRun`), so it is `"person"`
+    and its first mount makes its own folder; the chat keeps none. The row for the first refusal:
+    `tests/session-commands.test.mjs`, "session.resume refuses what cannot be resumed, each for its own reason". The
+    second refusal's row joins that test with the archive carrying the folder's record, the session-store lane's next
+    PR.
   - A collision, a directory of that name that the session's record does not name (another session whose id shares six
     characters, or one the person made): the new folder takes the next free suffix, `-2`, `-3`, up to `-20`, and
     records the name the host made. Past `-20` the mount fails: `No free folder name for this session under
@@ -1638,7 +1727,13 @@ symlink inside the workspace that points at it, by a recursive reader's walk fro
 under `ml.sh` (`python3 tool.py` opening it), each read and write; a listing of `window-ml-files/` shows the session's
 own folder only; a script under `ml.sh` cannot write, create, delete or rename in `attached/` on disk; the refusal
 names no other session; two sessions whose ids share six characters get two folders, and a directory the record does
-not name is never written into.
+not name is never written into. AMENDED 2026-11-30 (the coordinator, for the sync as it will be built; e3's, before
+the host builds H6's amendment): `attach: true` on a `store` is set by one worker function only, and every route by
+which a cell's arguments reach `store` (a cell's write through the mount, `ml.fs`, an `ml.sh` call) is enumerated and
+shown unable to set it; an attach store never replaces a file and never writes outside `attached/<handle>/<name>`; a
+truncated listing runs no sync; a file that changes while it is fetched is not taken; a removal in the browser
+removes a file on disk only with the basis it recorded, so a file changed on disk since is kept; a conflict's browser
+copy is stored create-only and never replaces a file.
 
 **Open.**
 
@@ -1646,7 +1741,8 @@ not name is never written into.
   folder inside it: ruled by the coordinator 2026-11-20 ("One folder per session").
 - Windows: how a `C:\Users\...` path appears in the sandbox's POSIX tree.
 - A workspace that is not a git repository: whether `ml.sh` calls get a diff by another snapshot.
-- The background sync's cadence (a value to pick).
+- The background sync's cadence (a value to pick). ANSWERED 2026-11-30 ("The sync as it will be built"): with no
+  watch, none is needed; the sync runs at a call's end and at a mount.
 - Deferred (Shane): the model reading `.env` to pass a secret on to an API call. Until it is taken up, the person writes
   scripts that read `.env` and policies that let the model run them, and the values are assumed not to leak into the
   model's text. The frame for later is three layers: the read gate (`SHELL.md`, exists) decides whether a secret-looking
@@ -1747,7 +1843,13 @@ configured roots (`configure`), one list, not a second one beside it.
   `attached/` from `mount` (H1) and refuses any write whose walk passes through `attached/`. AMENDED 2026-11-29 (the
   files-host lane, against host main): matching by device and inode holds for the mount calls. At `spawn` it holds from
   the second /files host slice (H17a): until then `holds_in_attached` checks a name prefix before the device and inode,
-  and `attached_beneath` checks by name only (`mounts.rs`).
+  and `attached_beneath` checks by name only (`mounts.rs`). PROPOSED AMENDMENT 2026-11-30 (accepted with conditions by
+  the coordinator; files-host's text goes to the coordinator before any code, and e3's rows come before the host
+  builds): `store` with `attach: true` is create-only into `attached/<handle>/<name>` exactly, two components below
+  `attached/` and a regular file, `Exists` when present and never a replace; every other write into `attached/` stays
+  `InAttached`. It is how the person's uploads, which live in the browser, reach a new folder's `attached/` ("The sync
+  as it will be built", (d)). The host cannot tell the worker from a cell, so the guarantee is the worker's: one worker
+  function sets the flag, from the shelf's own record, and no path a cell reaches can set it.
 - H6b. AMENDED 2026-11-13 (host lane): H2 to H8 were silent on protected names. A write through a mount to a protected
   name of its root (`sandbox::protected_rels`, as `put` has it) or to any path with a `.git` component, compared
   case-insensitively, is refused `Protected`, since writing `.git/hooks` is code execution. `remove` and `rename` act on
@@ -1924,7 +2026,18 @@ nothing into the repository.
   the one its arguments name, is snapshotted, with no opt-out. A pipe snapshots its first stage's repository only.
   The host lane's measurement (release builds, start to done for `true`): about 170 ms on a clean clone of 2 215
   files, about 315 ms at 19 000 clean files, 1.6 to 1.9 s at 19 000 files with every stat changed.
-- H14. The diff's file list is what the call's end flushes to the browser backup ("The sync").
+- H14. The diff's file list is what the call's end flushes to the browser backup ("The sync"). PROPOSED AMENDMENT
+  2026-11-30 (the coordinator's change to the session-store lane's ask; files-host's text for it goes to the
+  coordinator before any code): a LISTING, not a change list, since a per-call diff cannot see what the person changed
+  in Finder between calls or while unmounted. The host answers the session folder's entries `[{ path, kind, size,
+  mtimeNs, dev, ino }]` (the fields of `list` and of a basis, so the worker forms a `fetch` basis with no `stat` per
+  file), paths relative to the session's folder with `attached/` included, from its own stat walk, independent of
+  git, so a workspace that is not a git repository or is over 20 000 files still gets it. The walk follows no link: a
+  symlink or a non-regular entry is listed by kind and never followed. `.git` is listed as one entry of kind `dir` and
+  not descended. The bound is `WALK_CAP` (20 000 entries looked at, `walk.rs`), past which the answer carries the
+  entries seen and `truncated: true`. It comes in `done` (one walk, no round trip) and in `mount`'s answer. The host
+  keeps no state for it: the worker computes created, modified and removed against its own record ("The sync as it
+  will be built", (b)). Absent means an older host, and the worker falls back to `list`.
 
 **Telling an old host apart** (H15). `hello` gains `mounts: true` (and `filesArgv: true`, H9; AMENDED 2026-11-13, host
 lane). Its absence means an older host: the worker treats mounts as unavailable, never probes by calling. AMENDED
@@ -2315,6 +2428,13 @@ the code the cell runs.**
   exports carry each module's text once, by hash (the "log carries what the model saw" rule).
 - **Open.** A module in `/shared/lib/` other sessions depend on can be broken by an edit: accepted at first, since
   every load is logged with its hash, with immutable versions on a move to `/shared/` if breakage shows up.
+- **Templates (cross-referenced 2026-12-03).** The model may save a provenance template, and a helper it calls, in
+  `/files/lib/` with no approval (decided, Shane, 2026-12-03; proposed: a `.tsx` file and a `.js` module in the
+  template expression subset). A source outside that subset does not compile, with no card to approve it:
+  [`PROVENANCE_TEMPLATES.md`](PROVENANCE_TEMPLATES.md), "Scopes: where a template lives". Older specs that had a
+  model-written module or skill proposed and approved before it runs are amended to this section (Shane, 2026-12-03:
+  [`AGENT_SKILLS.md`](AGENT_SKILLS.md), [`PERSISTENT_RUNTIME_SPEC.md`](PERSISTENT_RUNTIME_SPEC.md),
+  [`STATE_INSPECTOR.md`](STATE_INSPECTOR.md)).
 
 ### `ml.fs` (rulings 22 and 23)
 
@@ -2419,9 +2539,20 @@ BUILT (`src/session/ranged-reader.ts`, `maskName` in `src/secret-mask.ts`). The 
 masked too, or a file named after a secret (an attachment's name, a file a cell wrote) would list it whole. The reader
 is the one place every front end lists and opens through, so the rule is there.
 
-1. Every name a listing returns is SHOWN: each match of a secret's form becomes its marker, `[REDACTED:<NAME>]` as the
-   person's turn writes it (the config's own markers, `[server]`, for a form the turn does not scrub), and a GitHub
-   token its marker. The forms come with their markers in `FILES_SECRET_FORMS`, asked at each call, as at each read.
+1. Every name a listing returns is SHOWN: each match of a secret's form becomes its marker, `[REDACTED:<NAME>]` as
+   the person's turn writes it (the config's own markers, `[server]`, for a form the turn does not scrub), and a GitHub
+   token its marker, found on the stored name in one scan and merged where they overlap (`scrubAll`,
+   [SECRET_HANDLES.md](SECRET_HANDLES.md), "One scan of the raw text"), so a form ending in a token's `gh` never leaves
+   the token's body. The token's shape has no word boundary, at the price that spec states. The upgrade: a name shows
+   differently from before the one scan only where the old mask showed a character inside a match (a form that took a
+   token's `gh`, two forms that overlap, a glued token, a non-ASCII letter of a case-insensitive form in another case),
+   or where a form made only of a token's body characters is glued after a token, which now reads as the token's marker
+   alone (`[a GitHub token]`, once `[a GitHub token][REDACTED:<NAME>]`). Such a file lists under its new shown name; the
+   old shown name, in a resumed session's transcript, no longer resolves: a model that opens it reads `ENOENT`, and the
+   stored name and the new one open it; the person's panel shows the stored name (rule 9). The second kind, 31 of 3,000
+   seeded names, changes with no leak either way (`tests/secret-mask.test.mjs` compares the old mask with this one over
+   seeded names; `tests/ranged-reader-names.test.mjs` opens both kinds). The forms come with their markers in
+   `FILES_SECRET_FORMS`, asked at each call, as at each read.
 2. A folder sorts by its shown names. Entries sharing one are ordered by when they were made, then by a hash of the
    stored name under a salt drawn once per reader, never by the stored name, so a cell cannot recover a secret from
    where its own files sort beside it.
@@ -2762,14 +2893,17 @@ the store.
 | `ml.table("@file:…")` | `data`, through the mount | masked at read |
 | code's `ml.dereference` (`derefWhole`: a cell, an isolated exec, a survey) | `data` | masked at read, the mount's view |
 | `ml.sh.put` | `data` | as stored, to the person's disk, after the put's approval; the model reads none of it |
+| the sync's attach store (`store` with `attach: true`, PROPOSED, H6) | `data` | as stored, to `attached/<handle>/<name>` in the session's folder; a spawned program reads it raw, and its output is scrubbed as every `ml.sh` output is |
 | the run's exports (`run.md`, `run.json`) | neither: they carry the framed turn, which is `doc`'s text | — |
 | a backup's `files` tables (ruling 35, not built) | `data` | as stored, inside the backup's encryption |
 
-No reader takes `data` unmasked except two. `ml.sh.put` moves the file by its handle to the person's disk: the file
-there is the person's own, usable by the program it is for (coordinator's ruling, 2026-11-29). A backup (ruling 35, not
-built) copies it inside the backup's encryption to the person's own backup, which only a restore reads, back into the
-value store. Before this, a put of a text file wrote `[REDACTED:<NAME>]` markers to disk. For a PDF, code's
-`ml.dereference` still reads `doc`, masked, since its `data` is bytes and not text.
+No reader takes `data` unmasked except two, three once the sync's attach store is built. `ml.sh.put` moves the file by
+its handle to the person's disk: the file there is the person's own, usable by the program it is for (coordinator's
+ruling, 2026-11-29). The attach store (PROPOSED, H6) writes it to the session's folder with no approval, which a put
+needs: the person attached the file, and the folder it goes to is the person's own (the coordinator, 2026-11-30). A
+backup (ruling 35, not built) copies it inside the backup's encryption to the person's own backup, which only a restore
+reads, back into the value store. Before this, a put of a text file wrote `[REDACTED:<NAME>]` markers to disk. For a
+PDF, code's `ml.dereference` still reads `doc`, masked, since its `data` is bytes and not text.
 
 **`chars` and `lines`** count `doc`. They are what the model is told about the file ("Text, N lines"), and the tool
 pipes `doc` line by line. A registered value holding a line break can make the two copies' line counts differ; the
@@ -2784,7 +2918,7 @@ together, counts the attached bytes once: it is about what the person sent, not 
 
 **The cost (stated).** A value registered before the attach is now in the value store at rest, in `data`. A PDF's bytes
 already put it there, and so does a text file attached before the value was registered. Every reader of `data` but the
-two above masks it. The model's copy does not hold it, except in one case: the same file attached again after the value
+ones above masks it. The model's copy does not hold it, except in one case: the same file attached again after the value
 was registered dedupes to a pointer whose `doc` was scrubbed before the value existed ("The two rows"). There, what
 covers the value is `forModel` on the dereference tool's result and the turn scrub of the newly framed text. The
 pointer's `sha256` is a hash of `data`, the real bytes, and it reaches the model and code: with the rest of the file

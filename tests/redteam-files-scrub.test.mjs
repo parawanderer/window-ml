@@ -87,25 +87,30 @@ const fragmentsOf = (form) => {
 /** What a read of the whole file answers, the law every range must agree with. */
 const wholeMask = (content, forms) => { const copy = new Uint8Array(content); fakeSecretBytes(copy, forms); return copy; };
 
-test("RED TEAM (scrub): a secret is masked in EVERY split of the file, at every offset, through the live read", async () => {
-    // ENUMERATED, not sampled: the boundary walks through each form one byte at a time, so every way a caller can cut
-    // the file is measured. The rows above pin one boundary each; this pins all of them. The multi-byte form and the
-    // CRLF are here because the reader never decodes: the split is on UTF-8 bytes, and a boundary inside a character
-    // has no decoder to fool — what must hold is that neither read answers any fragment of the form's bytes.
-    //
-    // The two GitHub tokens have NO registered form: they are matched by SHAPE (secret-mask.ts, GITHUB_TOKEN), and the
-    // reader's widening must cover the shape's longest reach (maskOverlap's 265) when no form names it. A read widened
-    // by the registered forms alone answers the half of a token the window reached and the other half in the next read.
-    const ghp = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";              // 36 after the prefix
-    const pat = "github_pat_" + "11ABCDEFG0123456789_abcde";                    // 25 after the prefix
-    const cases = [
-        [SECRET, "left-pad " + SECRET + " right-pad"],
-        ["https://chat.example.com:8443/api/", "a https://chat.example.com:8443/api/\r\nb"],
-        ["pässwörd-α-β", "x pässwörd-α-β\r\ny"],
-        [ghp, "x " + ghp + " y", []],
-        [pat, "x " + pat + " y", []],
-    ];
-    for (const [form, text, registered] of cases) {
+// ENUMERATED, not sampled: the boundary walks through each form one byte at a time, so every way a caller can cut the
+// file is measured. The multi-byte form and the CRLF are here because the reader never decodes: the split is on UTF-8
+// bytes, and a boundary inside a character has no decoder to fool — what must hold is that neither read answers any
+// fragment of the form's bytes.
+//
+// The two GitHub tokens have NO registered form: they are matched by SHAPE (secret-mask.ts, githubTokenSpans), and the
+// reader's widening must cover the shape's longest reach (maskOverlap's 265) when no form names it. A read widened by
+// the registered forms alone answers the half of a token the window reached and the other half in the next read.
+//
+// ONE TEST PER CASE, not a loop inside one test: a loop stops at its first failing case, so under the widening
+// mutation the ghp_ case fails and github_pat_ is never shown to fail on its own — and the token shapes are the only
+// cases that can catch a widening narrowed below GITHUB_TOKEN_MAX.
+const GHP = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8";        // 36 after the prefix
+const PAT = "github_pat_" + "11ABCDEFG0123456789_abcde";              // 25 after the prefix
+/** `label` names the row; the fourth element is its forms list: `null` registers the form itself (the default), and `[]` registers none, leaving the match to the GitHub-token shape alone. */
+const SPLIT_CASES = [
+    ["a registered value", SECRET, "left-pad " + SECRET + " right-pad", null],
+    ["a URL", "https://chat.example.com:8443/api/", "a https://chat.example.com:8443/api/\r\nb", null],
+    ["a multi-byte form", "pässwörd-α-β", "x pässwörd-α-β\r\ny", null],
+    ["a ghp_ token with no registered form", GHP, "x " + GHP + " y", []],
+    ["a github_pat_ token with no registered form", PAT, "x " + PAT + " y", []],
+];
+for (const [label, form, text, registered] of SPLIT_CASES) {
+    test(`RED TEAM (scrub): ${label} is masked in EVERY split of the file, at every offset, through the live read`, async () => {
         const content = bytes(text);
         const forms = registered ?? [{ find: form }];
         const want = wholeMask(content, forms);
@@ -125,8 +130,8 @@ test("RED TEAM (scrub): a secret is masked in EVERY split of the file, at every 
                 }
             }
         }
-    }
-});
+    });
+}
 
 test("RED TEAM (scrub): a form longer than any read window is not split at any of its offsets either", async () => {
     // The form sets the widening: every read's window is widened by the longest form less one byte, so a form this

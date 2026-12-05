@@ -116,8 +116,12 @@ export const CodeBlock = ({ text, lang, format, marks, lineIds, markLine, markTi
                 /* A model-written gloss, drawn UNDER its line rather than to the right of it: the panel is
                    often 400px wide and a true right margin would sit off the end of a horizontally
                    scrolled block. It is a sibling of the line, never part of it — the source keeps its
-                   own numbering and the line map is untouched. */
-                notes?.get(i + 1) ? <span class="lnote" key={`n${i}`}><span class="lnote-mark" aria-hidden="true">↳</span><span class="lnote-txt" dangerouslySetInnerHTML={{ __html: mdInline(notes.get(i + 1)!) }} /></span> : null,
+                   own numbering and the line map is untouched.
+                   WHAT WRITES IT (ruling 163): the Explain utility model's reply only (summaries.tsx, `codeNotes`);
+                   its prompt carries 600 characters of the step's output, which a page can write. So it is
+                   Markdown for its formulas, with links and images off: a link is the one actionable thing a
+                   hostile output could put beside the code. */
+                notes?.get(i + 1) ? <span class="lnote" key={`n${i}`}><span class="lnote-mark" aria-hidden="true">↳</span><span class="lnote-txt" dangerouslySetInnerHTML={{ __html: mdInline(notes.get(i + 1)!, undefined, { links: false }) }} /></span> : null,
             ])}
         </code></pre>
     );

@@ -1391,6 +1391,13 @@ html[data-calm] .live-call-quiet { display: inline-flex; align-self: center; mar
 }
 .astep.tool.pending .dot.pending { animation: none; opacity: var(--busy-fade); }
 @keyframes busy-fade { 50% { --busy-fade: 0.3; } }
+/* THE CLOCK STOPS AT EVERY CHILD THAT HOLDS NO DOT. An inherited property that changes every frame restyles every
+   element under it every frame: a pending cell with its output open is ~800 elements, ~1,900 with two, for a value
+   two of them read. A child that sets its own value computes the same style each frame, so the restyle stops there;
+   what is left is the path to the dot (step > head > .tt > .dot) and its siblings. */
+.astep.tool.pending > :not(.astep-head),
+.astep.tool.pending > .astep-head > :not(.tt),
+.astep.tool.pending > .astep-head > .tt > :not(.dot) { --busy-fade: 1; }
 @media (prefers-reduced-motion: reduce) { .astep.tool.pending { animation: none; } }
 .appr { font-size: 0.72em; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; padding: 0 6px; border-radius: 999px; border: 1px solid; flex: 0 0 auto; line-height: 1.6; }
 .appr.yes { color: var(--ok); border-color: var(--ok); }
@@ -3003,15 +3010,29 @@ html[data-surface="card"] ::-webkit-scrollbar-thumb:hover { background: var(--pa
 .card-cmp-err { margin-top: 8px; color: var(--err); font-size: .85em; line-height: 1.4;
     border-left: 3px solid var(--err); padding-left: 8px; }
 /* The HUD composer's "bring a session here" list (card-bring.tsx): a session per row, its site and age on the right. */
-.card-bring { display: flex; flex-direction: column; gap: 6px; }
-.card-bring-list { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; }
+/* The bring view scrolls in ONE place: the list. The body does not scroll (so "Back to a new task" stays in view when the
+   shell caps the card), and the list takes the room that is left; card-fit.ts counts what it clips (data-fit-scroller). */
+.card-body-bring { display: flex; flex-direction: column; overflow-y: hidden; }
+.card-bring { display: flex; flex-direction: column; gap: 6px; flex: 0 1 auto; min-height: 0; }   /* 0 1: never grown to the body, or the card measures its own stretch as content and climbs (card-fit.ts) */
+.card-bring-list { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.card-bring-back { flex: 0 0 auto; }
+.card-bring-search { flex: 0 0 auto; margin-bottom: 0; }
+/* The composer's header as two tabs (New task, Move session): the chosen one reads as the title, the other is faint. */
+.card-mode { display: flex; align-items: baseline; gap: 2px; min-width: 0; }
+.card-mode-tab { background: transparent; border: none; font: inherit; font-size: 1.05em; font-weight: 650; color: var(--fg-faint);
+    padding: 2px 6px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.card-mode-tab.on { color: var(--fg); }
+.card-mode-tab:not(.on):hover { color: var(--fg); background: var(--panel-2); }
+.card-bring-row b { font-weight: 650; color: var(--fg); }
+/* A running session's dot, as the chat list draws it: three pulses, then still; its meaning is the row's tooltip. */
+.card-bring-dot { animation-iteration-count: 3; align-self: center; }
 .card-bring-row { width: 100%; text-align: left; background: transparent; border: none; color: inherit; font: inherit; }
 .card-bring-row:disabled { opacity: .6; cursor: progress; }
 .card-bring-meta { flex: 0 0 auto; color: var(--fg-faint); font-size: .78em; font-variant-numeric: tabular-nums; }
 .card-bring-empty { color: var(--fg-faint); font-size: .85em; padding: 6px 2px; }
-.card-bring-open, .card-bring-back { background: transparent; border: none; color: var(--fg-faint); font: inherit;
+.card-bring-back { background: transparent; border: none; color: var(--fg-faint); font: inherit;
     font-size: .82em; cursor: pointer; padding: 2px 4px; border-radius: 4px; align-self: flex-start; }
-.card-bring-open:hover, .card-bring-back:hover { color: var(--fg); background: var(--panel-2); }
+.card-bring-back:hover { color: var(--fg); background: var(--panel-2); }
 /* Step-budget segmented control — a pretty pill selector (macOS-style raised selected), NOT a bare select. */
 .card-cmp-budget { display: flex; align-items: center; gap: 8px; }
 .card-cmp-budget-label { color: var(--fg-faint); font-size: .82em; }
@@ -3899,7 +3920,9 @@ button.ui-step-now:hover { background: var(--panel-2); color: var(--fg); }
    toolbar steps aside while it is open. */
 .code-block:focus { outline: none; }
 .code-block:focus-visible { outline: 1px solid var(--fg-faint); outline-offset: 1px; }
-.code-block:has(> .code-find) > .code-tools, .code-block:has(> .code-find) > .code-body > .code-tools { display: none; }
+/* `finding` is set with the find bar (render-panel.tsx), not read with `:has(> .code-find)`: a `:has` on a code block was re-matched
+   as the block's lines changed and restyled the whole block (docs/dev/chat-page.md, Traps). */
+.code-block.finding > .code-tools, .code-block.finding > .code-body > .code-tools { display: none; }
 /* The find bar's holder: a ZERO-HEIGHT sticky row, so the bar stays in view while you read further down a block
    taller than the panel, and takes no room from the code. The bar itself is positioned inside it as usual. */
 .code-find { position: sticky; top: 4px; height: 0; z-index: 4; }
@@ -4922,6 +4945,26 @@ pre.code.morphing:not(.numbered) > code, pre.code.morphing .lcode { visibility: 
 .sum-key.completion { background: var(--warn); transform: rotate(45deg) scale(.85); }
 /* `.sum-empty`: the one line a summary-page tab with nothing drawn says: what it would hold, and why it is empty. */
 .sum-empty { color: var(--fg-faint); margin: 10px 0; }
+/* A BACKGROUND TASK, one per row (task-list.tsx): on the chat page's tasks page and the summary's tasks tab, both surfaces.
+   The dot, the tool and what it runs lead; where it stands, when, for how long and whose follow; the marks and Stop end it.
+   The summary is the model's line: one line, cut here, whole in its tip. */
+.task-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+/* A background task as one row of the list: dot, tool, summary, status, times, owner, marks, Stop. */
+.task-row { display: flex; align-items: center; gap: 10px; padding: 7px 4px; border-bottom: 1px solid var(--border); min-width: 0; }
+.task-row:last-child { border-bottom: none; }
+/* The tool a background task runs (ml.sh, python_exec, exec, fetch), its lifetime in the tip. */
+.task-tool { flex: 0 0 auto; font-family: var(--mono, ui-monospace, monospace); font-size: .9em; color: var(--fg-dim); }
+/* A background task's one-line summary, model-written, cut to one line with the whole in its tip. */
+.task-sum { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A background task's status word, start time, elapsed time and owning run. */
+.task-status, .task-when, .task-elapsed, .task-owner { flex: 0 0 auto; color: var(--fg-dim); font-size: .9em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.task-row.st-failed .task-status { color: var(--err); }
+.task-row.st-orphaned .task-status { color: var(--warn); }
+/* A background task's marks: it survives the browser closing, or its result is not read yet. */
+.task-mark { flex: 0 0 auto; display: inline-flex; align-items: center; color: var(--fg-dim); font-size: .85em; }
+.task-mark svg { width: 14px; height: 14px; }
+/* Stop on a running background task. */
+.task-stop { flex: 0 0 auto; }
 /* The detail header's per-session menu (session-menu.tsx): the one menu look, hung under its button like `.menu`. */
 .sb-session-menu { position: absolute; top: calc(100% + 5px); right: 0; z-index: 20; }
 

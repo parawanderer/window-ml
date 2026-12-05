@@ -113,7 +113,7 @@ test("RED TEAM: the spawn's credential is {provider, manifest} and nothing else,
 // --- no token on any surface a program's output reaches ---
 
 test("RED TEAM: a token gh prints to stdout, to stderr and in a failure reaches the model as a placeholder, never itself", T, async () => {
-    // Mutation: drop the GITHUB_TOKEN replace from scrubSecrets and all three assertions red; drop it from the stderr
+    // Mutation: drop the token replace from scrubSecrets and all three assertions red; drop it from the stderr
     // path alone and the third reds on its own.
     const host = fakeNativeHost({ landlockAbi: null, credentials: ["github"], done: () => ({ out: `${TOKEN}\n`, err: `error: bad credentials (token ${PAT} rejected)\n`, code: 1 }) });
     const ask = answering(true);

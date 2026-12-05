@@ -133,6 +133,10 @@ export interface RuntimeCapabilities {
      *  composer and resumes it on the first send. Its own flag because `detached` shipped meaning `agent.start` only,
      *  and a runtime from then refuses this. Absent means no, and a client offers the resume bar instead. */
     detachedResume?: boolean;
+    /** `session.resume` with a `detached` target and `fromTab: true`: a run on an open tab is detached from it, the tab left
+     *  open (docs/spec/TABLESS_RUN.md, "As built, part 5"). Absent means no, and a client offers no "No tab" row for a
+     *  run on a tab. */
+    detachTab?: boolean;
     /** RESERVED: `agent.start` with a headless target. False on every runtime today. */
     headless?: boolean;
     /** RESERVED: accepts `agent.start` with `lineage` (a subagent started by another agent). False today. */
@@ -422,8 +426,10 @@ export type AgentTarget =
     | { kind: "tab"; tabId: number }
     | { kind: "blank"; url?: string }
     /** No tab at all (docs/spec/TABLESS_RUN.md): the run's page tools are answered with how it gets a page, and the tools
-     *  that need none run. Requires `capabilities.detached`; on `agent.start` only, so far. */
-    | { kind: "detached" }
+     *  that need none run. Requires `capabilities.detached` on `agent.start`, `capabilities.detachedResume` on
+     *  `session.resume`. `fromTab: true` on `session.resume` detaches a run from the open tab it is on (requires
+     *  `capabilities.detachTab`); without it a run on an open tab answers `conflict`. */
+    | { kind: "detached"; fromTab?: boolean }
     /** RESERVED: requires `capabilities.headless` */
     | { kind: "headless" };
 
