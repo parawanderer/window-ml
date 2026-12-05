@@ -180,6 +180,20 @@ test("holdDebugger: a release from before releaseDebugger leaves a hold taken af
     assert.deepEqual(detaches, [107, 107]);
 });
 
+test("a touch during a pending cdpEval (another CDP op on the tab) arms no idle timer under the hold", async () => {
+    const { detaches, evals, touchDebugger, cdpEval } = await setup(116);
+    const p = cdpEval(116, "doc-7", "1+1");
+    await flush();
+    assert.equal(evals.length, 1, "the evaluate is pending");
+    touchDebugger(116);   // what a CDP click on the tab ends with, mid-exec
+    await tick(25_000);
+    assert.equal(detaches.length, 0, "the touch left the hold's stopped timer stopped");
+    evals[0](WRAPPED);
+    assert.equal((await p).value, "42");
+    await tick(20_000);
+    assert.deepEqual(detaches, [116], "the release's own touch armed it");
+});
+
 // --- runInCdpWorld holds the attachment too ---
 
 const ISO_WRAPPED = { result: { value: { __mlWrapped: true, v: "42", logs: [] } } };
@@ -218,4 +232,69 @@ test("an isolated exec over CDP whose evaluate rejects still releases its hold",
     assert.match(JSON.stringify(await p), /The isolated exec failed \(boom\)/);
     await tick(20_000);
     assert.deepEqual(detaches, [110]);
+});
+
+// --- what releases a hold ---
+
+test("a cdpEval that returns early because the main world is not found releases its hold: the idle detach follows 20 s later, not before", async () => {
+    const { detaches, cdpEval } = await setup(111);
+    const send = globalThis.chrome.debugger.sendCommand;
+    globalThis.chrome.debugger.sendCommand = async (target, method, ...rest) => method === "Page.getFrameTree" ? {} : send(target, method, ...rest);   // no top frame, so no context
+    const r = await cdpEval(111, "doc-7", "1+1");
+    assert.match(r.error, /main world could not be found/);
+    await tick(19_900);
+    assert.equal(detaches.length, 0);
+    await tick(100);
+    assert.deepEqual(detaches, [111]);
+});
+
+test("a cdpEval that returns early because the page navigated releases its hold: the idle detach follows 20 s later, not before", async () => {
+    const { detaches, cdpEval } = await setup(112);
+    const r = await cdpEval(112, "doc-OLD", "1+1");   // the frame now holds doc-7
+    assert.match(r.error, /page navigated before it started/);
+    await tick(19_900);
+    assert.equal(detaches.length, 0);
+    await tick(100);
+    assert.deepEqual(detaches, [112]);
+});
+
+test("releaseDebugger drops a hold that was never released: a later attachment's touch still arms the idle detach", async () => {
+    const { detaches, ensureDebuggerAttached, holdDebugger, releaseDebugger, touchDebugger } = await setup(113);
+    await ensureDebuggerAttached(113);
+    holdDebugger(113);   // never released
+    releaseDebugger(113);
+    await flush();
+    assert.deepEqual(detaches, [113]);
+    await ensureDebuggerAttached(113);
+    touchDebugger(113);
+    await tick(19_900);
+    assert.deepEqual(detaches, [113]);
+    await tick(100);
+    assert.deepEqual(detaches, [113, 113]);
+});
+
+// --- a turn's end that waits on its exec tasks before it releases ---
+
+test("a release that waits on a turn's exec cancels detaches when they end, if nothing used the debugger meanwhile", async () => {
+    const { detaches, ensureDebuggerAttached, releaseDebuggerAfter } = await setup(114);
+    await ensureDebuggerAttached(114);
+    let end;
+    releaseDebuggerAfter(114, new Promise((r) => { end = r; }), 2700);
+    await tick(1000);
+    assert.deepEqual(detaches, [], "not while the cancels run");
+    end();
+    await flush();
+    assert.deepEqual(detaches, [114]);
+});
+
+test("a new turn that uses the debugger inside the release's wait keeps it: the bound passes and nothing detaches under it", async () => {
+    const { detaches, ensureDebuggerAttached, holdDebugger, releaseDebuggerAfter } = await setup(115);
+    await ensureDebuggerAttached(115);
+    releaseDebuggerAfter(115, new Promise(() => {}), 2700);   // a cancel that never answers
+    await tick(500);
+    await ensureDebuggerAttached(115);   // the next turn's exec, on the same attachment
+    const release = holdDebugger(115);
+    await tick(2500);
+    assert.deepEqual(detaches, [], "the old turn's release left the new turn's debugger alone");
+    release();
 });
