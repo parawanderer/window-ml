@@ -7,7 +7,7 @@
 // unsolicited message is `done`, which the host always sends after the `start` answer of the same call.
 
 /** The name the host registers its native-messaging manifest under (window-ml-host's `install.rs`). */
-export const HOST_NAME = "com.parawanderer.window_ml_host";
+export const HOST_NAME = "dev.wander.window_ml_host";
 
 /** The protocol version this client speaks. A host answering another in `hello` is not used. */
 export const HOST_PROTOCOL = 1;

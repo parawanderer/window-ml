@@ -573,7 +573,7 @@ would set it to a stand-in that prints the URL to stdout, where piece 1 picks it
 6. A page cannot cause a tail, read a snapshot, or make a call detach. None of `task`'s paths is in `HANDLE_MAP` or a
    page-started type.
 
-## A run whose tab closed: the release (ruled 2026-11-22; points 1 to 7 built, and point 8's nsLoss rule)
+## A run whose tab closed: the release (ruled 2026-11-22; points 1 to 8 built)
 
 **Status: ruled by the coordinator 2026-11-22 (#2085). Points 1 to 5 and 7 are built (`sw-release.ts`); point 6, the namespace-drop record, is built too (`dropNamespace` in `offscreen.ts`, `pythonNamespaceDropped` in `sw-sessions.ts`, over the store's `noteNsDropped`), and with it point 8's `nsLoss` rule. A `PY_DELETE_RUN` with no reason writes no record and clears `nsLoss`, as point 4 says.** The release itself is decided in
 [`TABLESS_RUN.md`](TABLESS_RUN.md) ("It ships FIRST", Shane, 2026-11-14), and so is the boundary with the move-run lane
@@ -645,9 +645,10 @@ read against main 69a73569. The rest was the lane's proposal, now ruled.
    `release { hash }`, from an extension page only. It releases at once with reason `person`, and is refused while a
    turn runs. The chat-page lane draws the marker and the button.
 8. **The model.** The release adds no model line: the move-run lane's reader says "namespace reset at <time>:
-   <reason>" from the record, as ruled. Until that reader lands, the run's next cell prints the line that `nsLoss`
-   already prints for a reap, because `dropNamespace` sets `nsLoss` for every reason except `archived` and `deleted`
-   (point 6).
+   <reason>" from the record, as ruled. Built (TABLESS_RUN.md, "As built, part 6"): `dropNamespace` sets `nsLoss` for
+   every reason except `archived` and `deleted` (point 6), and when the offscreen document closed after the release and
+   took `nsLoss` with it, the worker sends the stored record with the run's next cell (`PY_RUN` `loss`), told once by
+   the run's `nsToldAt`.
 
 ### Rulings (the coordinator, 2026-11-22, on #2085)
 

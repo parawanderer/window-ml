@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 
 /** The native messaging name the worker connects to (src/sw/sw-shell.ts). */
-export const NATIVE_HOST_NAME = "com.parawanderer.window_ml_host";
+export const NATIVE_HOST_NAME = "dev.wander.window_ml_host";
 
 /**
  * Where a built `wmlhost` is, or null when there is none, so a spec can skip as the CPython ones do. `E2E_WMLHOST` names

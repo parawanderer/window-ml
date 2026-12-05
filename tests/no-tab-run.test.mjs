@@ -254,14 +254,14 @@ test("a run started with no tab takes its next message as a turn with no page, a
  * offscreen side's answer to whether the run's namespace survived. The new worker's model is played by `script`.
  * @returns the new worker, the run's hash, its port, `command(c)` and the model requests
  */
-async function restarted({ script = [], pyHeld, tools } = {}) {
+async function restarted({ script = [], pyHeld, tools, py } = {}) {
     const { IDBFactory } = require("fake-indexeddb");
     const indexedDB = new IDBFactory();
     const first = await run({ first: [], indexedDB, keep: true, ...(tools ? { req: { tools } } : {}) });
     assert.ok(await until(() => !first.live() && first.bodies().length >= 1), "the first turn settles");
     assert.ok(await storedRow(indexedDB, first.hash), "the session is in the store before the restart reads it");
     // A restart keeps local storage (the session index's rows, the handed-over runs) and the store; it loses worker memory.
-    return boot({ indexedDB, from: first.bg, hash: first.hash, script, pyHeld });
+    return boot({ indexedDB, from: first.bg, hash: first.hash, script, pyHeld, py });
 }
 
 /**
@@ -270,12 +270,12 @@ async function restarted({ script = [], pyHeld, tools } = {}) {
  * false; `extraTabs` are open too, and take a run as tab 8 does; `openCreated`: a tab the run opens is open (helpers.js).
  * @returns as {@link restarted}
  */
-async function boot({ indexedDB, from, hash, script = [], pyHeld, tab8 = true, extraTabs = [], openCreated = false }) {
+async function boot({ indexedDB, from, hash, script = [], pyHeld, tab8 = true, extraTabs = [], openCreated = false, py = {}, apiKey = "k" }) {
     const local = structuredClone(from.localStore);
     for (const k of Object.keys(local)) if (k.startsWith("ml_bgrun_")) delete local[k];
     const bg = loadBackground({
-        indexedDB, local, openCreated, ...(pyHeld ? { pyHeld } : {}),
-        config: { chatUrl: "http://host/api/chat/completions", apiKey: "k", model: "m", apiFormat: "openai", debugMode: "off" },
+        indexedDB, local, openCreated, ...(pyHeld ? { pyHeld } : {}), ...py,
+        config: { chatUrl: "http://host/api/chat/completions", apiKey, model: "m", apiFormat: "openai", debugMode: "off" },
         openTabs: [...(tab8 ? [{ id: 8, windowId: 3, active: true, url: OTHER_URL, title: "Other" }] : []), ...extraTabs],
         onFetch: async (call) => {
             if (call.url.endsWith("/api/models")) return jsonResponse({ data: [{ id: "m" }] });
@@ -1162,4 +1162,237 @@ test("a run that never lost its tab carries no background field, and its tab is 
     const row = r.rows().get(r.hash);
     assert.equal(row.background, undefined);
     assert.equal(row.page?.tabId, 7);
+});
+
+// --- a run's Python namespace loss, told once (TABLESS_RUN.md, "As built, part 6") ---
+
+// The harness gives the runtime no id, so the offscreen document's sender carries none either.
+const OFFSCREEN = { url: "chrome-extension://test/offscreen.html" };
+const PY = { name: "python_exec", args: { code: "x = 1" } };
+/** The stored drop record of a session (`runmeta`), or undefined. */
+async function storedDrop(idb, hash) {
+    if (!(await idb.databases()).some((d) => d.name === "ml-saved-sessions")) return undefined;
+    return new Promise((resolve, reject) => {
+        const open = idb.open("ml-saved-sessions");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+            const db = open.result;
+            if (!db.objectStoreNames.contains("runmeta")) { db.close(); resolve(undefined); return; }
+            const req = db.transaction("runmeta", "readonly").objectStore("runmeta").get(hash);
+            req.onsuccess = () => { db.close(); resolve(req.result?.nsDropped); };
+            req.onerror = () => { db.close(); reject(req.error); };
+        };
+    });
+}
+/** The payload a saved session's `runmeta` holds, or undefined. */
+async function storedPayload(idb, hash) {
+    return new Promise((resolve, reject) => {
+        const open = idb.open("ml-saved-sessions");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+            const db = open.result;
+            const req = db.transaction("runmeta", "readonly").objectStore("runmeta").get(hash);
+            req.onsuccess = () => { db.close(); resolve(req.result?.payload); };
+            req.onerror = () => { db.close(); reject(req.error); };
+        };
+    });
+}
+/** The offscreen document reports the run's namespace dropped (`PY_NS_DROPPED`), and the record is in the store. */
+async function dropped(r, rec) {
+    void r.bg.send({ type: "PY_NS_DROPPED", run: r.hash, ...rec }, OFFSCREEN);   // answers nothing, so never awaited
+    let got;
+    for (let i = 0; i < 80 && got?.at !== rec.at; i++) { got = await storedDrop(r.indexedDB, r.hash); if (got?.at !== rec.at) await new Promise((x) => setTimeout(x, 25)); }
+    assert.equal(got?.at, rec.at, "the record is stored");
+}
+/** The worker's python_exec cells of the run so far, as the offscreen document received them. */
+const cells = (r) => r.bg.pyRuns.filter((m) => m.type === "PY_RUN" && m.principal === `run:${r.hash}` && !m.inside);
+const NO_PAGE_PY = { pyInside: () => ({ ok: true, stdout: "" }) };
+/** Resume with no tab, then send one message whose turn runs one python_exec cell; the cell count before it, so its own is `cells(r)[n]`. */
+async function resumeHeld(r) {
+    const res = await r.command({ type: "session.resume", session: session(r.hash), target: { kind: "detached" } });
+    assert.equal(res.ok, true, JSON.stringify(res));
+}
+async function cellTurn(r, text = "go on") {
+    const n = cells(r).length, calls = r.bodies().length, asked = cards(r, "python_exec").length;
+    r.script.push(PY);
+    if (!r.port.messages.some((m) => m.type === "stream")) r.port.send({ type: "events", sub: 1, hash: r.hash });
+    const sent = await r.command({ type: "session.send", session: session(r.hash), text });
+    assert.equal(sent.ok, true, JSON.stringify(sent));
+    // python_exec asks the person unless its cell is inside the dialect, which this harness does not play: approve it.
+    assert.ok(await until(() => cards(r, "python_exec").length > asked), "the python_exec card is shown");
+    const card = cards(r, "python_exec").at(-1);
+    await r.command({ type: "approval.answer", session: session(r.hash), seq: card.seq, decision: "approve" });
+    assert.ok(await until(() => !r.live() && r.bodies().length >= calls + 2), "the turn ends");
+    assert.equal(cells(r).length, n + 1, "the turn ran one python_exec cell");
+    return cells(r)[n];
+}
+
+test("a stored drop record the run was not told of rides its next cell as `loss`, and a cell that reports it told stops it", T, async () => {
+    const r = await restarted({ py: NO_PAGE_PY });
+    await resumeHeld(r);
+    await dropped(r, { at: 1700000000000, reason: "idle" });
+    const first = await cellTurn(r);
+    assert.deepEqual(first.loss, { at: 1700000000000, reason: "idle" });
+    // Not told yet: the offscreen document has not answered with a line, so the next cell carries it again.
+    assert.deepEqual((await cellTurn(r)).loss, { at: 1700000000000, reason: "idle" }, "an unanswered loss is supplied again");
+});
+
+test("a cell result that carries nsResetAt marks that loss told: the following cell carries no `loss`", T, async () => {
+    const at = 1700000000000;
+    const r = await restarted({ py: { ...NO_PAGE_PY, onPyRun: (m) => (m.loss ? { ok: true, stdout: "namespace reset at x: idle", nsReset: "namespace reset at x: idle", nsResetAt: m.loss.at } : { ok: true, stdout: "" }) } });
+    await resumeHeld(r);
+    await dropped(r, { at, reason: "idle" });
+    assert.equal((await cellTurn(r)).loss?.at, at);
+    assert.equal((await cellTurn(r)).loss, undefined, "told once");
+    assert.equal((await cellTurn(r)).loss, undefined, "and stays told");
+});
+
+test("UPGRADE: a payload saved with no `nsToldAt` (as old code wrote it), resumed with no tab over a stored record, is told once, by the note", T, async () => {
+    const at = 1700000000001;
+    const r = await restarted({ py: { ...NO_PAGE_PY, onPyRun: (m) => (m.loss ? { ok: true, stdout: "", nsResetAt: m.loss.at } : { ok: true, stdout: "" }) } });
+    assert.equal((await storedPayload(r.indexedDB, r.hash))?.nsToldAt, undefined, "control: the saved payload has no nsToldAt");
+    await dropped(r, { at, reason: "tab-closed" });
+    await resumeHeld(r);
+    const first = await cellTurn(r);
+    assert.ok(noteOf(r.bodies()[0]).includes(`(reset at ${new Date(at).toISOString()}: tab-closed)`), noteOf(r.bodies()[0]));
+    assert.equal(first.loss, undefined, "named by the note, so not supplied by the cell");
+    assert.equal((await cellTurn(r)).loss, undefined);
+});
+
+test("a second release, a new record with a new `at`, is told again", T, async () => {
+    const r = await restarted({ py: { ...NO_PAGE_PY, onPyRun: (m) => (m.loss ? { ok: true, stdout: "", nsResetAt: m.loss.at } : { ok: true, stdout: "" }) } });
+    await resumeHeld(r);
+    await dropped(r, { at: 1700000000000, reason: "idle" });
+    assert.equal((await cellTurn(r)).loss?.at, 1700000000000);
+    assert.equal((await cellTurn(r)).loss, undefined);
+    await dropped(r, { at: 1700000099999, reason: "person" });
+    assert.deepEqual((await cellTurn(r)).loss, { at: 1700000099999, reason: "person" }, "the new record is told");
+    assert.equal((await cellTurn(r)).loss, undefined);
+});
+
+// --- the resume event's `python`, for each branch ---
+
+/** The `python` of the `session-resumed` events the port got (undefined: none came; `null`: one came without it). */
+const resumedEvents = (r) => r.port.messages.filter((m) => m.type === "stream" && m.message?.type === "event" && m.message.event?.kind === "session-resumed").map((m) => m.message.event);
+const resumedPython = (r) => {
+    const evs = resumedEvents(r);
+    return evs.length ? (evs.at(-1).python ?? null) : undefined;
+};
+const resumeOnly = async (r, target = { kind: "detached" }) => {
+    r.port.send({ type: "events", sub: 1, hash: r.hash });
+    const res = await r.command({ type: "session.resume", session: session(r.hash), target });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.ok(await until(() => resumedPython(r) !== undefined, 400), "a session-resumed event came");
+    return resumedPython(r);
+};
+
+test("session.resume with no tab: `python` is kept with the count when the offscreen document holds the namespace", T, async () => {
+    const r = await restarted({ pyHeld: () => ({ count: 12 }) });
+    assert.deepEqual(await resumeOnly(r), { kept: { count: 12 } });
+});
+
+test("session.resume with no tab: held with no count reported is `kept` with none", T, async () => {
+    const r = await restarted({ pyHeld: () => true });
+    assert.deepEqual(await resumeOnly(r), { kept: {} });
+});
+
+test("session.resume with no tab: not held, with a stored record, is `reset` with it, its names through the scrub", T, async () => {
+    const key = "sk-live-0123456789abcdef";
+    const r = await restarted();
+    await dropped(r, { at: 1700000000000, reason: "tab-closed", names: ["alpha", key, "beta"], total: 5 });
+    // The key became a secret after the record was written: the stored name is scrubbed again on the way out.
+    await r.bg.setSync({ apiKey: key });
+    const py = await resumeOnly(r);
+    assert.equal(py.reset.at, 1700000000000);
+    assert.equal(py.reset.reason, "tab-closed");
+    assert.equal(py.reset.total, 5);
+    assert.equal(py.reset.names.length, 3);
+    assert.equal(py.reset.names[0], "alpha");
+    assert.ok(!JSON.stringify(py).includes(key), `the secret is shown: ${JSON.stringify(py)}`);
+    assert.notEqual(py.reset.names[1], key);
+});
+
+test("session.resume with no tab: not held and no record is `gone`", T, async () => {
+    const r = await restarted();
+    assert.deepEqual(await resumeOnly(r), { gone: true });
+});
+
+/** Strip `python_exec` from the tools of a saved run's payload in the store, as a run saved without it would read. */
+async function withoutPython(r) {
+    await new Promise((resolve, reject) => {
+        const o = r.indexedDB.open("ml-saved-sessions");
+        o.onerror = () => reject(o.error);
+        o.onsuccess = () => {
+            const tx = o.result.transaction("runmeta", "readwrite");
+            const st = tx.objectStore("runmeta");
+            const g = st.get(r.hash);
+            g.onsuccess = () => { const m = g.result; m.payload.tools = m.payload.tools.filter((t) => t.name !== "python_exec"); st.put(m, r.hash); };
+            tx.oncomplete = () => { o.result.close(); resolve(); };
+            tx.onerror = () => reject(tx.error);
+        };
+    });
+}
+
+test("session.resume: a run without python_exec has no `python` key", T, async () => {
+    const r = await restarted({ pyHeld: () => true });
+    await withoutPython(r);
+    assert.equal(await resumeOnly(r), null, "the event came, without `python`");
+    assert.equal("python" in resumedEvents(r).at(-1), false);
+});
+
+test("session.resume onto a tab carries `python` too", T, async () => {
+    const r = await restarted({ pyHeld: () => ({ count: 4 }) });
+    const py = await resumeOnly(r, { kind: "tab", tabId: 8 });
+    assert.deepEqual(py, { kept: { count: 4 } });
+    const r2 = await restarted();
+    await dropped(r2, { at: 1700000000005, reason: "person" });
+    assert.deepEqual(await resumeOnly(r2, { kind: "tab", tabId: 8 }), { reset: { at: 1700000000005, reason: "person" } });
+});
+
+// --- the no-tab resume note names a stored loss once ---
+
+/** The no-tab note the model read at the head of the request, or "". */
+const noteOf = (body) => readText(body).match(/\[this session was resumed with no tab:[^\]]*\]/)?.[0] ?? "";
+/** Every no-tab note in the request, in order: a note given on an earlier resume stays in the run's history. */
+const notesOf = (body) => [...readText(body).matchAll(/\[this session was resumed with no tab:[^\]]*\]/g)].map((m) => m[0]);
+
+test("the no-tab resume note names the stored loss in the model's words and tells it: the next cell carries no `loss`", T, async () => {
+    const at = 1700000000000;
+    const r = await restarted();
+    await dropped(r, { at, reason: "person" });
+    await resumeHeld(r);
+    const c = await cellTurn(r);
+    assert.ok(noteOf(r.bodies()[0]).includes(` Its Python namespace was not kept (reset at ${new Date(at).toISOString()}: stopped by the person): names defined in earlier cells are gone.`), noteOf(r.bodies()[0]));
+    assert.equal(c.loss, undefined, "told by the note, so not supplied again");
+});
+
+test("the no-tab resume note of a run already told of the loss gets the plain clause", T, async () => {
+    const at = 1700000000000;
+    const r = await restarted({ py: { ...NO_PAGE_PY, onPyRun: (m) => (m.loss ? { ok: true, stdout: "", nsResetAt: m.loss.at } : { ok: true, stdout: "" }) } });
+    await resumeHeld(r);
+    await dropped(r, { at, reason: "idle" });
+    assert.equal((await cellTurn(r)).loss?.at, at, "told by a cell");
+    for (let i = 0; i < 80 && (await storedPayload(r.indexedDB, r.hash))?.nsToldAt !== at; i++) await new Promise((x) => setTimeout(x, 25));
+    assert.equal((await storedPayload(r.indexedDB, r.hash))?.nsToldAt, at, "the told mark is saved with the run");
+    // The run is let go and resumed with no tab again (a worker evicted in between would lose the hold, not the told mark: it is on the payload).
+    const e = await boot({ indexedDB: r.indexedDB, from: r.bg, hash: r.hash, py: { ...NO_PAGE_PY } });
+    assert.ok(await until(() => e.rows().get(e.hash)));
+    await resumeHeld(e);
+    assert.equal((await cellTurn(e)).loss, undefined, "told already, so no cell supplies it");
+    // The first resume's note stays in the run's history, so the request holds every note given so far: none names the
+    // reset. A note naming it would be appended after the first one, so reading only the first would not see it.
+    const notes = notesOf(e.bodies()[0]);
+    assert.ok(notes.length >= 1, "the request holds the no-tab note");
+    for (const note of notes) {
+        assert.ok(note.includes(" Its Python namespace was not kept: names defined in earlier cells are gone."), note);
+        assert.ok(!note.includes("reset at"), note);
+    }
+});
+
+test("a stored record and a note on a run with no record: the plain clause, and no `loss` on its cells", T, async () => {
+    const r = await restarted();
+    await resumeHeld(r);
+    const c = await cellTurn(r);
+    assert.ok(noteOf(r.bodies()[0]).includes(" Its Python namespace was not kept: names defined in earlier cells are gone."));
+    assert.equal(c.loss, undefined);
 });

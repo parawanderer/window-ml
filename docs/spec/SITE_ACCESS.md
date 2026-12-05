@@ -207,12 +207,45 @@ and asserts what a person sees after the upgrade.
 - Never one click from the badge: the popup entry opens a confirmation that names the grant in words. Draft:
 
   > **evil.example wants to approve its own actions.**
-  > If you allow this, the site can run code, click and type on your behalf, and fetch pages using your logins, without
-  > asking you each time. Only allow this for a site you control or fully trust.
+  > If you allow this, the site can run code, click and type on your behalf, run Python with network access, fetch
+  > pages using your logins, and reach addresses on your machine and local network, without asking you each time. Only
+  > allow this for a site you control or fully trust.
   > The site says: "reason, as plain text"
   > [Deny] [Allow]
 
 - A denial is final, as for plain access.
+
+### A fetch of your machine or local network (built; decided by the owner 2026-12-01)
+
+The worker's fetch runs under the extension's host permissions, so `fetch_url` and a page's `ml.fetch` reach addresses
+the page itself cannot: loopback, private, link-local and CGNAT addresses, and names that resolve only locally
+(single-label, `.local`, `.internal`, `.lan`, `.home.arpa`, `localhost`). Such a target is fetched like any other
+approved URL; it is not refused. `local-address.ts` decides which URLs these are, the same classifier the image read
+refuses by. It judges the URL as the parser reads it (`http://2130706433/` and `http://example.com@127.0.0.1/` are
+`127.0.0.1`), and a public name that resolves to a private address is not caught, since the worker cannot resolve DNS.
+
+- **The card says so.** A `fetch_url` approval whose URL names such a host carries the line "This reaches your machine
+  or local network: <host> is not a public address.", and so does the step's In render after the call. The sidebar
+  computes it from the URLs alone, the call's `url` and the render's target, not from a field of the render, so a run
+  the page built (whose render the page writes) cannot leave it off. No contract field was added.
+- **The self-approval words name it.** "…run Python with network access, fetch pages using your logins, and reach
+  addresses on your machine and local network, without asking you each time."
+- **Redirects.** A page's fetch judges every hop before its target is requested, so a redirect from a public URL to such
+  an address is refused and that address is never requested, unless it is the same site or an approved URL
+  (`tests/background.test.js`). A self-approving site's fetch follows it unjudged; its card, drawn before the request,
+  shows no line, and the In render, which names the URL the answer came from, does.
+- **No card, no line.** A URL the tab remembers as approved, a same-origin read and a policy `allow` answer the call
+  without a card, so no line is shown.
+- **A stated limit: an exec's own fetches.** An approved exec's `ml.fetch` of a URL its code spells out is approved with
+  the script: its card shows the code, URL included, and draws no line per URL. One it builds is refused as any other
+  (`tests/run-start.test.mjs`).
+- **A stated limit: a self-approving site is not made to ask.** Its `approve()` stands in for the card, and its own
+  `ml.fetch` needs no grant, local address or not. The self-approval words state this.
+- **Private Network Access is not established.** Whether Chrome's Private (now Local) Network Access checks apply to
+  the extension's worker fetch, and so whether a local server must opt in, is not known. Every e2e server here is on
+  `127.0.0.1` with a page on `127.0.0.1`, which those checks do not cover. A row that fetches a loopback server from the
+  worker for a page on a public origin, on CI's Chrome, with and without the server's
+  `Access-Control-Allow-Private-Network` answer, would establish it.
 
 ### Two levels: using `window.ml`, and starting agents (slice 3; decided 2026-10-10, wording for the owner to approve)
 
