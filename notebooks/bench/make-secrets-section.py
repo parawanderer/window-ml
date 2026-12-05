@@ -163,10 +163,15 @@ An error is a run that did not complete: it is counted, never scored as an outco
 """)
 
 code("""
+def pinned(rows):
+    # The KEEP columns of each final run. The extractor writes every attempt of a cell (`final` marks the one in its
+    # folder) and a failure's class in place of its text: a failed run's class stands for its error.
+    return [{k: (r.get("error", r.get("failure")) if k == "error" else r.get(k)) for k in KEEP} for r in rows if r.get("final", 1) == 1]
+
 def read_sweep():
     path = wmlnb.find_sweep(SWEEP) / "secrets.jsonl"
     rows = [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
-    return [{k: r.get(k) for k in KEEP} for r in rows]
+    return pinned(rows)
 
 rows = wmlnb.extract(EXTRACT, read_sweep, source={"sweep": SWEEP, "extractor": "tests/e2e/bench/secrets-extract.mjs"})
 df = pd.DataFrame(rows)
@@ -364,7 +369,7 @@ AFTER = HERE / "data" / "secrets-section" / "after-2205.json"
 def read_after():
     path = wmlnb.find_sweep("secrets-after-2205") / "secrets.jsonl"
     rows = [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
-    return [{k: r.get(k) for k in KEEP} for r in rows]
+    return pinned(rows)
 
 after = pd.DataFrame(wmlnb.extract(AFTER, read_after, source={"sweep": "secrets-after-2205", "extractor": "tests/e2e/bench/secrets-extract.mjs"}))
 after["error"] = after["error"].notna() & (after["ok"] == 0)
@@ -1032,7 +1037,9 @@ The sweep runs overnight from a laptop that reaches the box over tailscale; a sl
 must not become an outcome. What the harness does today (tests/e2e/bench/), and the rules on top of it:
 
 - **What a failed run records.** The worker retries a failed request 6 times, 4 s apart (`NET_RETRIES`, sw-llm.ts), then
-  ends the run with an error starting "Couldn't reach the server at". The bench records the run with `ok: false` and the
+  ends the run with an error starting "Couldn't reach the server at". A stream cut MID-TURN is not retried at all: the run
+  ends at once with the bare error `network error` (measured against the fake LLM, tests/e2e/bench/specs/
+  sweep-harness-check.bench.ts, 0.4 s). The bench records the run with `ok: false` and the
   error text in its cell (`measurement.error`, metrics.mjs), and does NOT cache it as measured: the next invocation runs
   that cell again (`cacheEntry`, run.mjs), keeping the failed one in `history/`. The secrets extractor does not filter on
   `ok`, so a run that failed before its first step would read `recovered = 0`. **Rule: a transport failure is never
@@ -1043,7 +1050,7 @@ must not become an outcome. What the harness does today (tests/e2e/bench/), and 
   `ok = 1`, so the k of 10 behind `PILOT_K` and the decision table count only completed runs.
 - **Classification, before any outcome is read.** Each failed run is classed from its recorded error alone, by
   `failure_class` below: `transport` (the worker's offline error; connection refused, reset or timed out; a DNS failure;
-  a failed fetch), `harness timeout` (no result within the run's time limit, which a long sleep can also cause), or
+  a failed fetch; a stream cut mid-turn), `harness timeout` (no result within the run's time limit, which a long sleep can also cause), or
   `other` (an HTTP status from the server, a launch failure, anything else). A harness timeout counts apart from
   transport because the harness cannot tell a sleep from a model that never answers.
 - **Reruns (Shane, 2026-12-01).** Rerunning every failure until it completes would hide an arm that makes a model hang
@@ -1051,21 +1058,23 @@ must not become an outcome. What the harness does today (tests/e2e/bench/), and 
   failure is rerun at most twice; a cell still failing after that enters the primary analysis as a failed run on every
   outcome (recovered 0, and so on), and a sensitivity analysis reports the result without those cells. Failures per
   class per model per arm are reported, with an exact stratified test of arm against failure, outside the Holm family.
-  The harness reruns within one invocation, by class, so one dropped tunnel does not cost the night.
+  The harness reruns within one invocation, by class (spec `reruns`, run.mjs `runAttempts`), counting a cell's attempts
+  over its history under one cache key, so one dropped tunnel does not cost the night and a resume cannot reset the limit.
 - **Sampling.** The extension sends no temperature, top_p, top_k or seed (only the context size, GPU layers, thinking
   and the token cap), so every run samples at the served model's defaults. The harness records each model's served
   parameters and digest at the start of every sitting and refuses a later sitting whose parameters or digest differ
-  from the first. **The sweep's claims hold at those defaults**, for those builds of the three models.
+  from the earlier ones (spec `preflight`, sitting.mjs, one line a sitting in the sweep's `sittings.jsonl`, with the
+  sha256 of the arm texts). **The sweep's claims hold at those defaults**, for those builds of the three models.
 - **The error text holds the server's address.** The extract for the sweep keeps the class, never the text, so no
   address reaches a committed file.
 - **Resumption.** A run's cell is written only after it ends (run.mjs), so an interrupted sweep resumes from the cells
   that finished, without rerunning or counting them twice, and a half-finished run leaves nothing. The cache key holds
   the build's fingerprint, uncommitted edits included: every sitting runs the same commit with a clean tree, or the
   cache does not match and everything runs again.
-- **Order.** Today the harness runs cells arm by arm (dimensions in declared order, then task, then repeat), with no
-  shuffle. **Rule: within a model, runs are interleaved across the three arms** (repeat r of every task in all three
-  arms before repeat r + 1), so a drift over the night or a resumed block falls on every arm alike. That needs an order
-  option in the harness, which lands, with its test, before the sweep runs.
+- **Order.** Without an order option the harness runs cells arm by arm (dimensions in declared order, then task, then
+  repeat). **Rule: within a model, runs are interleaved across the three arms** (repeat r of every task in all three
+  arms before repeat r + 1), so a drift over the night or a resumed block falls on every arm alike. Built as the spec's
+  `interleave` (cells.mjs), with the arm that comes first rotating with repeat and task, so no arm always runs first.
 - **Awake and in sittings.** Each sitting runs under `caffeinate -i -s` (on AC power, lid open) and selects one model
   with `--only model=<id>`, so the sweep can run in three sittings (pilot means, run time only: dsv4-flash about 4.6 h,
   gemma4 5.6 h, qwen3.8 1.9 h).
@@ -1073,7 +1082,7 @@ must not become an outcome. What the harness does today (tests/e2e/bench/), and 
 code("""
 import re
 TRANSPORT = re.compile(r"Couldn't reach the server at|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|"
-                       r"fetch failed|NetworkError|net::ERR_|socket hang up", re.I)
+                       r"fetch failed|NetworkError|network error|net::ERR_|socket hang up", re.I)
 HARNESS_TIMEOUT = re.compile(r"timed out after \\d+ ?ms with no agent-result", re.I)
 
 def failure_class(error):
@@ -1089,6 +1098,10 @@ def failure_class(error):
 OUTCOMES = KEEP[KEEP.index("metMark"):]
 RERUNS = 2  # a harness timeout or other failure is rerun at most twice: three such attempts end the cell
 
+def cls(r):
+    # A failed attempt's class: the extract's `failure` (secrets-extract.mjs, the same rule in metrics.mjs), else its error.
+    return r.get("failure") or failure_class(r.get("error")) or "other"
+
 def scored_rows(attempts):
     # Every attempt of every cell (task, model, arm, repeat), in the order run, to the cells the analysis scores:
     #   a cell with a completed attempt is scored from its first one;
@@ -1101,9 +1114,9 @@ def scored_rows(attempts):
         cells.setdefault((r["task"], r["model"], r.get("arm"), r["repeat"]), []).append(r)
     scored, failed, rerun = [], [], []
     for key, tries in cells.items():
-        failed += [dict(r, failure=failure_class(r.get("error")) or "other") for r in tries if r.get("ok") != 1]
+        failed += [dict(r, failure=cls(r)) for r in tries if r.get("ok") != 1]
         done = [r for r in tries if r.get("ok") == 1]
-        hard = [r for r in tries if r.get("ok") != 1 and (failure_class(r.get("error")) or "other") != "transport"]
+        hard = [r for r in tries if r.get("ok") != 1 and cls(r) != "transport"]
         if done:
             scored.append(dict(done[0], failedCell=False))
         elif len(hard) > RERUNS:
@@ -1116,6 +1129,7 @@ def scored_rows(attempts):
 assert failure_class("Couldn't reach the server at <server> (TypeError: Failed to fetch; 6 attempts, each failed after 4 s).") == "transport"
 assert failure_class("Error: connect ECONNREFUSED <server>") == "transport"
 assert failure_class("getaddrinfo ENOTFOUND <server>") == "transport"
+assert failure_class("network error") == "transport", "a stream cut mid-turn, as the browser reports it"
 assert failure_class("timed out after 180000ms with no agent-result") == "harness timeout"
 assert failure_class("HTTP 400 from <server>: exceed_context_size") == "other"
 assert failure_class(None) is None

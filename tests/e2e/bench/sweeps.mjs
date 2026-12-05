@@ -172,3 +172,26 @@ export function sortOnDisk(disk, { base, selected, fingerprint }) {
     }
     return { same, older };
 }
+
+/**
+ * Every finished attempt of one cell under one cache key, oldest first: the runs its reruns moved to history/ (named by
+ * the time they finished) and the run in its folder now. A run that never finished (no cell.json) is no attempt: it holds
+ * no measurement, and the runner, not the model, ended it. `{ ok, error, rel }`, `rel` relative to the sweep.
+ * @param {string} sweepDir
+ * @param {string} cellRel cellPath(cell)
+ * @param {string} key cellKey(cell, fingerprint): attempts under another key ran another build or configuration
+ */
+export async function attemptsOf(sweepDir, cellRel, key) {
+    const out = [];
+    const read = async (rel) => {
+        try {
+            const saved = JSON.parse(await readFile(path.join(sweepDir, rel, "cell.json"), "utf8"));
+            if (saved.key === key && saved.measurement) out.push({ ok: !!saved.measurement.ok, error: saved.measurement.error ?? null, rel });
+        } catch { /* unfinished or unreadable: no attempt */ }
+    };
+    let names = [];
+    try { names = (await readdir(path.join(sweepDir, HISTORY, cellRel), { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort(); } catch { /* no history */ }
+    for (const n of names) await read(path.join(HISTORY, cellRel, n));
+    await read(cellRel);
+    return out;
+}
