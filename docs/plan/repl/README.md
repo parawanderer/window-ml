@@ -3238,9 +3238,9 @@ version and reason when it pushes; the coordinator surfaced that reading to Shan
       it is a few lines. Review to reviews-1, at the front of its order.
     - 197 (12-05 10:24Z, the coordinator's calls). files-host: #2268 (the native host renamed and pinned at host
       v0.12.0) is green at a948b467 (files-host's account); reviews-1 asked a test-only change there
-      (comment 7438966511). Nobody installs host 0.12.0 until #2268 merges. The H14 PR comes after #2268. Queued host requirements, each text to the coordinator first: the
-      host-written marker with the full session id (ruling 189), its text when H6 is in review; the host's export for
-      `/shared/packages/` (ruling 181).
+      (comment 7438966511). Nobody installs host 0.12.0 until #2268 merges. The H14 PR comes after #2268. Queued host
+      requirements, each text to the coordinator first: the host-written marker with the full session id (ruling 189), its
+      text when H6 is in review; the host's export for `/shared/packages/` (ruling 181).
   - **Standing rules (the coordinator's, 2026-12-01).** No `git stash` in any worktree of Shane's main clone (bench's
     stash, 17:43Z, was cleaned up on Shane's yes in bench's session). A lane arms merge-when-green only after the
     review comment is posted, with `--read`. An unpushed branch older than a day is pushed as a backup, with no PR.
