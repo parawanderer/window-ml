@@ -169,8 +169,8 @@ inbox at the next turn boundary, as a steer does, labelled with the id.
      BETWEEN STEPS (shape (b), open) would re-key the inbox, so a runtime-bound task's result reaches the run on its
      new tab and never the old one. A same-tab navigation keeps the tab id and needs no re-key.
 
-   The first page-bound task is a detached `exec` (built 2026-12-03, "Mode 1 on `exec`" below); mode 2 is unbuilt. It must hold before a detached `exec` or a DOM subscription is built, and each of those PRs
-   carries its red-team row: a task cancelled by a page change is reported, and never resolves against the new page.
+   The first page-bound task is a detached `exec` (built 2026-12-03, "Mode 1 on `exec`" below); mode 2 is unbuilt. It holds for the detached `exec`, whose PR carried its red-team row (tests/redteam-exec-mode1.test.mjs), and must hold
+   before a DOM subscription is built, whose PR carries the same row: a task cancelled by a page change is reported, and never resolves against the new page.
    **4b. A detached task survives the end of its turn.** RULED 2026-11-12 (Shane: "that is what a user expects of
    background tasks"; the coordinator's text with the async lane's additions). BUILT 2026-11-13 in part (the async
    lane, slices A and B): `settle` calls `closeTurnTasks` and leaves tasks running; `endTasks` runs at session release and
@@ -482,7 +482,7 @@ meets the situation.
 - The executors do NOT share their detached text. Each formats its own: `pyDetachedText`
   (`src/sw/sw-python-task.ts:66-74`) and `detachedText` (`src/sw/sw-shell-call.ts:274-281`). They share only copied
   wording ("use the task tool (await, tail, cancel). Its result arrives as a [task <id> …] message"). `exec` does not
-  detach today (rule 4a: only `ml.sh` and `python_exec` do), so "all three executors" is two now. (Built 2026-12-03: an isolated `exec` detaches too, "Mode 1 on `exec`" below. Every detached call's text ends with `SIGN_IN_HINT`, except exec's: its task ends with the turn, so there is nothing to sign in for, and its row asserts the hint is absent.)
+  detach today (rule 4a: only `ml.sh` and `python_exec` do), so "all three executors" is two now. (Built 2026-12-03: an isolated `exec` detaches too, "Mode 1 on `exec`" above. Every detached call's text ends with `SIGN_IN_HINT`, except exec's: its task ends with the turn, so there is nothing to sign in for, and its row asserts the hint is absent.)
 - **Built: one shared constant, `SIGN_IN_HINT`, beside `TASK_AWAIT_MAX_MS` in `sw-tasks.ts`.** Both detached
   texts append it, and a test asserts each executor's text ends with it
   (`python_exec`'s carries it before the cell's output, so it is never placed after the program's own text). The
