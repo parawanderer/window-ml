@@ -257,9 +257,9 @@ export function useTargetPick(store: ChatStore, rt: RuntimeInfo | undefined, ena
 }
 
 /** What a resumed or attached run keeps and loses: the resume dialog's info tip, and its description. */
-/** The same text, for the page chip's "No tab" choice on a run that has a tab (`fromTab`): it leaves the tab rather than moving to another. */
-const DETACH_CARRIES = "The same run, not a new one: it keeps its hash and its history. The tab it leaves keeps its page and the approvals given in it; the run takes its Python names, its saved values and its own policies with it.";
 const RESUME_CARRIES = "The same run, not a new one: it keeps its hash and its history, and carries straight on from what it had said, on the page you pick. It does not carry over live references to elements on the old page, that page's state, cached fetches, tools a page script defined, or approval grants: consent belongs to the tab it was given in, and is asked again. The run's own policies (a URL you said to remember) come with it.";
+/** The same, for the page chip's "No tab" choice on a run that has a tab (`fromTab`): it leaves the tab rather than moving to another. */
+const DETACH_CARRIES = "The same run, not a new one: it keeps its hash and its history. The tab it leaves keeps its page and the approvals given in it; the run takes its Python names, its saved values and its own policies with it.";
 
 /**
  * Pick a saved run back up on a page. The same WHERE the start form asks, with the message taken out: resuming takes
