@@ -226,7 +226,7 @@ is an append to the log, not part of the projection. When slice 5 writes `views`
 the stored view or stays computed; that is slice 5's call.
 
 **A pin is beside the log, not in it.** It is a mark keyed `[hash, seq]` that names a log entry; setting or clearing
-it writes the mark and never the entry (the pinned-replies spec).
+it writes the mark and never the entry ([the pinned-replies spec](PINNED_REPLIES.md)).
 
 ### Every writer of the log that is not an append
 
