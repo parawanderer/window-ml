@@ -384,7 +384,7 @@ function spyHost() {
     return {
         calls,
         onNative: (name, end) => {
-            if (name !== "com.parawanderer.window_ml_host") return null;
+            if (name !== "dev.wander.window_ml_host") return null;
             return (msg) => {
                 calls.push(msg);
                 const { seq, call, args = {} } = msg;
