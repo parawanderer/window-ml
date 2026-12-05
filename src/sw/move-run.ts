@@ -16,6 +16,7 @@ import { relayDebugEvent } from "./sw-debug";
 import { defineState } from "../state-registry";
 import { isNoTab, NO_TAB, NO_TAB_NAV_CLAUSE, noteUrl, offNoTab } from "./no-tab";
 import { refreshTaskRow } from "./sw-task-rows";
+import { placementRefusal } from "./sw-privacy";
 
 /** The replay ring's cap, as `bufferReplay` keeps it (sw-runs.ts). */
 const REPLAY_CAP = 400;
@@ -144,6 +145,9 @@ export function takeMovedNote(runId: string): string | undefined {
  * @returns moved, or why not
  */
 export async function moveRun(runId: string, toTabId: number, opts: { nav?: NavMove } = {}): Promise<MoveOutcome> {
+    // Privacy mode (gate 7): a run is not moved onto a covered tab, now or at its next step.
+    const covered = await placementRefusal(toTabId);
+    if (covered) return { refused: covered };
     if (startingControllers.has(runId)) return { refused: RUNNING };
     if (runControllers.has(runId) || runInboxes.has(runId)) return queueLiveMove(runId, toTabId);
     const snap = bgRuns.get(runId);

@@ -50,6 +50,9 @@ import { toPageUi } from "./sw-side-panel";
 import { resetTaskChain, setTaskTurnHost, taskTurnHasWork } from "./sw-tasks";
 import { isNoTab, NO_TAB_NAV_CLAUSE } from "./no-tab";
 import { refreshTaskRow } from "./sw-task-rows";
+import { shownUrl } from "./sw-privacy";
+import { placementRefusal } from "./sw-privacy";
+import { PlacementRefused } from "../privacy-placement";
 
 /** Whether a run the worker builds offers `python_install`. On since the install step (docs/plan/repl/PACKAGES_INSTALL.md,
  *  slice 4): an approved card is installed into the run's own Python worker. */
@@ -75,6 +78,9 @@ const DEFAULT_MAX_STEPS = 10;
  */
 export async function startUserRun(tabId: number, req: UserRunRequest, opts: { keep?: boolean; approvalRouting?: "both"; answer?: true; agentFiles?: Record<string, string>; sender?: Omit<PromptOrigin, "surface"> } = {}): Promise<{ hash: string }> {
     // The URL and title are the BROWSER's, never something the page said about itself. A run with NO tab (no-tab.ts) has neither.
+    // Privacy mode (PRIVACY_MODE.md, gate 7): no run is placed on a covered tab. The person is told; a run with no tab is not.
+    const covered = isNoTab(tabId) ? null : await placementRefusal(tabId);
+    if (covered) throw new PlacementRefused(covered);
     const tab = isNoTab(tabId) ? undefined : await chrome.tabs.get(tabId);
     const url = tab?.url || "";
     if (tab && !/^https?:/i.test(url)) throw new Error("An agent run can only start on an ordinary web page (http or https).");
@@ -135,7 +141,7 @@ async function startMinted(tabId: number, tab: chrome.tabs.Tab | undefined, url:
     const names = asm.toolset.map((t) => t.name);
     // The tab read at each use: the run host re-points the tools when the run moves or its tab is replaced (retabWorkerRun).
     const tabNow = (): number => workerRunTab(runId) ?? tabId;
-    registerLocalTools(runId, [...asm.toolset.filter((t) => !!t.remote), ...buildWorkerTools(runId, tabId, () => tabPageUrl.get(tabNow()) || url, names, pyMediaFor(runId, tabNow))],
+    registerLocalTools(runId, [...asm.toolset.filter((t) => !!t.remote), ...buildWorkerTools(runId, tabId, () => shownUrl(tabNow(), tabPageUrl.get(tabNow()) || url), names, pyMediaFor(runId, tabNow))],
         { model: asm.runModel, driverSees: asm.driverSees, visionModel: asm.runVisionModel });
     // Marked worker-built BEFORE its id reaches the page (the push below carries it): from then on a page's own
     // START_RUN, RESUME_RUN or INJECT_MESSAGE naming it is refused, so the page cannot host its own run under the hash
@@ -414,7 +420,7 @@ export async function userRunAction(hash: string, action: "send" | "continue", b
     if (action === "send" && !typed.trim() && !attached.length && !checked.files && !body.elementContext) return "none";
     // The images go where the run's first turn's went: to a driver that sees, or as the reader's notes. Decided before
     // anything is announced or held, so a refusal (vision not known, no reader) reaches the sender and nothing is sent.
-    const routed = attached.length ? await routeTurnImages(workerMl(tabPageUrl.get(tabId) || ""), attached, turnVision(hash)) : {};
+    const routed = attached.length ? await routeTurnImages(workerMl(shownUrl(tabId, tabPageUrl.get(tabId) || "")), attached, turnVision(hash)) : {};
     // The files, and a long paste, held as this message's pointers before anything is announced: a PDF that will not
     // read refuses the message whole. They are this message's only once it is delivered (a steer or a turn): on any
     // other outcome the pointers this call added are taken back off the shelf, and the run's count and payload are left

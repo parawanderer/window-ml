@@ -17,6 +17,8 @@ import type { TableLike } from "../table/table-data";
 import type { CurrentSnapshot } from "../agent/current-context";
 import { bgRuns, isWorkerRun, onSessionRelease, runControllers, runInboxes, startingControllers } from "./sw-runs";
 import { recordRunLog } from "./sw-run-log";
+import { PrivacyRefused, placementRefusal, placementText } from "./sw-privacy";
+import { PlacementRefused } from "../privacy-placement";
 import { forModel } from "./sw-scrub";
 import { carryCuts, REGISTRY_NAME, shiftCuts, type RedactionCut } from "../secret-registry";
 import { storeText } from "./sw-values";
@@ -275,8 +277,20 @@ async function startTurnFor(runId: string, t: Task): Promise<void> {
     if (policy.notifyOnly) { host.say(runId, `${line}; its result is read at your next message (Settings: finished tasks only notify).`); return why("notify-only"); }
     if (used >= policy.max) { host.say(runId, `${line}; ${used} turns in a row were already started by finished tasks (the cap, Settings: taskTurnChainMax = ${policy.max}), so its result is read at your next message.`); return why("chain-cap"); }
     setChain(runId, used + 1);
-    const started = await host.start(runId, t.id, `Turn started by task ${t.id} (${t.status} after ${secs((t.endedMs ?? Date.now()) - t.startedMs)}).`).catch(() => false as const);
+    const started = await host.start(runId, t.id, `Turn started by task ${t.id} (${t.status} after ${secs((t.endedMs ?? Date.now()) - t.startedMs)}).`)
+        .catch((e) => (e instanceof PrivacyRefused || e instanceof PlacementRefused ? "privacy" as const : false as const));
     if (started === "empty-inbox") { if (chains.get(runId) === used + 1) setChain(runId, used); why("empty-inbox"); return; }
+    // Privacy mode covers the run's tab (PRIVACY_MODE.md, gates 1 and 7): no turn, and the person reads their own switch
+    // as the reason, in the step list and in the run log. Decided from the switch, not only from the error: a refused adopt
+    // comes back from the resume as "nothing started", with no refusal on it. The model is told nothing: its result waits
+    // for the person's next message, as any parked one does.
+    const covered = started === true ? null : started === "privacy" ? await placementText(stored.tabId) : await placementRefusal(stored.tabId);
+    if (covered) {
+        if (chains.get(runId) === used + 1) setChain(runId, used);
+        host.say(runId, `${line}; it did not start a turn. ${covered} Its result is read at your next message.`);
+        recordRunLog(runId, { level: "warn", subsystem: "task", kind: "not-started", reason: "privacy", detail: { id: t.id, said: covered } });
+        return;
+    }
     if (started) { recordRunLog(runId, { subsystem: "task", kind: "turn-started", reason: t.status, detail: { id: t.id, chain: used + 1 } }); return; }
     // No turn came of it: the count is given back, and the result stays parked for the person's next message.
     if (chains.get(runId) === used + 1) setChain(runId, used);

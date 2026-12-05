@@ -55,6 +55,8 @@ import { shellCapabilities, refreshShell, onShellStatus, hostMissing, hostIsOutd
 import { folderRecordFits, type SessionFolder } from "../shell/session-folder";
 import { keptEvent } from "./sw-asks";
 import { onRegistryChanged } from "./sw-secret-registry";
+import { placementRefusal } from "./sw-privacy";
+import { PlacementRefused } from "../privacy-placement";
 
 /**
  * Ask a tab's page something, PUTTING THE CONTENT SCRIPT BACK if it is not there.
@@ -403,6 +405,11 @@ export function configureSessionCommands(run: RunDeps): void {
                 const mine = await run.userRunAction(String((body as { hash?: unknown }).hash ?? ""), action, body as Record<string, unknown>, tabId, origin);
                 if (mine) return mine;
             }
+            // Privacy mode (gate 9): a page-hosted loop on a covered tab is not handed a message, from any surface (the
+            // chat page, the phone, the hub): it would set the loop reading the page again. The person is told why.
+            // A cancel still goes: stopping the loop is the safe direction.
+            const covered = action === "cancel" ? null : await placementRefusal(tabId);
+            if (covered) throw new PlacementRefused(covered);
             // A page frames text files only: a PDF's bytes never go to one, and a message carrying one is refused, not
             // sent without it.
             const sent = (body as { files?: SentFile[] }).files;
@@ -566,6 +573,9 @@ export function configureSessionCommands(run: RunDeps): void {
             );
         },
         openTab: async (url) => {
+            // Privacy mode, "all tabs" (gate 7): no run opens a tab, a resume's included.
+            const covered = await placementRefusal(null);
+            if (covered) throw new PlacementRefused(covered);
             const tab = await chrome.tabs.create({ url, active: true });
             const tabId = tab.id;
             if (tabId == null) throw new Error("the browser opened a tab with no id");

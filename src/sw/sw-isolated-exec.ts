@@ -27,6 +27,7 @@ import { ensureDebuggerAttached, touchDebugger, holdDebugger, hasDebuggerPermiss
 import { siteDecision } from "./sw-site-access";
 import { ISOLATED_KIT_SOURCE } from "../isolated-kit.gen";
 import type { IsoAnswer } from "./iso-channel";
+import { coveredNow, PRIVACY_REFUSAL, privacyRefusal, tabCovered } from "./sw-privacy";
 import { execSourceUrl } from "./sw-exec-task";
 
 /** What the worker binds in the isolated world: the pointer reads the script names, `ml.current` (or why not), and
@@ -77,6 +78,8 @@ export function onIsolatedMessage(msg: unknown, sender: chrome.runtime.MessageSe
         if (typeof m.text !== "string") return false;
         const s = isoStreams.get(m.nonce);
         if (!s || sender.tab?.id !== s.tabId || sender.frameId !== 0) return false;
+        // Privacy mode: a world on a tab covered while it runs streams nothing more to the run (its result is dropped too).
+        if (coveredNow(s.tabId)) return false;
         s.push(m.text, typeof m.ts === "number" ? m.ts : undefined);
         return false;
     }
@@ -86,7 +89,9 @@ export function onIsolatedMessage(msg: unknown, sender: chrome.runtime.MessageSe
     // configured on another tab, frame or document (or, where Chrome names it, another run's world) gets nothing.
     const world = (sender as { userScriptWorldId?: string }).userScriptWorldId;
     if (!c || sender.tab?.id !== c.tabId || sender.frameId !== 0 || sender.documentId !== c.documentId || (world !== undefined && world !== c.worldId)) return false;
-    c.serve(m.req).then(sendResponse, (e) => sendResponse({ error: (e as Error)?.message || String(e) }));
+    // Privacy mode: a world on a tab covered while it runs is served nothing more (no pointer, no ml.sh, no ml.fs).
+    void tabCovered(c.tabId).then((covered) => covered ? { error: PRIVACY_REFUSAL } : c.serve(m.req))
+        .then(sendResponse, (e) => sendResponse({ error: (e as Error)?.message || String(e) }));
     return true;
 }
 
@@ -286,7 +291,7 @@ const ISO_BINDING = "__mlIsoStream";
  */
 export async function runInCdpWorld(tabId: number, documentId: string, runId: string, code: string, b: IsolatedBindings, onStream?: (text: string, ts?: number) => void, serve?: (req: unknown) => Promise<IsoAnswer>, hooks: IsoLeaseHooks = {}): Promise<IsolatedResult> {
     const at = await ensureDebuggerAttached(tabId);
-    if ("error" in at) return { error: `Couldn't attach the debugger to run exec in an isolated world (${at.error}).` };
+    if ("error" in at) return { error: at.error === PRIVACY_REFUSAL ? at.error : `Couldn't attach the debugger to run exec in an isolated world (${at.error}).` };
     const target: chrome.debugger.Debuggee = { tabId };
     const worldName = `wml-${runId}`;
     const n = nonce();
@@ -298,6 +303,9 @@ export async function runInCdpWorld(tabId: number, documentId: string, runId: st
         let m: { nonce?: string; text?: string; ts?: number; ask?: unknown; req?: unknown };
         try { m = JSON.parse(p.payload || "{}"); } catch { return; }
         if (!m || m.nonce !== n) return;
+        // Privacy mode: nothing more is streamed or served to a world whose tab was covered while it ran (gate 2 is
+        // letting go of the debugger, which ends it).
+        if (coveredNow(tabId)) return;
         if (typeof m.text === "string" && m.text && onStream) { onStream(m.text, m.ts); return; }
         // A pointer read: answered into the same world, by context id, so nothing else sees it. A late answer (the world
         // gone with its document) fails quietly.
@@ -411,6 +419,11 @@ export async function runIsolatedExec(o: {
     onContext?: (id: number) => void;
 }): Promise<{ result: string; renderIn: RenderDescriptor; renderOut?: RenderDescriptor }> {
     const renderIn = execCodeIn(o.js);
+    // Privacy mode (PRIVACY_MODE.md, gate 4): refused before anything is read for the world or sent to the tab.
+    const refused = async (): Promise<{ result: string; renderIn: RenderDescriptor } | null> =>
+        await tabCovered(o.tabId) ? { result: privacyRefusal("isolated-exec", { tabId: o.tabId, runId: o.runId }), renderIn } : null;
+    const before = await refused();
+    if (before) return before;
     const b: IsolatedBindings = { reads: o.reads, ...(o.sh && o.serve ? { sh: true } : {}), ...(o.fs && o.serve ? { fs: true } : {}) };
     // Not read, not bound: a script whose settings cannot be read is told ml.settings is not available.
     if (o.settings) b.settings = await o.settings().catch(() => undefined);
@@ -424,6 +437,10 @@ export async function runIsolatedExec(o: {
     const serve = o.reads.some((r) => r.error === undefined) || b.sh || b.fs ? o.serve : undefined;
     const hooks: IsoLeaseHooks = { ...(o.tag ? { tag: o.tag } : {}), ...(o.onContext ? { onContext: o.onContext } : {}) };
     const r = o.how === "userScripts" ? await runInUserScriptWorld(o.tabId, o.documentId, o.runId, code, b, o.onStream, serve, hooks) : await runInCdpWorld(o.tabId, o.documentId, o.runId, code, b, o.onStream, serve, hooks);
+    // A tab covered while the world ran: its result is dropped. The script itself is not stopped (a user-scripts world
+    // cannot be, from outside; the CDP world ends when gate 2 lets go of the debugger), but nothing it found reaches the run.
+    const after = await refused();
+    if (after) return after;
     const note = `(Ran in an isolated world because ${WHY[o.reason]}: it shares the page's DOM (clicks and reads work), but the page's own scripts and globals are not visible there; ml has only ${isolatedMembers(b).map((m) => `ml.${m}`).join(", ")}, and ml.queryAll does not cross closed shadow roots. If the page behaved differently, read what you need in a read-only exec and act in the next.)`;
     // A page global's miss, where the call could have run in the page's world: the one line that says how.
     const hint = "error" in r ? pageGlobalHint({ where: "isolated", reason: o.reason }, r.error) : "";

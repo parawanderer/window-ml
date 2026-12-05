@@ -10,6 +10,7 @@ import { type AgentLevel, type SenderFacts, type SiteEdit, type SiteLevels, type
 import { AGENT_LEVEL_TYPES, PAGE_STARTED_TYPES } from "../page-relay";
 import { START_REFUSED } from "../agent-start";
 import { defineState } from "../state-registry";
+import { tabCovered } from "./sw-privacy";
 
 const asList = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 const asLevels = (v: unknown): Record<string, AgentLevel> => {
@@ -223,11 +224,13 @@ export async function pageRefusal(type: unknown, sender: chrome.runtime.MessageS
     if (sender.tab == null || isExtensionSender(sender)) return null;
     const g = grantableOrigin(senderFacts(sender));
     if ("refused" in g) return `Refused: ${g.refused}.`;
+    const unapproved = `Refused: ${g.origin} is not approved to use window.ml. Allow it from the extension's toolbar button.`;
+    // Privacy mode (PRIVACY_MODE.md, gate 9): a covered tab gets the refusal an unapproved origin gets, byte for byte, and
+    // never the model's fixed text, which would tell the page the switch is on. By the tab, never by anything it says.
+    if (sender.tab.id != null && await tabCovered(sender.tab.id)) return unapproved;
     const decision = await siteDecision(g.origin);
     if (decision === "always" || decision === "session") return null;
-    return decision === "denied"
-        ? `Refused: ${g.origin} is not allowed to use window.ml.`
-        : `Refused: ${g.origin} is not approved to use window.ml. Allow it from the extension's toolbar button.`;
+    return decision === "denied" ? `Refused: ${g.origin} is not allowed to use window.ml.` : unapproved;
 }
 
 /**

@@ -263,6 +263,7 @@ test("HALTING: a CDP world whose server throws still gets an answer, so the scri
     ctx.__mlIsoStream = (payload) => { for (const fn of [...listeners]) fn({ tabId: 7 }, "Runtime.bindingCalled", { name: "__mlIsoStream", executionContextId: 11, payload }); };
     const prev = globalThis.chrome;
     globalThis.chrome = {
+        storage: { local: { get: async () => ({}), set: async () => {} } },   // no privacy mode stored (sw-privacy.ts reads it; absent is off)
         permissions: { contains: async () => true },
         webNavigation: { getFrame: async () => ({ documentId: "doc-1" }) },
         debugger: {

@@ -3,6 +3,7 @@
 
 import { userFocusLine, type FocusDetail, type FocusSnapshot } from "./user-focus";
 import { getConfig } from "./sw-llm";
+import { tabCovered } from "./sw-privacy";
 
 /** The browser's focus right now. Never rejects: a browser that will not say is "nothing to report". */
 export async function readFocus(): Promise<FocusSnapshot | null> {
@@ -13,6 +14,9 @@ export async function readFocus(): Promise<FocusSnapshot | null> {
         // is what says whether the user is in the browser at all.
         if (!w?.focused) return { browserFocused: false, at };
         const t = w.tabs?.find((x) => x.active);
+        // A tab privacy mode covers (gate 6): the browser "would not answer", so the line reads as it does when focus is
+        // unknown (none at all), and a covered tab cannot be told from no information.
+        if (t?.id != null && await tabCovered(t.id)) return null;
         return {
             browserFocused: true,
             at,

@@ -99,6 +99,7 @@ import { approvalFor, cancelReasons, gatePageTurn, noteRunEnd, noteRunStart, per
 import { pageTurnText } from "../agent-start";
 import { toPageUi } from "./sw-side-panel";
 import { checkInstall, installApproved, installRequest, judgeAnswer, noteInstallOutcome, type PkgCheck } from "./sw-pkg-install";
+import { PrivacyRefused, privacyRefusal, shownUrl, tabCovered } from "./sw-privacy";
 
 // The model-facing cap cdpEval clips its console to (exec's default per-slot cap) — the UI keeps far more, so
 // `seen` marks where the model's copy stopped, exactly like the main-world exec path.
@@ -358,8 +359,10 @@ export function startBackgroundRun(message: any, sender: chrome.runtime.MessageS
             // Written after the card's snapshot, since the time in it changes every turn.
             p.pageContext = undefined;
             if (p.env !== false) {
-                const title = (await Promise.resolve(chrome.tabs.get(tabId)).catch(() => null))?.title;
-                p.pageContext = workerPageContext(p.pageUrl ?? sender.url ?? "", title);
+                // A covered tab (privacy mode, gate 6) reads as no page: neither its URL nor its title reaches the prompt.
+                const covered = await tabCovered(tabId);
+                const title = covered ? undefined : (await Promise.resolve(chrome.tabs.get(tabId)).catch(() => null))?.title;
+                p.pageContext = workerPageContext(covered ? "" : p.pageUrl ?? sender.url ?? "", title);
             }
             if (startCancelled()) { answer(cancelledStart()); return; }
             // The person's turn runs at the budget they chose (or the approved one), never at one the page named.
@@ -658,7 +661,8 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
         const told = bgRuns.get(runId)?.p.nsToldAt;
         return told !== undefined && told !== q.nsToldAt ? { ...q, nsToldAt: told } : q;
     };
-    const tabUrlNow = (): string => tabPageUrl.get(tabId) || p.pageUrl || "";
+    // Privacy mode (gate 6): a covered tab has no URL here, so nothing resolved against it reaches a result or a fetch.
+    const tabUrlNow = (): string => shownUrl(tabId, tabPageUrl.get(tabId) || p.pageUrl || "");
     /** `url` as the browser resolves it on the page the run's tab is on now: the one rule the navigate and fetch_url gates
      *  judge an origin by. A scheme-relative URL takes the page's scheme, and https only when there is no page. Throws on
      *  one that cannot be read. */
@@ -759,6 +763,12 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
         if (isNoTab(tabId) && needsPage(payload.name, payload.args, p.tools.some((t) => t.name === payload.name && !!t.remote))) {
             if (payload.renderOnly || payload.precheck || payload.readonlyTry) throw new Error("the run has no page");
             return { result: noPageText(payload.name, p.tools.some((t) => t.name === "navigate")) };
+        }
+        // Nor anything to a tab privacy mode covers (PRIVACY_MODE.md, gate 1): the same shape as a run with no tab, answered
+        // with the fixed text. The worker's own tools run as ever. `delegateSend` decides again at the send and on the answer.
+        if (!isNoTab(tabId) && needsPage(payload.name, payload.args, p.tools.some((t) => t.name === payload.name && !!t.remote)) && await tabCovered(tabId)) {
+            if (payload.renderOnly || payload.precheck || payload.readonlyTry) throw new PrivacyRefused("delegate");
+            return { result: privacyRefusal("delegate", { tabId, runId }) };
         }
         // A call built for the page-built run, whose run is the worker's now: built again (`againIfHandedOver`).
         const handedSince = (): void => { if (pageRouted && byWorker()) throw new HandedOverMidCall(); };
@@ -928,7 +938,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
         };
         /** Whether `url` is on the origin of the page the run's tab is on now. */
         const fetchOnPageOrigin = (url: string): boolean => {
-            const here = tabPageUrl.get(tabId) ?? p.pageUrl;
+            const here = shownUrl(tabId, tabPageUrl.get(tabId) ?? p.pageUrl ?? "") || undefined;
             try { return !!here && new URL(url, here).origin === new URL(here).origin; } catch { return false; }
         };
         /** Whether a read of the start origin still counts as consented: the tab is on that origin, or the person granted it. */
@@ -1303,7 +1313,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
             if (!p.autoApprovePython) return declined("auto-approval of Python is off");
             if (!byWorker() || !runsInWorker(p, "python_exec")) return declined("this run's Python runs on the page, where nothing is tried inside the dialect", { why: { kind: "routing" } });
             if (!autoApprovePython(args, { autoApprovePython: true }, (id) => approvedSheets.has(id), () => true)) return declined("it asks for something the dialect does not decide (an unapproved sheet, a raised output cap, or hidden characters)", { why: { kind: "argument" } });
-            await ensureLocalTools(runId, p, tabId, () => tabPageUrl.get(tabId) || p.pageUrl || "", pyMedia);
+            await ensureLocalTools(runId, p, tabId, tabUrlNow, pyMedia);
             // A sandbox that cannot judge membership (the stock core) refuses every cell, so none of the call's inputs is read.
             const unready = await pythonDialectReady(runId);
             if (unready) return declined(unready);
@@ -1519,7 +1529,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                     // page-built run's still runs on its page, an approved site's, and mints the tab's.
                     const pyInWorker = name === "python_exec" && byWorker() && runsInWorker(p, name);
                     if (pyInWorker) {
-                        await ensureLocalTools(runId, p, tabId, () => tabPageUrl.get(tabId) || p.pageUrl || "", pyMedia).catch(() => { /* nothing granted: fails closed */ });
+                        await ensureLocalTools(runId, p, tabId, tabUrlNow, pyMedia).catch(() => { /* nothing granted: fails closed */ });
                         const pyCode = String((args as { code?: unknown }).code ?? "");
                         const outsideCode = pythonCellInDialect(pyCode) ? null : pyCode;
                         // The JavaScript bridges only for a cell a PERSON approved with the card's line showing (bridge-names.ts).
@@ -1573,7 +1583,11 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                         } catch (e) {
                             if (e instanceof HandedOverMidCall) throw e;
                             const emsg = (e as Error)?.message || String(e);
-                            if (!CHANNEL_GONE.test(emsg)) {
+                            // Privacy mode (gate 1), decided at the send or on the answer: the fixed text ALONE. Wrapped as
+                            // "could not reach the page" it would read as a passing fault and invite the retry it forbids.
+                            // `delegateSend` already logged the refusal.
+                            if (e instanceof PrivacyRefused) { env = { result: emsg }; workerMade = true; }
+                            else if (!CHANNEL_GONE.test(emsg)) {
                                 env = { result: `Error: could not reach the page to run "${name}" (${emsg}).` }; workerMade = true;
                             } else {
                                 // The page navigated out from under the call. Its pageInfo may already be here (a fast
@@ -1915,7 +1929,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                     const w = await guardSurvey(sh, () => evalReadonlyInWorker(args, {
                         ...(snap ? { current: () => current ?? snap({ model: modelNow(), log }) } : {}),
                         // ml.settings: a free read, only in a run the worker built (decided from its record, never the script).
-                        ml: { ...workerReadonlyMl(tabPageUrl.get(tabId) ?? "", derefByRun.get(runId), runId, surveyForms, byWorker()), ...(sh ? { sh: sh.host } : {}) },
+                        ml: { ...workerReadonlyMl(shownUrl(tabId, tabPageUrl.get(tabId) ?? ""), derefByRun.get(runId), runId, surveyForms, byWorker()), ...(sh ? { sh: sh.host } : {}) },
                         live,
                         signal: abortCtl.signal,
                         ...(shellOffered ? { shell: true } : {}),
@@ -2158,7 +2172,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                     else if (askWhy?.policy !== undefined && !askedByPolicy(askWhy)) recordRunLog(runId, { subsystem: "policy", kind: "lapsed", reason: askWhy.cause, detail: { tool, policy: askWhy.policy, ...(tool === "fetch_url" ? { url: String((args as { url?: unknown }).url ?? "") } : {}) } });
                     // A worker tool's approval is granted to the run's state in this worker (worker-tools.ts), rebuilt here
                     // if an eviction took it, so the decision below has somewhere to put it.
-                    if (byWorker() && runsInWorker(p, tool)) await ensureLocalTools(runId, p, tabId, () => tabPageUrl.get(tabId) || p.pageUrl || "", pyMedia).catch(() => { /* nothing granted: fails closed */ });
+                    if (byWorker() && runsInWorker(p, tool)) await ensureLocalTools(runId, p, tabId, tabUrlNow, pyMedia).catch(() => { /* nothing granted: fails closed */ });
                     // A setting's card closes when the setting changes anywhere else first: the answer would be to a change
                     // the card no longer shows.
                     let stopWatch: (() => void) | undefined;
@@ -2353,7 +2367,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                 // the FETCH_URL handler still judges an as-you read against the sender's real frame URL, so a
                 // stale entry here can at worst ask for nothing or be refused there, never grant a read.
                 fetchIsCurrentPage: (url: string): boolean => {
-                    const here = tabPageUrl.get(tabId) ?? p.pageUrl;
+                    const here = shownUrl(tabId, tabPageUrl.get(tabId) ?? p.pageUrl ?? "") || undefined;
                     return !!here && isCurrentPage(url, here);
                 },
                 fetchOnPageOrigin,

@@ -15,6 +15,7 @@ import { ensureDebuggerAttached, releaseDebugger } from "./sw-cdp";
 import { incognitoEnableSteps } from "../util";
 import { noteAgentTab } from "./sw-start-approval";
 import { judgedFetch, prepareRenderGuard, MAX_HOPS, RedirectRefused, type HopJudge, type RenderGuard } from "./sw-redirects";
+import { PrivacyRefused, privacyRefusal, sessionCovered } from "./sw-privacy";
 
 // ---- Google Sheets CSV fetch (python_exec `sheet`) ----
 // Fetch the sheet's CSV export with the user's own cookies (credentials:"include"), so a
@@ -656,6 +657,8 @@ export const sheetHop: HopJudge = ({ to }) => {
 export async function fetchSheetCsv(url: string): Promise<{ csv: string; name: string | null }> {
     if (!url) throw new Error("No sheet URL.");
     if (!SHEET_URL_OK.test(url)) throw new Error("Refused: only Google Sheets CSV-export URLs can be fetched here.");
+    // Privacy mode, "all tabs" (gate 8): a Sheets read goes with the person's cookies.
+    if (await sessionCovered()) { privacyRefusal("session-fetch"); throw new PrivacyRefused("session-fetch"); }
     let res: Response;
     try { res = await judgedFetch(url, { credentials: "include" }, sheetHop); }
     catch (e: any) {

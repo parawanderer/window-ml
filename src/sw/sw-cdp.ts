@@ -7,6 +7,7 @@ import { clipOut } from "../dom/dom";
 import { isOwnUiId } from "../ids";
 import { OUTPUT_CEILING, ceilingNote, pageWorldResult, CONSOLE_FORWARDS } from "../agent/output-clip";
 import { noteRunMechanic } from "./sw-runs";
+import { coveredBy, onPrivacyChange, PRIVACY_REFUSAL, privacyRefusal, tabCovered } from "./sw-privacy";
 import { cdpClickPlan, cdpTypePlan } from "../input-dispatch";
 
 /** Is the `debugger` permission held? It's declared at INSTALL time (in `permissions`, not optional) —
@@ -47,6 +48,9 @@ export async function ensureDebuggerAttached(tabId: number): Promise<{ ok: true 
     // Every outcome here goes in the run's log (sw-run-log.ts). A model that reached for CDP and was refused
     // explains a step that otherwise reads as an inexplicable failure, and "the debugger is not granted" is a
     // thing only the person can fix — so it must be somewhere they can see it, not only in the tool's error.
+    // Privacy mode (PRIVACY_MODE.md, gate 2): first, so a covered tab is told apart from nothing else (a permission, a
+    // DevTools client already on it). Every CDP click, type, eval, screenshot and the CDP world attach here.
+    if (await tabCovered(tabId)) return { error: privacyRefusal("cdp", { tabId }) };
     debuggerUses.set(tabId, (debuggerUses.get(tabId) ?? 0) + 1);
     if (!(await hasDebuggerPermission())) {
         noteRunMechanic(tabId, { subsystem: "cdp", kind: "refused", level: "error", reason: "permission", detail: { tab: tabId } });
@@ -54,6 +58,7 @@ export async function ensureDebuggerAttached(tabId: number): Promise<{ ok: true 
     }
     if (attachedDebuggees.has(tabId)) return { ok: true };   // reusing a live attachment: the attach below is what is worth a line
     try {
+        releaseOnPrivacy();
         await chrome.debugger.attach({ tabId }, "1.3");
         attachedDebuggees.add(tabId);
         noteRunMechanic(tabId, { subsystem: "cdp", kind: "attached", detail: { tab: tabId } });
@@ -61,6 +66,7 @@ export async function ensureDebuggerAttached(tabId: number): Promise<{ ok: true 
     } catch (e) {
         const msg = (e as Error)?.message || String(e);
         if (/already attached/i.test(msg)) {   // a prior attach we didn't track / a race
+            releaseOnPrivacy();
             attachedDebuggees.add(tabId);
             noteRunMechanic(tabId, { subsystem: "cdp", kind: "attached", reason: "already", detail: { tab: tabId } });
             return { ok: true };
@@ -83,6 +89,16 @@ export function releaseDebugger(tabId: number): void {
     noteRunMechanic(tabId, { subsystem: "cdp", kind: "detached", detail: { tab: tabId } });
     try { void chrome.debugger.detach({ tabId }).catch(() => {}); } catch { /* already gone / tab closed */ }
 }
+// Turning privacy mode on lets go of every covered tab the debugger is on (gate 2): a command already queued on it fails,
+// and the next one is refused at the attach above. Registered at the first attach, not at module load: sw-privacy.ts
+// reaches this module through sw-runs.ts, so a call at load could run before sw-privacy.ts has its listener set.
+let releasesOnPrivacy = false;   // state: plumbing — whether the listener below is registered
+const releaseOnPrivacy = (): void => {
+    if (releasesOnPrivacy) return;
+    releasesOnPrivacy = true;
+    onPrivacyChange((s) => { for (const tabId of [...attachedDebuggees]) if (coveredBy(s, tabId)) releaseDebugger(tabId); });
+};
+
 /**
  * Release `tabId`'s debugger once `work` settles, or at `boundMs` at the latest: a turn's end that must first cancel its
  * exec tasks over the attachment (sw-exec-task.ts). If anything used the debugger meanwhile (a new turn on the tab), the
@@ -144,6 +160,8 @@ try { chrome.debugger.onDetach.addListener((source) => { if (source.tabId != nul
  *  `force`/pressure, `pointerType`, `button`/`buttons` per stage), and ALWAYS detaches. See docs/spec/CDP_CLICK.md. */
 export async function cdpClick(tabId: number, x: number, y: number): Promise<{ ok: true } | { error: string; needsPermission?: true }> {
     const at = await ensureDebuggerAttached(tabId);   // reuses a live attachment; attaches once per run (see the lifecycle above)
+    // Privacy mode's refusal is the fixed text alone: wrapped, it would send the model looking for a DevTools window.
+    if ("error" in at && at.error === PRIVACY_REFUSAL) return { error: at.error };
     if ("error" in at) return { error: `Couldn't attach the debugger to click a reserved element (${at.error}). Another debugger (DevTools?) may be attached to this tab.`, ...(at.needsPermission ? { needsPermission: true } : {}) };
     const target: chrome.debugger.Debuggee = { tabId };
     // The browser hit-tests the point with our UI on top, so it is hidden first: the act judge resolved the element
@@ -234,6 +252,8 @@ export async function mainWorldContext(tabId: number): Promise<number | undefine
  *  docs/spec/EXEC_STRICT_CSP.md. */
 export async function cdpEval(tabId: number, documentId: string, source: string, onStream?: (text: string, ts?: number) => void): Promise<{ ok: true; value: string; logs: string[]; dropped: number; text: string } | { error: string; needsPermission?: true; pageShaped?: true }> {
     const at = await ensureDebuggerAttached(tabId);   // reuses a live attachment; attach/detach is the dominant per-exec cost on a strict page
+    // Privacy mode's refusal is the fixed text alone: wrapped, it would send the model looking for a DevTools window.
+    if ("error" in at && at.error === PRIVACY_REFUSAL) return { error: at.error };
     if ("error" in at) return { error: `Couldn't attach the debugger to run exec (${at.error}). Another debugger (DevTools?) may be attached to this tab.`, ...(at.needsPermission ? { needsPermission: true } : {}) };
     // Held from the attach to the finally, so the idle timer cannot detach under a pending command (the context lookup
     // included); and the whole exec is awaited for at most CDP_EXEC_CAP_MS, which bounds the hold (nothing here can stop

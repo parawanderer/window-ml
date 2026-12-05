@@ -12,6 +12,7 @@
 
 import { visibleOrigins, askOrigins, presenceOf, originMatchPattern, originOf, type Presence } from "../site-access";
 import { readSiteLists } from "./sw-site-access";
+import { refuseIfCovered } from "./sw-privacy";
 
 /** The main-world files, in order: the closed-root capture first, so it records roots before window.ml claims its reader. */
 export /** The page-side tools of a run on a hidden page, for the content scripts' world (injected-isolated.ts). */
@@ -189,6 +190,10 @@ const toolDocs = new Map<string, Promise<void>>();   // state: plumbing
  * @throws when the extension may not script the tab or the document is gone
  */
 export function injectRunTools(tabId: number, documentId?: string): Promise<void> {
+    return refuseIfCovered("inject", tabId).then(() => injectRunToolsNow(tabId, documentId));
+}
+/** {@link injectRunTools} once privacy mode has let it through. */
+function injectRunToolsNow(tabId: number, documentId?: string): Promise<void> {
     // A document is given them once, and two adopts at once share one call: a second copy would attach the content
     // script's port to itself, orphaning a run the first was adopting. With no document id, only calls running together
     // share one, since there is nothing to remember the document by.
@@ -214,6 +219,8 @@ export function injectRunTools(tabId: number, documentId?: string): Promise<void
  * @throws when the extension may not script the tab or the document is gone
  */
 export async function injectForRun(tabId: number): Promise<void> {
+    // Privacy mode (PRIVACY_MODE.md, gate 5): nothing of a run's is put into a covered tab.
+    await refuseIfCovered("inject", tabId);
     const frame = await Promise.resolve(chrome.webNavigation?.getFrame?.({ tabId, frameId: 0 })).catch(() => null) as { documentId?: string; url?: string } | null;
     const documentId = frame?.documentId;
     // Only a document named by id gets the main-world scripts: a tab that navigated meanwhile is given nothing of the page's.
@@ -232,6 +239,8 @@ export async function injectForRun(tabId: number): Promise<void> {
  * @throws when the extension may not script the tab or the document is gone
  */
 export async function injectPageScripts(tabId: number, documentId?: string): Promise<void> {
+    // Privacy mode (PRIVACY_MODE.md, gate 5): nothing of a run's is put into a covered tab.
+    await refuseIfCovered("inject", tabId);
     // A document is given them once: a second injected.js would replace window.ml and, after the re-arm, take the content
     // script's port from the first, orphaning a run on it (a repeated PAGE_SCRIPT_MISSING, or one racing showInOpenTabs).
     if (documentId) {

@@ -15,6 +15,7 @@
 
 import { judgeCall, navigateFacts, policiesReady, speakable, brokenPhrase, type PolicyJudgement } from "./sw-policies";
 import { isNoTab } from "./no-tab";
+import { tabCovered } from "./sw-privacy";
 
 /** Why a run may not act on the page its tab holds: a policy denies it, or asks about it and the person has not answered. */
 export type ArrivalHold =
@@ -95,6 +96,9 @@ async function speak(runId: string, judge: Judge, url: string): Promise<void> {
 export function judgeTurnStart(tabId: number, runId: string, opts: { first: boolean; force: boolean }): Promise<void> {
     const prior = pending.get(tabId) ?? Promise.resolve();
     const next = prior.catch(() => {}).then(async () => {
+        // A covered tab (privacy mode, gate 6) is not judged: its URL would reach the model in an arrival's text, and
+        // every page call to it is refused anyway.
+        if (await tabCovered(tabId)) return;
         const url = (await Promise.resolve(chrome.tabs.get(tabId)).catch(() => undefined))?.url ?? "";
         if (opts.first && !opts.force && !spoke.has(runId)) { spoke.set(runId, url); return; }
         if (!opts.force && spoke.get(runId) === url) return;
@@ -148,6 +152,7 @@ export function watchBetweenTurns(tabId: number, runId: string): void {
  * @returns true when the page holds the run; false when it does not
  */
 export async function holdStands(tabId: number, runId: string): Promise<boolean> {
+    if (await tabCovered(tabId)) return holds.has(runId);   // privacy mode: not judged again on a covered tab's URL
     const url = (await Promise.resolve(chrome.tabs.get(tabId)).catch(() => undefined))?.url ?? "";
     if (!holds.has(runId) && spoke.get(runId) === url) return false;
     await policiesReady.catch(() => {});

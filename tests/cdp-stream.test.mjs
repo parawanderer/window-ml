@@ -15,6 +15,7 @@ function mockChrome({ onEval, permission = true } = {}) {
     let bound = null;
     const fire = (method, params, tabId = 7) => [...listeners].forEach(fn => fn({ tabId }, method, { executionContextId: 1, ...params, ...(params.name === "__mlCdpStream" && bound ? { name: bound } : {}) }));
     globalThis.chrome = {
+        storage: { local: { get: async () => ({}), set: async () => {} } },   // no privacy mode stored (sw-privacy.ts reads it; absent is off)
         permissions: { contains: async () => permission },
         webNavigation: { getFrame: async () => ({ documentId: "doc-7", frameId: 0 }) },   // the document the exec is pinned to
         debugger: {
