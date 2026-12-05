@@ -13,7 +13,7 @@ file has the detail; this table is the map. The rows of 2026-11-13 are in this f
 
 | Session | Thread | Holds today (2026-12-05 09:38Z) |
 | --- | --- | --- |
-| `[window-ml small-fixes]` | UI fixes, the scrubbers, privacy mode | #2260 (privacy mode, gates 1 to 9) repairing two fail-open races; then e3's rows and the review; then F1, page chats in their own namespace (ruling 173); then the mask's detail kind (ruling 134) |
+| `[window-ml small-fixes]` | the scrubbers, privacy mode, UI fixes | #2260 (privacy mode, gates 1 to 9) repairing two fail-open races; then e3's rows and the review; then F1, page chats in their own namespace (ruling 173); then the mask's detail kind (ruling 134) |
 | `[window-ml async]` | the three async modes, detached tasks | #2263 (exec mode 1) with reviews-2; then the cut-stream retry (rulings 166, 167); then the panel follow-up (ruling 170); then its queue (below) |
 | `window-ml-flaky-ci` | CI flakes, the merge tooling, the test queue | #2258 (PY_CANCEL) open; then the seeded generator; then the `merge-when-green --wait` hang |
 | `[window-ml move-run]` | moving a run between tabs, detach (D1 to D6) | #2262 (D2) with reviews-1; then the cut call, PR A (ruling 168); then the restart build, PR B (rulings 164, 165) |
@@ -3000,9 +3000,9 @@ version and reason when it pushes; the coordinator surfaced that reading to Shan
       never reaches a page; separated from the worker's own ids (the hash pattern, short-hash readers, the folder
       name, the pin key); no mapping without a grantable origin; a page chat resumed from the sidebar and by the page
       lands on one record; old raw-hash page chats become unreachable from the page, with an upgrade fixture; the
-      state registry, `docs/dev/state.md` and `docs/dev/site-access.md`. Owner small-fixes, after #2260 merges (about
-      a day, the lane's account); redteam-e3 writes the rows when the PR opens. session-store's spec keeps the row as
-      "finding, open" until the PR number exists.
+      state registry, `docs/dev/state.md` and `docs/dev/site-access.md`. Owner small-fixes. It starts once #2260
+      merges (about a day away, the lane's account); redteam-e3 writes the rows when the PR opens. session-store's
+      spec keeps the row as "finding, open" until the PR number exists.
     - 174 (CONFIRMED by Shane in the coordinator's session, 12-05 09:20Z, and 09:32Z: "Yes I want the pinned messages
       thing."). Pinned replies: a person pins a turn's final reply; the mark sits on the log as hash and sequence
       number; `ml.current.pins` is for exec only, with a ref pointer; only a person's action sets or clears a pin; a
