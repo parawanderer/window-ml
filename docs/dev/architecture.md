@@ -173,8 +173,9 @@ without a result after it**, and the model is never told a call ran when it may 
   call's START with `inFlight` (the call's tool name, never its arguments, and the step and seq its START was emitted
   under), and after each result is in the history (`pushToolResult`). Not on a DONE or a stream delta: the result is not
   in the history yet at either. The START write is the snapshot alone (the saved session's history does not change); the
-  others also write the saved session's history (`saveRunHistory`). Per call that adds two snapshot writes and one
-  history write.
+  others also write the saved session's history (`saveRunHistory`). Before, every emit that was not pending checkpointed
+  both, the DONE (which lacked the result) and each streamed-output chunk included. A step with text and one call now
+  writes three snapshots and two histories, against two and two plus two per streamed chunk.
 - **The step and seq a snapshot carries** are past every step and seq the turn has emitted so far (`reachedP`,
   sw-run-host.ts). With the turn-start bases, a resurrected turn numbered its steps over the cut turn's, and the reducer,
   which patches a row by seq, overwrote them.

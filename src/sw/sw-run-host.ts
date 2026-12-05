@@ -1343,11 +1343,7 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
             recordRunLog(runId, { subsystem: "routing", kind: "python-inside", reason: "in-dialect", detail: { tool: "python_exec" } });
             return { result: env.result || "", renderIn: env.renderIn, renderOut: env.renderOut, feedback: env.feedback, image: env.image, imageLabel: env.imageLabel, images: env.images, ...(env && workerEnvelopes.has(env as import("../contract").PageToolEnvelope) && typeof env.textValue === "string" ? { textValue: env.textValue, ...(typeof env.textChars === "number" ? { textChars: env.textChars } : {}) } : {}), ...(env && workerEnvelopes.has(env as import("../contract").PageToolEnvelope) && env.redactions?.length ? { redactions: env.redactions } : {}), ...(env && workerEnvelopes.has(env as import("../contract").PageToolEnvelope) && typeof env.cite === "string" && env.cite ? { cite: env.cite } : {}) };
         };
-        // The run's tool names as a snapshot keeps them (`inFlight`, cut-call.ts): through `forStored` once, here, so the
-        // checkpoint at a call's START stays synchronous and its write cannot land after the result's.
-        const storedNames = new Map<string, string>();
-        hydrateTasks(runId).catch(() => { /* an unreadable table starts empty */ }).then(async () => {
-            for (const t of toolMetas) if (typeof t?.name === "string") { try { storedNames.set(t.name, await forStored(t.name)); } catch { /* left out: no in-flight record for it */ } }
+        hydrateTasks(runId).catch(() => { /* an unreadable table starts empty */ }).then(() => {
             openTaskTable(); return runBackgroundAgent(
             { task: modelTask, systemPrompt: p.systemPrompt, pageContext: p.pageContext, tools: toolMetas, model: p.model, think: p.think, maxSteps: p.maxSteps, autoApprovePython: p.autoApprovePython, autoApproveSelfSource: p.autoApproveSelfSource, unattended: p.unattended, toolTokens: p.toolTokens, stream: p.stream, ...(p.origin ? { origin: p.origin } : {}), runId, seqBase, tokenStore: sessionTokens(runId), labelMatch: p.labelMatch, resumeMessages, images: p.images,
               // A resumed turn follows a PERSON (a follow-up, Continue, Retry) — except a run resurrected after the
@@ -2400,11 +2396,10 @@ function hostTurn(message: any, tabId: number, sendResponse: (r: any) => void, t
                 },
                 checkpoint: (messages, inFlight) => {
                     // At a call's START: the snapshot names the call the run is on (its tool's name, never its arguments) and
-                    // nothing else changes, so the saved session's history is not written again. A name the scrub did not
-                    // pass (an unknown tool, which never runs) records none.
+                    // nothing else changes, so the saved session's history is not written again. The name is the one the
+                    // history's call carries, unscrubbed as the snapshot's messages are, since the resume matches the two.
                     if (inFlight) {
-                        const tool = storedNames.get(inFlight.tool);
-                        if (tool !== undefined) persistRun(runId, { p: reachedP(), tabId, messages, sub: snapSub(), ...keptOnRebuild(runId), inFlight: { tool, step: stepBase + inFlight.step, seq: seqBase + inFlight.seq } });
+                        persistRun(runId, { p: reachedP(), tabId, messages, sub: snapSub(), ...keptOnRebuild(runId), inFlight: { tool: inFlight.tool, step: stepBase + inFlight.step, seq: seqBase + inFlight.seq } });
                         return;
                     }
                     persistRun(runId, { p: reachedP(), tabId, messages, sub: snapSub(), ...keptOnRebuild(runId) });   // durable resume snapshot per step
