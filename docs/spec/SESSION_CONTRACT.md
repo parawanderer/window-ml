@@ -130,6 +130,11 @@ Both are optional, and ABSENT MEANS UNKNOWN: no current page is "still on the pa
 `forkedFrom` is "not a fork, or not known", never "not a fork". An older client ignores both, and an older runtime
 never sends them.
 
+`pins` (proposed, PINNED_REPLIES.md, not built): the session's pinned replies, `{ seq, turn, pinnedTs, preview }` each,
+sorted by `seq`, absent when there are none; set only by `session.pinReply`. In the summary rather than read from
+events, so a client holding only the newest window still lists a pin on an older reply. Additive: an older client
+ignores it.
+
 `status` is one of `running`, `waiting` (on an approval), `done`, `error`, `cancelled`, `capped` (continuable), and
 `interrupted` (the runtime restarted under it).
 
@@ -224,6 +229,7 @@ runtime answers a type or option it does not offer with `unsupported`.
 | `sessions.search`: the same rows and paging, matching a query: an archived session by every word its events hold (FTS5), a live one by title, task and page title; `match.snippet` is plain text with the match in «guillemets» | view | | nothing |
 | `session.unarchive`: bring an archived session back into the live store, to be opened, resumed, pinned or deleted like any other; `session.resume` does it first on its own | drive | | nothing |
 | `session.pin`: keep a session whatever the caps and retention say, or stop; the row's `pinned` changes by `upsert`; bounded, `conflict` past it | drive | `persistence` | nothing |
+| `session.pinReply`: pin or unpin one final reply (`agent-result` or `chat-result`) by its event `seq`, `{ session, seq, pinned }`; only a person's surface (a principal of kind `local` or `device`), else `forbidden`; at most 64 per session, `conflict` past it; an archived session is `conflict`; answers `{ pins }` and the row's `pins` changes by `upsert` (PINNED_REPLIES.md). Proposed, not built | drive | `pinReplies` | nothing |
 | `approval.answer`: by the pending step's `seq`, and `ask` for a nested ask inside it (a step's `asks[]`); `persist`, `feedback` | approve | | `approval` → `SET_APPROVAL` → `resolveApproval` |
 | `chat.start` | drive | `chat` | nothing background-hosted |
 | `agent.start`: on a tab, a blank tab, or (reserved) headless | drive | `agent`, `tabs`, `headless` | `startRun` → the page → `START_RUN` |

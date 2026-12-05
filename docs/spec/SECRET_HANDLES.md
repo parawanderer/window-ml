@@ -1813,7 +1813,7 @@ keys included, and its bytes value by value; with `wire`, it reads ML_WIRE form 
 | a Python cell: a worker-built run's `python_exec`, a page's `ml.pythonExec` (a page script, or a page-built run's tool), the Python bench | the wire (`onMlCall` → `serveWireCall` → `answerOf`), and the offscreen document's read of a stored table |
 | a survey (the read-only dialect in the worker) | `workerReadonlyMl`: its members, `dereference` through `derefWhole`, a stored table's columns through `columnsFor` |
 | an approved `exec` in an isolated world | `iso-channel.ts`: `deref` (`wholeDerefFor`, `derefWhole`), `columns` (`readStoredColumns`), `settings`, `sh`, `fs` |
-| an approved `exec` in the page's main world | its pre-reads (`preReadsFor` with `whole` false: the resolver's preview) and `VALUE_COLUMNS` (`readStoredColumns`) |
+| an approved `exec` in the page's main world | its pre-reads (`preReadsFor` with `whole` false: the resolver's preview) and `VALUE_COLUMNS` (`readStoredColumns`); the page's own `window.ml`, which is not faked (a stated limit, Known limits below) |
 
 **Where the mask sits.** Each value is faked where it leaves the worker's hands, and the wire's answer is a catch-all
 behind those places.
@@ -1994,7 +1994,16 @@ reaches code unfaked:
   these columns are not searched, since the scrub matches text and such a cell is not text. A cell that prints one still
   crosses the output scrub, which matches its printed text.
 - An error's text. It crosses through `forPage`, not through the fake, and holds only what the worker or the code wrote.
+  In it a registered value reads as a bare `[REDACTED]` and a configured setting as its placeholder (`[server]`,
+  `[API key]`), while an answer carries the fake.
 - The live page, as stated above.
+- The page's own `window.ml`, in an approved `exec` of a worker-built run that runs in the page's main world (a pointer
+  named, `ml.current`, `ml.sh` or `ml.fs` send it to an isolated world instead). That world holds the page's
+  `window.ml`, and the router answers it as it answers the page, unfaked: `FETCH_URL` (`ml.fetch`), `FETCH_SHEET` (a
+  Sheet read by `ml.table`), `GET_CONFIG` (`ml.config`), `OLLAMA_PS` (`ml.ps`), `OLLAMA_INFO` (`ml.info`) and
+  `LIST_SERVER_TOOLS` (`ml.serverTools`). So such code that fetches a text holding a value reads the value, and a
+  transform of it reaches the model unmarked. Only its pre-reads and `VALUE_COLUMNS` are faked (the table above). A
+  stated limit, pinned by `tests/e2e/main-world-ml-unfaked.spec.mjs`.
 
 A value under 8 bytes reads as `*`.
 
@@ -2032,6 +2041,9 @@ resolves: the resolver's mask is an optional fourth argument.
   - 9 (guard) a cell cannot climb into the worker's JavaScript, so the mask is the only path to the value;
   - 10 the spec states the live-page limit, and a page's own exec still reads the live DOM unmasked;
   - 11 (stated limit) a page's own `ml.pythonExec` hoists a candidate list and learns which candidates are registered.
+- The main world's `window.ml` (stated limit, beside e4's 1h), in `tests/e2e/main-world-ml-unfaked.spec.mjs`: a
+  worker-built run's exec in the page's main world fetches a text holding a registered value with `window.ml.fetch`,
+  reads it unfaked, and its reversal reaches the model while the value itself does not; the spec names the six types.
 - e4's per-type rows in `tests/redteam-arrow-types.test.mjs`, one per Arrow type id, enumerated from the library:
   - every concrete class reports one of the base ids this table decides, and the ids this library can write are exactly
     the decided ones (no type 22 exists here, and a Union cannot enter a schema, so no cell can receive one);

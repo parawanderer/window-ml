@@ -116,8 +116,17 @@ offscreen document:
   not run late.
 - **Cancel is the interrupt first** (`interruptCell`, offscreen.ts): SIGINT into the cell's worker's buffer, and the
   worker killed after `PY_INTERRUPT_KILL_MS` (1 s) if it has not answered. The cancel says which (`pyCancelText`): names
-  kept, or the sandbox restarted and the names lost. A cancel that arrives before the cell started is done when it starts,
-  since the worker clears the buffer before each cell.
+  kept, or the sandbox restarted and the names lost. A kill also carries WHY the interrupt did not end the cell
+  (`CellCancelWhy`), read from the flag at kill time: `unread` (still 2 — a C call held the thread, so the
+  KeyboardInterrupt can only come when it returns), `kept-running` (read to 0 and the cell kept running — it caught
+  KeyboardInterrupt, or handles SIGINT itself, signalmodule.c:1898; the flag cannot tell those apart), or `no-channel`
+  (no SharedArrayBuffer, so the kill is the only cancel there is). The text names what the flag showed and does not
+  guess beyond it; an answer without a `why` names none. The channel's second slot tells the ending that looks like
+  `kept-running` apart from it: a run that ends with its SIGINT still pending clears the slot in `endInterrupt` and
+  notes the ending there first, so the kill timer finds nothing to kill, answers the cancel as ended, and lets the
+  result — already on its way — arrive. What that does not cover is the few synchronous JS lines between the cell's
+  last bytecode and `endInterrupt`'s read: a kill timer firing there still reads 2 and answers `unread`. A cancel
+  that arrives before the cell started is done when it starts, since the worker clears the buffer before each cell.
 - **Stop reaches an attached cell.** The run's abort interrupts it by the same `interruptCell`. Before this, nothing on
   the Python path read the abort and a runaway cell ran to its 15 s kill. Once detached, neither a Stop nor the
   turn's end touches the cell: the model cancels it with `task cancel`, and `endTasks` does at session release. The

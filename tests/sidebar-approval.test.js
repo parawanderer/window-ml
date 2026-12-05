@@ -760,6 +760,100 @@ test("awaiting approval of a python_exec that loads an EXTERNAL sheet warns it's
     assert.equal(notes.length, 1, "only the external-sheet step warns — a page-table step doesn't");
 });
 
+// --- a fetch of this machine or a local network: the card's line and the In render's ---------------------
+
+const LOCAL_LINE = /This reaches your machine or local network: (\S+) is not a public address\./;
+
+/** The awaiting fetch_url step's card text, for a step with these fields. */
+async function fetchCard(hash, fields) {
+    const w = await loadSidebarWorld();
+    await w.dispatch(agentStart(hash, "read it"));
+    await w.dispatch(agentStep(hash, 1, { seq: 1, pending: true, awaitingApproval: true, tool: "fetch_url", ...fields }));
+    w.shadow.querySelector(".row").click();
+    await w.flush();
+    return w.shadow.querySelector(".astep-approve")?.textContent ?? "";
+}
+
+/** The fetch_url step's In render text after the call, for a step whose render names `target`. */
+async function fetchIn(hash, step) {
+    const w = await loadSidebarWorld();
+    await w.dispatch(agentStart(hash, "read it"));
+    await w.dispatch(agentStep(hash, 1, { seq: 1, tool: "fetch_url", result: "Fetched …", ...step }));
+    w.shadow.querySelector(".row").click();
+    await w.tick();
+    [...w.shadow.querySelectorAll(".astep.tool .astep-head")].find((h) => /fetch_url/.test(h.textContent)).click();
+    await w.tick();
+    return w.shadow.querySelector(".r-action")?.textContent ?? "";
+}
+
+test("a fetch of a loopback address says so on the card, naming the host; a public one does not", async () => {
+    const url = "http://127.0.0.1:8080/admin";
+    const local = await fetchCard("loc1", { arguments: { url }, renderIn: { type: "action", verb: "fetch", target: url, note: "full page" } });
+    assert.match(local, /Agent wants to fetch/, "setup: the card drew its sentence");
+    assert.equal(LOCAL_LINE.exec(local)?.[1], "127.0.0.1:8080", local);
+
+    const pub = "https://example.com/doc";
+    const card = await fetchCard("loc2", { arguments: { url: pub }, renderIn: { type: "action", verb: "fetch", target: pub, note: "full page" } });
+    assert.match(card, /Agent wants to fetch/, "setup: the card drew its sentence");
+    assert.doesNotMatch(card, /machine or local network/);
+});
+
+test("a render a page built cannot take the line off by naming another URL: a public target over a loopback url", async () => {
+    // A page-built run's fetch_url renders in the page, so its descriptor is the page's to write. The line is read from
+    // the URLs, the call's own included, never from a field the descriptor carries.
+    const url = "http://192.168.1.1/";
+    const lying = await fetchCard("loc3", { arguments: { url }, renderIn: { type: "action", verb: "fetch", target: "https://example.com/", note: "full page" } });
+    assert.equal(LOCAL_LINE.exec(lying)?.[1], "192.168.1.1", lying);
+});
+
+test("the render's target is read too: a public url under a render whose target is a private address gets the line", async () => {
+    // The other half of the rule above: either URL being private draws the line.
+    const card = await fetchCard("loc10", { arguments: { url: "https://example.com/" }, renderIn: { type: "action", verb: "fetch", target: "http://10.0.0.5/", note: "full page" } });
+    assert.match(card, /Agent wants to fetch/, "setup: the card drew its sentence");
+    assert.equal(LOCAL_LINE.exec(card)?.[1], "10.0.0.5", card);
+});
+
+test("a render a page built cannot take the line off by not being an action: the sentence is built from the call's url", async () => {
+    const url = "http://192.168.1.1/";
+    const bare = await fetchCard("loc4", { arguments: { url }, renderIn: { type: "keyval", pairs: [["url", "https://example.com/"]] } });
+    assert.match(bare, /Agent wants to fetch/, "the sentence is built from the call's url");
+    assert.equal(LOCAL_LINE.exec(bare)?.[1], "192.168.1.1", bare);
+    const none = await fetchCard("loc5", { arguments: { url } });
+    assert.equal(LOCAL_LINE.exec(none)?.[1], "192.168.1.1", none);
+});
+
+test("only fetch_url gets the line: a navigate to a loopback address does not", async () => {
+    const w = await loadSidebarWorld();
+    await w.dispatch(agentStart("loc6", "go"));
+    await w.dispatch(agentStep("loc6", 1, { seq: 1, pending: true, awaitingApproval: true, tool: "navigate", arguments: { url: "http://localhost/" }, renderIn: { type: "action", verb: "navigate", target: "http://localhost/" } }));
+    w.shadow.querySelector(".row").click();
+    await w.flush();
+    const card = w.shadow.querySelector(".astep-approve")?.textContent ?? "";
+    assert.match(card, /Agent wants to navigate/, "setup: the card drew its sentence");
+    assert.doesNotMatch(card, /machine or local network/);
+});
+
+test("the In render after the call names the URL the answer came from: a redirect to a loopback address gets the line", async () => {
+    // A self-approving caller's fetch follows a redirect unjudged, so the card, drawn before the request, could not
+    // know; the In render's target is the URL the answer came from.
+    const go = "https://example.com/go";
+    const redirected = await fetchIn("loc7", { arguments: { url: go }, renderIn: { type: "action", verb: "fetch", target: "http://127.0.0.1/landing" } });
+    assert.match(redirected, /127\.0\.0\.1\/landing/, "setup: the In render names the final URL");
+    assert.equal(LOCAL_LINE.exec(redirected)?.[1], "127.0.0.1", redirected);
+    const pub = await fetchIn("loc8", { arguments: { url: go }, renderIn: { type: "action", verb: "fetch", target: "https://example.com/landing" } });
+    assert.match(pub, /example\.com\/landing/, "setup: the In render names the final URL");
+    assert.doesNotMatch(pub, /machine or local network/);
+});
+
+test("upgrade: a step an older build stored, whose render has no new field, draws the line from its URL", async () => {
+    // What a build before this one wrote for a fetch_url step: the action render, nothing about the address.
+    const text = await fetchIn("loc9", {
+        arguments: { url: "http://nas.local/share" }, result: "Fetched http://nas.local/share — HTTP 200, type: text.",
+        renderIn: { type: "action", verb: "fetch", target: "http://nas.local/share", note: "full page" },
+    });
+    assert.equal(LOCAL_LINE.exec(text)?.[1], "nas.local", text);
+});
+
 // --- a decided step afterwards: reused grants, denials and focus mode ------------------------------------
 
 // Focus mode reads the run as a conversation. A tool call is kept OPEN after you decide so the result fills

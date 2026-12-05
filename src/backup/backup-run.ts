@@ -52,7 +52,7 @@ export async function createBackup(deps: BackupDeps, o: { form: BackupForm; incl
     await deps.call("backupBegin");
     try {
         for (const row of await deps.liveRows()) {
-            const input: ArchiveInput = { summary: row.summary, events: await deps.readEvents(row.hash), history: await deps.readHistory(row.hash), split: row.split, bytes: row.bytes };
+            const input: ArchiveInput = { summary: row.summary, events: await deps.readEvents(row.hash), history: await deps.readHistory(row.hash), split: row.split, bytes: row.bytes, folder: row.folder ?? null };
             await deps.call("backupPut", { input });
         }
     } catch (e) {

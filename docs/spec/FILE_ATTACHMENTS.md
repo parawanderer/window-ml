@@ -1633,9 +1633,22 @@ coordinator the same day.
     records the name the host made. Past `-20` the mount fails: `No free folder name for this session under
     <workspace>/window-ml-files (tried <name> to <name>-20).` An existing directory is never adopted, never written
     into and never merged. The session's record, never the name, says which folder is a session's.
-  - A stated limit (2026-11-29): an archived session's record does not travel with it, so a session archived and then
-    restored makes `<name>-2` at its next mount, and the old folder stays, unadopted and unsynced, until the archive
-    carries the record.
+  - The record travels with the session (2026-12-05): moving a session to the archive, a month file and a backup
+    carry its `{ root, name }`, and bringing it back restores it, so its next mount finds the same folder. A record
+    read back from the archive, a month file or a backup is taken only when it could be this session's own
+    (`folderRecordFits`): an absolute root with no control characters, and a name of the host's form that ends in this
+    session's six-character id part, or in that part and a suffix `-2` to `-20`. One folder, one session: such a
+    record is also refused when another session this browser holds (in the live store, or in the archive under another
+    id) already records the same root and name, and the session then makes its own next name. Six characters cannot
+    say whose a folder is, so a file can choose an id that shares them with a session the person has; this rule is what
+    keeps that file from mounting the other session's folder, and two honest sessions that share the six characters
+    keep theirs, which have different names. Stated limits:
+    - a session archived by an earlier version has no record, so it makes `<name>-2` at its next mount and the old
+      folder stays, unadopted and unsynced;
+    - a crafted file can still name a folder whose session this browser does not hold: one deleted here whose folder was
+      left on disk, or one that exists only on another machine or in another profile. Closing that needs the folder
+      itself to say whose it is (a marker the host writes and checks, holding the full id), which is a host requirement
+      not yet built.
   - A folder the person renamed or moved in Finder is lost to its session: the next mount finds no folder by the
     recorded name and makes a new one, and the panel says `This session's folder 2026-11-20-q3-sales-7c41e2 is gone from
     ~/git/proj/window-ml-files; a new one was made.` The browser copy keeps working. Until `mount`'s answer carries the

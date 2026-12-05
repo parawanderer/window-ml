@@ -11,7 +11,7 @@ import { fakeNativeHost } from "./fake-native-host.mjs";
 const require = createRequire(import.meta.url);
 const { loadBackground } = require("./helpers");
 const T = { timeout: 30000 };
-const HOST = "com.parawanderer.window_ml_host";
+const HOST = "dev.wander.window_ml_host";
 const PAGE = Object.freeze({ id: "test", url: "chrome-extension://test/sidebar.html" });
 const base = { chatUrl: "http://host/api/chat/completions", apiKey: "sk-test", model: "m", apiFormat: "openai", ocrModel: "" };
 const ON = { shellEnabled: true, shellRoots: ["/w/proj"] };
