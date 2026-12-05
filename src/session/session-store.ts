@@ -533,14 +533,17 @@ export class SessionStore {
      * Put a whole session back: an archived one brought back to be opened. Its row, every event and its history, as
      * one write. Retention and the budget measure it from `touchedTs`, not its last activity: a session someone just
      * brought back must not be archived again by the next sweep. Nothing happens when the store already holds it.
+     * @param folder the session's own folder as the archive kept it, so its next mount finds that folder again
      */
-    async restoreSession(summary: SessionSummary, events: MlDebugEvent[], history: SessionHistory | null, touchedTs: number): Promise<void> {
+    async restoreSession(summary: SessionSummary, events: MlDebugEvent[], history: SessionHistory | null, touchedTs: number, folder?: { root: string; name: string } | null): Promise<void> {
         await this.open();
         const hash = summary.id.hash;
         if (this.rows.has(hash)) return;
-        this.rows.set(hash, { hash, summary: { ...summary, saved: true }, lastTs: touchedTs, createdTs: summary.createdTs ?? touchedTs, bytes: 0, count: 0 });
+        this.rows.set(hash, { hash, summary: { ...summary, saved: true }, lastTs: touchedTs, createdTs: summary.createdTs ?? touchedTs, bytes: 0, count: 0,
+            ...(folder ? { folder: { root: folder.root, name: folder.name } } : {}) });
         this.pending.set(hash, [...events]);
-        if (history) { this.queuedHistory.set(hash, history); this.dirty.add(hash); }
+        if (history || folder) this.dirty.add(hash);
+        if (history) this.queuedHistory.set(hash, history);
         await this.flush();
     }
 

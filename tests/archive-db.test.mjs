@@ -184,3 +184,94 @@ test("pos is the HISTORY position, so a window says where it begins", async () =
     assert.deepEqual(back.positions, [820, 821], "the positions come back as given");
     assert.deepEqual(back.events, tail, "and the events are still in order");
 });
+
+// --- a session's own folder on disk: archived with it, carried by month files, handed back only when it is this session's ---
+
+import { withAttachedBytes } from "../src/archive/db.ts";
+
+/** A folder name this session's id makes (session-folder.ts `folderBaseName`), under a workspace. */
+const folderFor = (hash, suffix = "") => ({ root: "/Users/p/git/proj", name: `2026-09-10-q3-${hash.slice(0, 6)}${suffix}` });
+const putWith = async (db, hash, lastTs, folder) => writeSession(db, await prepareSession({ summary: summary(hash, lastTs), events: events(hash), history: null, bytes: 999, folder }), 5000);
+
+test("a session's folder goes into the archive with it and reads back; a rewrite with none clears it; a remove drops it", async () => {
+    const db = fresh();
+    await putWith(db, "f01d0001", SEPT, folderFor("f01d0001", "-3"));
+    assert.deepEqual(readArchived(db, "f01d0001").folder, folderFor("f01d0001", "-3"));
+    await put(db, "f01d0002", SEPT);
+    assert.equal(readArchived(db, "f01d0002").folder, null, "a session with no folder reads back with none");
+
+    await putWith(db, "f01d0001", SEPT, null);
+    assert.equal(readArchived(db, "f01d0001").folder, null, "archived again with no folder: the old record is not kept");
+    await putWith(db, "f01d0001", SEPT, folderFor("f01d0001"));
+    removeArchived(db, "f01d0001");
+    assert.equal(db.selectValue("SELECT count(*) FROM session_folder"), 0, "a remove leaves no folder row behind");
+});
+
+test("GAIN blocked — a record that is not this session's is neither written nor read back", async () => {
+    const db = fresh();
+    await putWith(db, "f01d0003", SEPT, folderFor("9f00aa00"));
+    assert.equal(db.selectValue("SELECT count(*) FROM session_folder"), 0, "another session's folder is not written");
+    // One already in the table (an archive written by a build that did not check) is not handed back either.
+    await put(db, "f01d0004", SEPT);
+    db.exec({ sql: "INSERT INTO session_folder(hash, root, name) VALUES (?, ?, ?)", bind: ["f01d0004", "/Users/p/git/proj", "2026-09-10-q3-9f00aa"] });
+    assert.equal(readArchived(db, "f01d0004").folder, null);
+});
+
+test("a month file carries each session's folder, and a fresh profile importing it gets them back", async () => {
+    const db = fresh();
+    await putWith(db, "f01d0005", SEPT, folderFor("f01d0005"));
+    await put(db, "f01d0006", SEPT);
+    await putWith(db, "f01d0007", OCT, folderFor("f01d0007", "-2"));
+    const restored = fresh();
+    importBytes(sqlite3, restored.raw, exportMonth(sqlite3, db.raw, "2026-09").bytes);
+    assert.deepEqual(readArchived(restored, "f01d0005").folder, folderFor("f01d0005"));
+    assert.equal(readArchived(restored, "f01d0006").folder, null);
+    assert.equal(restored.selectValue("SELECT count(*) FROM session_folder"), 1, "only the month's own sessions' folders");
+    importBytes(sqlite3, restored.raw, exportMonth(sqlite3, db.raw, "2026-10").bytes);
+    assert.deepEqual(readArchived(restored, "f01d0007").folder, folderFor("f01d0007", "-2"));
+});
+
+test("UPGRADE: a month file an older build wrote (no session_folder table) imports as before, its sessions with no folder", async () => {
+    // The file as an older build writes it: the same tables, minus this one.
+    const old = fresh();
+    await put(old, "f01d0008", SEPT);
+    old.exec("DROP TABLE session_folder");
+    const bytes = sqlite3.capi.sqlite3_js_db_export(old.raw.pointer);
+    const db = fresh();
+    assert.equal(importBytes(sqlite3, db.raw, bytes), 1);
+    const back = readArchived(db, "f01d0008");
+    assert.deepEqual(back.events, events("f01d0008"));
+    assert.equal(back.folder, null);
+});
+
+test("UPGRADE: a month file this build writes keeps the sessions table an older build copies with SELECT *", async () => {
+    // An older build copies a file's rows with `INSERT INTO main.sessions SELECT *`: a column added here would make
+    // every file this build writes unreadable there. The folder lives in its own table, which that build never names.
+    const db = fresh();
+    await putWith(db, "f01d0009", SEPT, folderFor("f01d0009"));
+    const cols = withAttachedBytes(sqlite3, db.raw, exportMonth(sqlite3, db.raw, "2026-09").bytes, (d, s) => d.selectValues(`SELECT name FROM pragma_table_info('sessions', '${s}')`));
+    assert.deepEqual(cols, ["hash", "runtime", "kind", "title", "task", "model", "created_ts", "last_ts", "archived_ts", "events", "bytes", "pinned", "summary", "history", "split"]);
+    assert.equal(ARCHIVE_SCHEMA, 1, "the schema number an older build accepts");
+});
+
+test("GAIN blocked — a month file's folder rows are taken only for sessions it brings in, and read back only when they fit", async () => {
+    const src = fresh();
+    await putWith(src, "f01d000a", SEPT, folderFor("f01d000a"));
+    await put(src, "f01d000b", SEPT);
+    await put(src, "f01d000c", SEPT);
+    await put(src, "f01d000d", SEPT);
+    // A file edited by hand or by something else: a folder naming another session's, a path escape, a blob for a
+    // path, and a row for a session the file does not hold.
+    src.exec({ sql: "INSERT INTO session_folder(hash, root, name) VALUES (?, ?, ?)", bind: ["f01d000b", "/Users/p/git/proj", "2026-09-10-q3-f01d00a0"] });
+    src.exec({ sql: "INSERT INTO session_folder(hash, root, name) VALUES (?, ?, ?)", bind: ["f01d000c", "/Users/p/git/proj", "../../f01d00"] });
+    src.exec({ sql: "INSERT INTO session_folder(hash, root, name) VALUES (?, ?, ?)", bind: ["f01d000d", new Uint8Array([47, 120]), "2026-09-10-f01d00"] });
+    src.exec({ sql: "INSERT INTO session_folder(hash, root, name) VALUES (?, ?, ?)", bind: ["f01d00ee", "/Users/p/git/proj", "2026-09-10-f01d00"] });
+    const bytes = sqlite3.capi.sqlite3_js_db_export(src.raw.pointer);
+
+    const db = fresh();
+    await putWith(db, "f01d000a", SEPT, folderFor("f01d000a", "-4"));   // already held here: the file's copy is not taken
+    importBytes(sqlite3, db.raw, bytes);
+    assert.deepEqual(readArchived(db, "f01d000a").folder, folderFor("f01d000a", "-4"));
+    for (const h of ["f01d000b", "f01d000c", "f01d000d"]) assert.equal(readArchived(db, h).folder, null, h);
+    assert.equal(db.selectValue("SELECT count(*) FROM session_folder WHERE hash = 'f01d00ee'"), 0, "no row for a session that did not come in");
+});

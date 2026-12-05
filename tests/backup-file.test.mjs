@@ -135,6 +135,18 @@ test("bytes that are not an archive, and an archive from a newer schema, are ref
     assert.equal(target.db.selectValue("SELECT count(*) FROM pragma_database_list"), 1, "main only: the failed attach was detached");
 });
 
+test("a backup carries a live session's own folder, and restoring it into a fresh archive brings the folder back", async () => {
+    const folder = { root: "/Users/p/git/proj", name: "2026-10-01-q3-f01d00-2" };
+    const build = beginBackup(sqlite3, exported(archive()));
+    await addSession(build, { ...input("f01d0042", Date.UTC(2026, 9, 1)), folder });
+    await addSession(build, input("f01d0043", Date.UTC(2026, 9, 1)));
+    const made = finishBackup(sqlite3, build, '{"format":"wml-settings"}', new Date("2026-10-23T12:00:00Z"));
+    const target = archive();
+    assert.equal(importBytes(sqlite3, target.raw, made.bytes), 2);
+    assert.deepEqual(readArchived(target.db, "f01d0042").folder, folder);
+    assert.equal(readArchived(target.db, "f01d0043").folder, null);
+});
+
 // --- the three forms ---
 
 test("every form opens back to the same SQLite bytes; the encrypted one with the install's keyring or either secret", async () => {

@@ -1514,9 +1514,14 @@ coordinator the same day.
     records the name the host made. Past `-20` the mount fails: `No free folder name for this session under
     <workspace>/window-ml-files (tried <name> to <name>-20).` An existing directory is never adopted, never written
     into and never merged. The session's record, never the name, says which folder is a session's.
-  - A stated limit (2026-11-29): an archived session's record does not travel with it, so a session archived and then
-    restored makes `<name>-2` at its next mount, and the old folder stays, unadopted and unsynced, until the archive
-    carries the record.
+  - The record travels with the session (2026-12-05): moving a session to the archive, a month file and a backup
+    carry its `{ root, name }`, and bringing it back restores it, so its next mount finds the same folder. A record
+    read back from the archive, a month file or a backup is taken only when it could be this session's own
+    (`folderRecordFits`): an absolute root with no control characters, and a name of the host's form that ends in this
+    session's six-character id part, or in that part and a suffix `-2` to `-20`. A file edited to name another
+    session's folder is not trusted to mount it; such a record is dropped and the session makes a new folder. A stated
+    limit: a session archived by an earlier version has no record, so it makes `<name>-2` at its next mount and the
+    old folder stays, unadopted and unsynced.
   - A folder the person renamed or moved in Finder is lost to its session: the next mount finds no folder by the
     recorded name and makes a new one, and the panel says `This session's folder 2026-11-20-q3-sales-7c41e2 is gone from
     ~/git/proj/window-ml-files; a new one was made.` The browser copy keeps working. Until `mount`'s answer carries the
