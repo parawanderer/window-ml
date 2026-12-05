@@ -4,7 +4,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { folderSlug, folderId6, folderBaseName, folderRecordFits, mountSessionFolder, sessionFolders, hostMakesSessionFolders, FOLDER_KEY, FOLDER_SUFFIX_MAX } from "../src/shell/session-folder.ts";
+import { folderSlug, folderBaseName, mountSessionFolder, sessionFolders, hostMakesSessionFolders, FOLDER_KEY } from "../src/shell/session-folder.ts";
+import { folderId6, folderRecordFits, FOLDER_SUFFIX_MAX } from "../src/archive/folder-record.ts";
 import { HostError } from "../src/shell/host-protocol.ts";
 import { SessionStore } from "../src/session/session-store.ts";
 

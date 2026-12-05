@@ -52,7 +52,7 @@ import { attentionCodes, recomputeAttention, refreshBackendAttention, watchAtten
 import { appendSnapshot, measureEvents, summarizeStore, type StorageReport, type StorageSnapshot, type StoreBytes } from "../session/session-storage-stats";
 import { captureOwnTab, NOT_SHOWING } from "./sw-capture";
 import { shellCapabilities, refreshShell, onShellStatus, hostMissing, hostIsOutdated, SHELL_KEYS } from "./sw-shell";
-import { folderRecordFits, type SessionFolder } from "../shell/session-folder";
+import { folderRecordFits, type SessionFolder } from "../archive/folder-record";
 import { keptEvent } from "./sw-asks";
 import { onRegistryChanged } from "./sw-secret-registry";
 

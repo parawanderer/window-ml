@@ -13,7 +13,7 @@ import type { MlDebugEvent } from "../contract/contract-debug";
 import type { SessionSummary } from "../session/session-host";
 import type { SessionHistory } from "../session/session-store";
 import type { SessionBytes } from "../session/session-storage-stats";
-import { folderRecordFits, type SessionFolder } from "../shell/session-folder";
+import { folderRecordFits, type SessionFolder } from "./folder-record";
 
 /** A value SQLite will store or hand back. */
 export type SqlValue = string | number | null | Uint8Array;

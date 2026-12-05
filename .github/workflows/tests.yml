@@ -133,10 +133,11 @@ jobs:
             echo "Nothing the host gate could notice changed, so \`host\` was skipped." >> "$GITHUB_STEP_SUMMARY"
           fi
           # WHAT THE PHONE'S JS BUNDLE IS BUILT FROM: `mobile/` plus the folders Metro watches (mobile/metro.config.js:
-          # src/native, src/pairing, src/chat) — a change outside those cannot alter the bundle. This drives
-          # `mobile-bundle`, which is about a minute, so it is generous in the same direction as the filters above.
+          # src/native, src/pairing, src/chat, src/archive, src/contract; tests/mobile-imports.test.mjs holds this list and
+          # that one equal) — a change outside those cannot alter the bundle. This drives `mobile-bundle`, which is about a
+          # minute, so it is generous in the same direction as the filters above.
           if [ "${{ github.ref }}" = "refs/heads/main" ] \
-             || echo "$files" | grep -qE '^(mobile/|src/(native|pairing|chat)/|package(-lock)?\.json|build-web\.mjs|\.github/workflows/tests\.yml)'; then
+             || echo "$files" | grep -qE '^(mobile/|src/(native|pairing|chat|archive|contract)/|package(-lock)?\.json|build-web\.mjs|\.github/workflows/tests\.yml)'; then
             echo "phone=true" >> "$GITHUB_OUTPUT"
           else
             echo "phone=false" >> "$GITHUB_OUTPUT"

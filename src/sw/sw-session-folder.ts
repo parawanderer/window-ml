@@ -4,7 +4,8 @@
 // Nothing a page sends reaches here: the one caller is the worker's own mount of a workspace.
 
 import type { HostClient, HostHello } from "../shell/host-protocol";
-import { sessionFolders, type SessionFolder, type SessionFolderMount } from "../shell/session-folder";
+import { sessionFolders, type SessionFolderMount } from "../shell/session-folder";
+import type { SessionFolder } from "../archive/folder-record";
 import { defineState } from "../state-registry";
 import { recordRunLog } from "./sw-run-log";
 import { forModel } from "./sw-scrub";
