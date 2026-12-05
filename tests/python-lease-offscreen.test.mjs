@@ -181,7 +181,11 @@ test("a cell that ended at the bound without taking the interrupt is not killed:
     assert.equal(Atomics.load(w.flag, 0), 2, "SIGINT written into the cell's worker");
     Atomics.store(w.flag, 1, 1);   // `endInterrupt`: the run ended with that stop never taken
     Atomics.store(w.flag, 0, 0);
-    assert.deepEqual(await cancel, { how: "ended" }, "the cell had ended; there was nothing to kill");
+    // Bounded: a kill timer that never answers must fail this row, not hold the file to its timeout (a mutant that
+    // returns on "ended" without resolving the cancel showed as the 3000 s file timeout before this bound).
+    const late = sleep(PY_INTERRUPT_KILL_MS + 2000).then(() => { throw new Error("the kill timer never answered the cancel"); });
+    late.catch(() => { /* the cancel won: nothing to report */ });
+    assert.deepEqual(await Promise.race([cancel, late]), { how: "ended" }, "the cell had ended; there was nothing to kill");
     assert.equal(w.terminated, false, "the result on its way is not thrown away");
     w.reply({ id: post.id, ok: true, stdout: "finished\n" });
     const a = await answer;

@@ -118,7 +118,9 @@ let shim = null;
 const posted = [];
 let handler = null;
 let nextId = 1;
-const flag = new Int32Array(new SharedArrayBuffer(4));
+// Two Int32 slots, as the offscreen document builds it: [0] the SIGINT, [1] the note `endInterrupt` leaves when a run
+// ends with that SIGINT still pending. The writer thread writes slot 0 from another realm.
+const flag = new Int32Array(new SharedArrayBuffer(8));
 // Set by the `postMessage` hook when a streamed chunk carries `BEACON` — synchronously, at print time, on this
 // thread. The writer thread polls it; `cell`'s own poll cannot, a WASM loop freezes it for the whole script.
 const beaconFlag = new Int32Array(new SharedArrayBuffer(4));
@@ -131,6 +133,15 @@ const realAtomicsStore = Atomics.store;
 Atomics.store = (arr, idx, val) => {
     if (arr === flag && idx === 0 && val === 0) PROGRESS[P.wipes] += 1;
     return realAtomicsStore(arr, idx, val);
+};
+// A stop written at `endInterrupt`'s own read of the channel — after the cell's last bytecode — for the ending-note
+// rows: the worker loads the channel there and nowhere else (`python-worker.ts`). Armed by a row, spent on the first
+// slot-0 load this realm makes while it is armed, so the row's own assertions cannot spend it.
+let stopAtEndRead = 0;
+const realAtomicsLoad = Atomics.load;
+Atomics.load = (arr, idx) => {
+    if (stopAtEndRead && arr === flag && idx === 0) { stopAtEndRead = 0; realAtomicsStore(arr, idx, 2); }
+    return realAtomicsLoad(arr, idx);
 };
 
 /**
@@ -306,6 +317,27 @@ test("the writer writes nothing before the beacon, the stop once at it, and noth
     Atomics.store(flag, 0, 0);
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(Atomics.load(flag, 0), 0, "done() stopped the writer");
+});
+
+// --- the ending note: a run that ends with its SIGINT still pending says so in the second slot ---
+
+test("a run that ends with its stop still pending notes it in the second slot before clearing the first", async () => {
+    Atomics.store(flag, 0, 0);
+    Atomics.store(flag, 1, 0);
+    stopAtEndRead = 1;
+    let r;
+    try { r = await cell("kept_end = 7"); } finally { stopAtEndRead = 0; }
+    assert.equal(Atomics.load(flag, 1), 1, "the ending is noted where the offscreen kill timer reads it");
+    assert.equal(Atomics.load(flag, 0), 0, "and the pending SIGINT is cleared, so no later Python entry takes it");
+    assert.equal(r.ok, true, `the cell's own result is kept, not failed as killed: ${JSON.stringify(r).slice(0, 300)}`);
+});
+
+test("a run that ends with no stop leaves the second slot clear", async () => {
+    Atomics.store(flag, 0, 0);
+    Atomics.store(flag, 1, 0);
+    const r = await cell("kept_note = 8");
+    assert.equal(r.ok, true);
+    assert.equal(Atomics.load(flag, 1), 0, "no ending note without a pending interrupt to explain");
 });
 
 // --- the backstop: a script the stop never ends fails loud, killing the process ---
