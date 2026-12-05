@@ -8,7 +8,7 @@
 import type { NeutralMessage } from "../contract/contract-chat";
 import { MAX_CONTINUE_STEPS } from "../agent/step-budget";
 import { AGENT_START_PAGE } from "../contract/contract-config";
-import type { MlDebugEvent } from "../contract/contract-debug";
+import type { MlDebugEvent, SessionResumedPython } from "../contract/contract-debug";
 import { imagesRefusal, type PromptOrigin, type SentFile } from "../contract/contract-run";
 import { FilesRefused, checkFilesField, type FileTarget } from "../attached-files";
 import { TurnUnreadable } from "../secret-registry";
@@ -162,9 +162,16 @@ export interface CommandDeps {
      * Hand a saved run back to this worker with NO tab (`AgentTarget` `detached`, TABLESS_RUN.md step 4): held as a closed
      * tab leaves a run, its next message a turn with no page. `"held"` when the worker holds it so now, or already did;
      * `"on-tab"` when it holds it on an open tab. Absent where the runtime offers none (`capabilities.detachedResume`).
-     * `fromUrl`: the page it was last on, which the model's note names (the payload's `pageUrl` when absent).
+     * `fromUrl`: the page it was last on, which the model's note names (the payload's `pageUrl` when absent). `python`:
+     * what {@link CommandDeps.pythonState} answered for the run, asked once for the note and the divider alike.
      */
-    resumeDetached?(hash: string, history: SessionHistory, fromUrl?: string): Promise<"held" | "on-tab" | "none">;
+    resumeDetached?(hash: string, history: SessionHistory, fromUrl?: string, python?: SessionResumedPython): Promise<"held" | "on-tab" | "none">;
+    /**
+     * What a resumed run's Python namespace kept, for its divider (`DebugSessionResumed.python`): asked of the offscreen
+     * document and the session's drop record, names through the scrub. Undefined when the run does not offer
+     * `python_exec`. Absent where the runtime has no Python.
+     */
+    pythonState?(hash: string, history: SessionHistory): Promise<SessionResumedPython | undefined>;
     /**
      * Detach a run this worker holds on an open tab, the tab left open (`AgentTarget` `detached` with `fromTab`,
      * TABLESS_RUN.md "As built, part 5"): `"detached"` once it has no tab (or had none), `"not-held"` when the worker
@@ -174,7 +181,7 @@ export interface CommandDeps {
     detachFromTab?(hash: string): Promise<"detached" | "not-held" | { refused: string }>;
     /** note in the session's own transcript that it has been picked up on another page, or with none (`url` and `tabId`
      *  absent) */
-    noteResumed(hash: string, tabId: number | undefined, note: { id: string; url?: string; fromUrl?: string; afterMs: number; dropped: string[]; kept?: string[] }): void;
+    noteResumed(hash: string, tabId: number | undefined, note: { id: string; url?: string; fromUrl?: string; afterMs: number; dropped: string[]; kept?: string[]; python?: SessionResumedPython }): void;
     /** start a run on a tab, assembled in the worker (`startUserRun`), never by the page it acts on; resolves with how it started */
     /** `error`: why nothing started, in words the person can act on */
     startAgent(tabId: number, opts: { task: string; images?: string[]; files?: SentFile[]; model?: string; maxSteps?: number; vision?: true; stream?: true; asIs?: string[] }, origin?: PromptOrigin): Promise<{ outcome: PageOutcome | "started"; hash?: string; error?: string }>;
@@ -380,8 +387,9 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
      * @param summary its row as it was before the resume, for the page it left and how long it sat
      * @param tabId the tab it is on now; absent for a resume with no tab
      * @param url the page it is on now; absent for a resume with no tab
+     * @param python what its Python namespace kept (`deps.pythonState`); absent when the run has none
      */
-    const noteResume = (hash: string, summary: SessionSummary, tabId?: number, url?: string): void => {
+    const noteResume = (hash: string, summary: SessionSummary, tabId?: number, url?: string, python?: SessionResumedPython): void => {
         const at = deps.now();
         const kept = deps.runPolicyLabels?.(hash) ?? [];
         // An archive took its run policies (POLICIES.md, "Scopes"): said here, never silent.
@@ -396,6 +404,7 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
             afterMs: Math.max(0, at - summary.lastTs),
             dropped,
             ...(kept.length ? { kept } : {}),
+            ...(python ? { python } : {}),
         });
     };
 
@@ -595,10 +604,11 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
                 if (!deps.resumeDetached) return fail("unsupported", "this runtime cannot resume a session with no tab");
                 // The page it was last on is the row's, as the divider says (`noteResume`): the payload's `pageUrl` is the
                 // page it STARTED on, and a resume of a saved session onto a tab does not move it.
-                const held = await deps.resumeDetached(s.id.hash, resumed, summary.page?.url);
+                const python = await deps.pythonState?.(s.id.hash, resumed).catch(() => undefined);
+                const held = await deps.resumeDetached(s.id.hash, resumed, summary.page?.url, python);
                 if (held === "on-tab") return fail("conflict", "that session is on a tab; bring it to another tab instead");
                 if (held !== "held") return fail("failed", "this browser could not hold that session with no tab");
-                noteResume(s.id.hash, summary);
+                noteResume(s.id.hash, summary, undefined, undefined, python);
                 if (c.maxSteps != null) {
                     const carried = await viaPage(s.id.hash, "continue", { maxSteps: c.maxSteps });
                     if (typeof carried !== "string") return carried;
@@ -619,7 +629,7 @@ export function createCommandHandler(deps: CommandDeps): (command: Command, from
             }
             // Only once the page holds it: a note about a resume that did not happen would be a lie in the place a
             // reader trusts (the divider and the exports; the model does not read the note).
-            noteResume(s.id.hash, summary, t.tabId, t.url);
+            noteResume(s.id.hash, summary, t.tabId, t.url, await deps.pythonState?.(s.id.hash, resumed).catch(() => undefined));
             // AND CARRY IT ON, when a budget said to. The page holds the run again by here, so this is the ordinary
             // continue — the same call the button makes, made for you. A refusal after the adopt is reported as
             // itself: the run IS back on a page, which is half of what was asked for and not worth undoing, and a

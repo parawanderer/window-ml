@@ -137,6 +137,9 @@ export interface RuntimeCapabilities {
      *  open (docs/spec/TABLESS_RUN.md, "As built, part 5"). Absent means no, and a client offers no "No tab" row for a
      *  run on a tab. */
     detachTab?: boolean;
+    /** Minutes a run with no tab is held before its Python names and saved values are let go (the extension's
+     *  `closedRunGraceMin`); `0` means at once. Absent means not reported, and a client words its "No tab" tip without a figure. */
+    releaseGraceMin?: number;
     /** RESERVED: `agent.start` with a headless target. False on every runtime today. */
     headless?: boolean;
     /** RESERVED: accepts `agent.start` with `lineage` (a subagent started by another agent). False today. */

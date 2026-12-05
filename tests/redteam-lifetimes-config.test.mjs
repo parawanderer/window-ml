@@ -26,6 +26,7 @@ const require = createRequire(import.meta.url);
 const { jsonResponse, loadBackground } = require("./helpers");
 const { publicConfig, DEFAULT_CONFIG } = await import("../src/contract/contract-config.ts");
 const { assembleRun } = await import("../src/agent/run-assembly.ts");
+const { EXEC_DETACHED_MAX_MS } = await import("../src/agent/exec-lease.ts");
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const T = { timeout: 60000 };
@@ -123,13 +124,17 @@ test("RED TEAM: a worker's own config composes a prompt with the two figures and
     const { systemPrompt } = await assembleRun(ml, "t", { tools: [], navigate: false });
     assert.match(systemPrompt, /after 3 min idle between turns/, "the person's idle figure is not in the prompt");
     assert.match(systemPrompt, /to its end or 5 min\./, "the person's cap is not in the prompt");
+    // Exec's cap is a fixed constant, not a setting: its figure is read from EXEC_DETACHED_MAX_MS, as prompts.ts does, so
+    // changing the constant changes this row with it.
+    assert.match(systemPrompt, new RegExp(`An exec task: until you answer, the page changes, or ${EXEC_DETACHED_MAX_MS / 60_000} min\\.`), "the exec's cap is not in the prompt");
     for (const leak of ["SK-LEAK-0001", "leak.example", "FILTER-LEAK", "/leak/root", "/leak/bin"]) {
         assert.ok(!systemPrompt.includes(leak), `the prompt carried ${leak}`);
     }
-    // The paragraph itself is built from the two numbers: no other setting's value is anywhere inside it.
+    // The paragraph itself is built from the two settings and the exec cap's constant: no other setting's value is
+    // anywhere inside it.
     const at = systemPrompt.indexOf("HOW LONG THINGS LAST");
     assert.ok(at > 0, "the prompt has no lifetimes list to read");
     const para = systemPrompt.slice(at, systemPrompt.indexOf("\n\n", at + 10) === -1 ? undefined : systemPrompt.indexOf("\n\n", at + 10));
     assert.match(para, /HOW LONG THINGS LAST\. Python variables: this run/);
-    assert.equal(para.match(/\d+(?:\.\d+)?/g).join(","), "3,5", `the paragraph carries figures beyond the two lifetimes: ${para}`);
+    assert.equal(para.match(/\d+(?:\.\d+)?/g).join(","), `3,5,${EXEC_DETACHED_MAX_MS / 60_000}`, `the paragraph carries figures beyond the two lifetimes and the exec cap: ${para}`);
 });

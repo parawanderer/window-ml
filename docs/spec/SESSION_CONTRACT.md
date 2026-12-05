@@ -15,7 +15,7 @@ One interface, `SessionHost`, between a client that shows and drives sessions an
 - later, an **agent client**: an orchestrator uses the same interface to watch and drive its subagents.
 
 The UI depends on this interface and nothing else, so a phone (a plain web page with no `chrome.*`) and the chat page
-run the same code. The hub encodes the same shapes as its `Command`, `SessionEvent` and `Capability` messages.
+run the same code. The hub's protos do not yet have `Command`, `SessionEvent` or `Capability` messages for these shapes: capabilities ride inside the sealed payload the hub does not read.
 
 ## Identity
 
@@ -345,7 +345,10 @@ command because `session.send` would reach a page that no longer holds the sessi
   `persistence` and `tabs` but not `agent` can hold a saved run and cannot continue one, so resuming it is
   `unsupported` — the capability is `agent` or `chat` by the resumed session's kind.
 - **The runtime says what was lost, in the transcript.** `session-resumed` is the first event of the new turn: the
-  page it is resuming on, the page it was on, how long it had been idle, and what did not survive. It is a fact
+  page it is resuming on, the page it was on, how long it had been idle, what did not survive, and, for a run with
+  `python_exec`, what its Python namespace kept (`python`: `kept` with a count of names, `reset` with when, why and
+  which names, or `gone`; absent for a run with no Python and on events older code wrote, never "nothing kept";
+  TABLESS_RUN.md, "As built, part 6"). It is a fact
   about the session rather than something anybody said, so a client draws it as a divider and never as a message.
 - **It is the one SESSION-level event kind**, because a chat and a run resume for the same reasons and lose the
   same things. It never creates a session: a note about a session a client does not hold is not a session.
@@ -376,11 +379,12 @@ It reaches the contract as one additive member of an open enumeration, so nothin
   so a stale row's first send never pulls a run off its tab. **`capabilities.detachTab`** says the runtime honours it; a
   client draws the row only then. A runtime without it reads the unknown field as a plain detached resume, which answers
   `conflict` for a run on a tab: the older runtime refuses rather than detaching.
+- **`capabilities.releaseGraceMin`**: minutes a run with no tab is held before its Python names and saved values are let go. `0` means at once. Absent means not reported.
 - **A detached session's rows**: `SessionSummary.page` is absent for one that started with no page, and keeps its
   last `url` and `title`, without `tabId`, for one whose tab closed. `background.noTab` (async's `TaskBackground`)
   says the run is still held with no tab, so a list can mark it alive; it is not a second field for the same fact.
 - **The `session-resumed` divider** for a detached resume has no new page: `page` is absent, the page it was on is
-  `from` as today, and the kernel line (TABLESS_RUN.md, §Resuming with no page) rides in the same event.
+  `from` as today, and the kernel line (`python`, above) rides in the same event, as it does on a resume onto a tab.
 - **A tab later** is `session.resume` with a `tab` target on the same session, as today; the person picked the tab, so
   the runtime asks no approval for it. The model's own way to a page, `navigate`, is not a contract command.
 

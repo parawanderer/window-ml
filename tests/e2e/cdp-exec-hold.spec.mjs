@@ -31,10 +31,11 @@ async function open(ext, url) {
     return page;
 }
 
-/** Start a person's run on `page` whose model calls exec once per script, approve each exec's gate as it comes up, and
+/** Start a person's run on `page` whose model calls exec once per script (each with expect_ms 40 s, so the 25 s one is
+ *  held attached past the debugger's idle timer instead of detaching at the 15 s lease, ASYNC_CALLS.md "Mode 1 on `exec`"), approve each exec's gate as it comes up, and
  *  resolve with the tool results the model was sent. */
 async function runExecs({ fake, ext }, page, scripts) {
-    fake.setScript([...scripts.map((js) => ({ tool: "exec", args: { js } })), { content: "done" }]);
+    fake.setScript([...scripts.map((js) => ({ tool: "exec", args: { js, expect_ms: 40000 } })), { content: "done" }]);
     const tabId = await ext.sw.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url === u)?.id, page.url());
     await ext.sw.evaluate((t) => { void globalThis.__mlStartUserRunForTest(t, { task: "wait", surface: "hud" }, { approvalRouting: "both" }); }, tabId);
     for (let i = 0; i < scripts.length; i++) {

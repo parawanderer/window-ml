@@ -72,10 +72,11 @@ export interface JsonSchema {
  *
  *  Underscore-prefixed members are internal plumbing exposed for debugging;
  *  they are NOT part of the stable public API and may change. */
-/** `ml.fs`: Node's `fs/promises` with this session's files as its disk (MlApi `fs`). `/files` (and `/`) is the root:
- *  `attached/<handle>/<name>` is each file the person attached, read-only, and `agent/` is yours; a relative path resolves
- *  against `/files/`. Every member returns a promise and answers Node's shapes and error codes (`e.code`, `e.syscall`,
- *  `e.path`); a file outside this session is `ENOENT`. A registered secret in a file reads as `*` bytes, at its length. */
+/** `ml.fs`: Node's `fs/promises` with this session's files as its disk (MlApi `fs`), under `/files`:
+ *  `/files/attached/<handle>/<name>` is each file the person attached, read-only, and `/files/agent/` is yours and the
+ *  working directory, where a relative path resolves. Any other absolute path is `ENOENT`. Every member returns a
+ *  promise and answers Node's shapes and error codes (`e.code`, `e.syscall`, `e.path`). A registered secret in a file
+ *  reads as a fake of the same length. */
 export interface MlFs {
     /** The whole file: a string with an encoding (`utf8`, `latin1`, `base64`, `hex`), else a `Uint8Array`. Past 8 MiB it
      *  throws `ERR_FS_FILE_TOO_LARGE`: read by range with `open`. */

@@ -302,3 +302,34 @@ test("PagePick: a run with a tab opens the picker only with detachTab, and only 
     root = await draw({ busy: true, onPick });
     assert.equal(root.querySelector(".chat-pagepick-wait").getAttribute("data-short"), "page: none · after this turn");
 });
+
+// --- the "No tab" tip states the release figure the runtime reports (`capabilities.releaseGraceMin`) ---
+
+test("noTabTipDetach: the figure in minutes, one minute, at once, and the old text when absent", async () => {
+    const { noTabTipDetach } = await import("../src/chat/tab-picker.tsx");
+    const OPEN = "The run leaves its tab, which stays open as it is. Its next turn runs with no page: Python, fetching URLs, this session's files and tasks still work; it cannot read or act on a page until you bring it to a tab.";
+    const OLD = OPEN + " If no one talks to it for a while, its Python names and saved values are let go; its transcript is kept.";
+    assert.equal(noTabTipDetach(10), OPEN + " If no one talks to it for 10 minutes, its Python names and saved values are let go; its transcript is kept.");
+    assert.equal(noTabTipDetach(1), OPEN + " If no one talks to it for 1 minute, its Python names and saved values are let go; its transcript is kept.");
+    assert.equal(noTabTipDetach(0), OPEN + " Its Python names and saved values are let go at once; its transcript is kept.");
+    for (const bad of [undefined, -1, NaN, Infinity, "10"]) assert.equal(noTabTipDetach(bad), OLD, `absent: ${String(bad)}`);
+});
+
+test("the picker's No tab note carries the runtime's release figure", async () => {
+    const { noTabTipDetach } = await import("../src/chat/tab-picker.tsx");
+    const noteFor = async (caps) => {
+        const rt = runtime("local", { capabilities: { chat: true, agent: true, tabs: true, detachTab: true, ...caps } });
+        let pick;
+        function P({ store }) { pick = useTargetPick(store, rt, true, undefined, false, false, true); return h("div", null, pick.inline, pick.urlField); }
+        const root = mount();
+        const store = fakeStore([{ ok: true, data: { tabs: [tab(1, "one")] } }]);
+        await act(async () => { render(h(P, { store }), root); });
+        await act(async () => { await store.settled(); });
+        await act(async () => { root.querySelector("button.tp-pill").click(); });
+        await act(async () => { [...root.querySelectorAll('[role="option"]')].find((o) => o.textContent.startsWith("No tab")).click(); });
+        return root.querySelector('[data-field="no-tab"]')?.textContent;
+    };
+    assert.equal(await noteFor({ releaseGraceMin: 10 }), noTabTipDetach(10));
+    assert.equal(await noteFor({ releaseGraceMin: 0 }), noTabTipDetach(0));
+    assert.equal(await noteFor({}), noTabTipDetach(undefined));
+});

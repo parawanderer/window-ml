@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
 import { fsOver } from "./ml-fs-harness.mjs";
-import { ML_FS_READFILE_MAX, ML_FS_READ_MAX, resolveFsPath, Stats, Dirent } from "../src/ml/ml-fs.ts";
+import { ML_FS_READFILE_MAX, ML_FS_READ_MAX, ML_FS_ROOTS, ML_FS_CWD, resolveFsPath, Stats, Dirent } from "../src/ml/ml-fs.ts";
 import { isoServer, ISO_REFUSED, ISO_FS_ASK_MAX, fsArgsOk } from "../src/sw/iso-channel.ts";
 import { fsServer, FS_IDLE_MS, FS_CHANNELS_MAX } from "../src/session/fs-serve.ts";
 import { fsCallFor, FS_CALL_FAILED } from "../src/sw/sw-fs-call.ts";
@@ -34,7 +34,7 @@ const files = (over = {}) => fsOver({
 });
 
 /** The code, syscall and path of a rejection, for comparing errors as Node's are compared. */
-const fails = async (p) => { try { await p; } catch (e) { return { code: e.code, syscall: e.syscall, path: e.path, message: e.message }; } assert.fail("did not reject"); };
+const fails = async (p) => { try { await p; } catch (e) { return { code: e.code, syscall: e.syscall, path: e.path, message: e.message, ...(e.dest !== undefined ? { dest: e.dest } : {}) }; } assert.fail("did not reject"); };
 
 // --- reading: Node's shapes ---
 
@@ -105,8 +105,12 @@ test("access answers for a file that exists, EROFS for W_OK, EACCES for X_OK on 
 
 test("realpath answers the resolved path of a file that exists, and ENOENT for one that does not", T, async () => {
     const { fs } = files();
-    assert.equal(await fs.realpath("attached/../attached/h1/notes.txt"), "/files/attached/h1/notes.txt");
-    assert.equal(await fs.realpath("/"), "/files");
+    assert.equal(await fs.realpath("/files/attached/../attached/h1/notes.txt"), "/files/attached/h1/notes.txt");
+    assert.equal(await fs.realpath("../attached/h1/notes.txt"), "/files/attached/h1/notes.txt", "relative to /files/agent");
+    assert.equal(await fs.realpath("."), "/files/agent");
+    assert.equal(await fs.realpath(".."), "/files");
+    assert.equal(await fs.realpath("../.."), "/");
+    assert.equal(await fs.realpath("/"), "/");
     assert.equal((await fails(fs.realpath("/files/gone"))).code, "ENOENT");
 });
 
@@ -177,14 +181,144 @@ test("readFile refuses past ML_FS_READFILE_MAX with Node's code, naming the rang
     assert.match(e.message, /handle\.readLines\(\)/);
 });
 
-// --- paths: one root ---
+// --- paths: `/` holds the roots, a relative path starts in /files/agent ---
 
-test("/files/x, /x and a relative x name one file; `..` stops at the root", T, async () => {
-    const { fs } = files();
-    for (const p of ["/files/attached/h1/notes.txt", "/attached/h1/notes.txt", "attached/h1/notes.txt", "./attached/h1/notes.txt", "/files/../../files/attached/h1/notes.txt", "/files/attached/h2/../h1/notes.txt"])
-        assert.equal(await fs.readFile(p, "utf8"), TEXT, p);
-    assert.deepEqual(resolveFsPath("/files/../../etc/passwd"), { rel: "etc/passwd", dirOnly: false });
-    assert.equal((await fails(fs.readFile("/files/../../etc/passwd"))).code, "ENOENT", "a host path names nothing here");
+/** A session with one attachment and one file an earlier run kept under agent/. */
+async function withAgent() {
+    const o = fsOver({ agent: true, sessions: { s1: [{ handle: "h1", name: "notes.txt", bytes: TEXT }] } });
+    await o.put("s1", "agent/report.csv", "a,b\n1,2\n");
+    return o;
+}
+
+test("a relative path resolves against /files/agent, the working directory a Python cell starts in", T, async () => {
+    const { fs } = await withAgent();
+    assert.equal(ML_FS_CWD, "/files/agent");
+    for (const p of ["report.csv", "./report.csv", "sub/../report.csv", "../agent/report.csv", "/files/agent/report.csv", "/files/agent/./report.csv"])
+        assert.equal(await fs.readFile(p, "utf8"), "a,b\n1,2\n", p);
+    assert.deepEqual(await fs.readdir("."), ["report.csv"]);
+    assert.equal((await fails(fs.readdir(""))).code, "ENOENT", "an empty path names nothing, as Node's");
+    assert.equal(await fs.readFile("../attached/h1/notes.txt", "utf8"), TEXT);
+});
+
+test("/ is a read-only folder holding the root files and nothing else; readFile of it is EISDIR", T, async () => {
+    const { fs } = await withAgent();
+    assert.deepEqual(await fs.readdir("/"), ["files"]);
+    const [d] = await fs.readdir("/", { withFileTypes: true });
+    assert.deepEqual([d.name, d.parentPath, d.isDirectory()], ["files", "/", true]);
+    const names = [];
+    for await (const e of await fs.opendir("/")) names.push(e.name);
+    assert.deepEqual(names, ["files"]);
+    const all = await fs.readdir("/", { recursive: true });
+    for (const p of ["files", "files/agent", "files/attached", "files/agent/report.csv", "files/attached/h1/notes.txt"]) assert.ok(all.includes(p), p);
+    assert.equal((await fs.stat("/")).isDirectory(), true);
+    assert.deepEqual(await fails(fs.readFile("/")), { code: "EISDIR", syscall: "read", path: "/", message: "EISDIR: illegal operation on a directory, read '/'" });
+    assert.equal(await fs.access("/"), undefined);
+    assert.equal((await fails(fs.access("/", fs.constants.W_OK))).code, "EROFS");
+});
+
+/** Every spelling the traversal row tries, with what it must come to: the file's text, or the error code. */
+const SPELLINGS = {
+    // `..` out of each root, and out of the working directory: lexical, stopping at `/`.
+    "/files/../files/attached/h1/notes.txt": TEXT,
+    "/../files/attached/h1/notes.txt": TEXT,
+    "/../../files/attached/h1/notes.txt": TEXT,
+    "/files/agent/../../files/attached/h1/notes.txt": TEXT,
+    "../attached/h1/notes.txt": TEXT,
+    "../../files/attached/h1/notes.txt": TEXT,
+    "../../../../files/attached/h1/notes.txt": TEXT,
+    "/files/../../../etc/passwd": "ENOENT",
+    "../../etc/passwd": "ENOENT",
+    "/files/..": "dir",
+    "..": "dir",
+    "../..": "dir",
+    "../../..": "dir",
+    // A doubled slash and an empty or `.` segment are dropped.
+    "//files//attached//h1//notes.txt": TEXT,
+    "/files/./attached/./h1/notes.txt": TEXT,
+    "/files/attached/h1//notes.txt": TEXT,
+    "///": "dir",
+    // A trailing slash: a folder satisfies it, a file is ENOTDIR.
+    "/files/attached/h1/notes.txt/": "ENOTDIR",
+    "/files/attached/h1/": "dir",
+    "/files/": "dir",
+    // A root's name as the prefix of a longer one names nothing, nor does a root not served (yet).
+    "/filesx/attached/h1/notes.txt": "ENOENT",
+    "/files2/attached/h1/notes.txt": "ENOENT",
+    "/file/attached/h1/notes.txt": "ENOENT",
+    "/FILES/attached/h1/notes.txt": "ENOENT",
+    "/shared": "ENOENT",
+    "/shared/": "ENOENT",
+    "/shared2/x": "ENOENT",
+    "/sharedx": "ENOENT",
+    "/shared/packages/x": "ENOENT",
+    // `..` is lexical (FILE_ATTACHMENTS.md, "Paths"): through a name that does not exist, as through one that does.
+    "/shared/../files/attached/h1/notes.txt": TEXT,
+    // The old forms, read as paths under /files until 2026-12-05.
+    "/attached/h1/notes.txt": "ENOENT",
+    "/agent/report.csv": "ENOENT",
+    "/agent": "ENOENT",
+    "attached/h1/notes.txt": "ENOENT",
+    // Percent and backslash forms are names, not separators.
+    "/files/attached%2Fh1%2Fnotes.txt": "ENOENT",
+    "%2Ffiles%2Fattached%2Fh1%2Fnotes.txt": "ENOENT",
+    "/%66iles/attached/h1/notes.txt": "ENOENT",
+    "/files/attached/h1/..%2F..%2F..%2Fetc%2Fpasswd": "ENOENT",
+    "\\files\\attached\\h1\\notes.txt": "ENOENT",
+    "/files\\attached\\h1\\notes.txt": "ENOENT",
+    "/files/attached/h1\\notes.txt": "ENOENT",
+    "..\\..\\files\\attached\\h1\\notes.txt": "ENOENT",
+    "file:///files/attached/h1/notes.txt": "ENOENT",
+    "": "ENOENT",
+};
+
+test("traversal, enumerated: each spelling is the file it resolves to or ENOENT, never another root", T, async () => {
+    const { fs, sent } = await withAgent();
+    for (const [p, want] of Object.entries(SPELLINGS)) {
+        if (want === TEXT) { assert.equal(await fs.readFile(p, "utf8"), TEXT, p); continue; }
+        if (want === "dir") { assert.equal((await fs.stat(p)).isDirectory(), true, p); continue; }
+        for (const call of ["stat", "readFile", "readdir", "open", "access", "realpath"]) {
+            const e = await fails(fs[call](p));
+            assert.equal(e.code, want, `${call} ${JSON.stringify(p)}`);
+            assert.equal(e.path, p, `${call} ${JSON.stringify(p)} names the path as written`);
+            assert.ok(!/a,b|line one/.test(e.message), `${call} ${JSON.stringify(p)} carried content`);
+        }
+    }
+    // A path under no root is refused here, before the reader is asked about it.
+    const before = sent.length;
+    for (const p of ["/etc/passwd", "/filesx/a", "/shared/packages/x", "/agent/report.csv"]) await fails(fs.stat(p));
+    assert.equal(sent.length, before, "a path under no root reached the reader");
+});
+
+test("the seam: a root added to the list leaves every existing spelling where it was, and names its own", () => {
+    assert.deepEqual([...ML_FS_ROOTS], ["files"]);
+    assert.ok(Object.isFrozen(ML_FS_ROOTS));
+    for (const p of Object.keys(SPELLINGS)) {
+        const now = resolveFsPath(p), more = resolveFsPath(p, ["files", "shared"]);
+        if (now.root !== null) assert.deepEqual(more, now, p);
+        else if (more.root !== null) assert.equal(more.root, "shared", `${p} moved to a root other than the one added`);
+    }
+    assert.deepEqual(resolveFsPath("/shared/packages/x"), { root: null, rel: "", dirOnly: false });
+    assert.deepEqual(resolveFsPath("/shared/packages/x", ["files", "shared"]), { root: "shared", rel: "packages/x", dirOnly: false });
+    assert.deepEqual(resolveFsPath("/shared2/x", ["files", "shared"]), { root: null, rel: "", dirOnly: false });
+    assert.deepEqual(resolveFsPath("/files/../../etc/passwd"), { root: null, rel: "", dirOnly: false });
+    assert.deepEqual(resolveFsPath("x/y/"), { root: "files", rel: "agent/x/y", dirOnly: true });
+    assert.deepEqual(resolveFsPath("/"), { root: "/", rel: "", dirOnly: false });
+});
+
+test("UPGRADE: a session stored before 2026-12-05, read through the old path forms, answers ENOENT naming the path as written; its files read at /files", T, async () => {
+    // The fixture is what the old code wrote: an attachment, and a file a run kept under agent/ (ml-agent-files).
+    // No stored session holds /files/shared: the root has refused a new entry since the mount was built (#2026).
+    const { fs } = await withAgent();
+    const OLD = { "/agent/report.csv": "stat", "agent/report.csv": "stat", "/attached/h1/notes.txt": "open", "attached/h1/notes.txt": "open", "/": null };
+    for (const [p, syscall] of Object.entries(OLD)) {
+        if (syscall === null) { assert.deepEqual(await fs.readdir(p), ["files"], "/ was /files; it now lists the root"); continue; }
+        const e = await fails(fs.readFile(p, "utf8"));
+        assert.deepEqual([e.code, e.path], ["ENOENT", p], p);
+        assert.equal(e.message, `ENOENT: no such file or directory, ${e.syscall} '${p}'`);
+    }
+    assert.equal(await fs.readFile("/files/agent/report.csv", "utf8"), "a,b\n1,2\n");
+    assert.equal(await fs.readFile("report.csv", "utf8"), "a,b\n1,2\n");
+    assert.equal(await fs.readFile("/files/attached/h1/notes.txt", "utf8"), TEXT);
 });
 
 test("another session's file is ENOENT with the message a missing file gets: the error never says why", T, async () => {
@@ -235,8 +369,43 @@ test("every *Sync member, every callback form and each listed member refuses at 
     for (const name of ["readFileSync", "existsSync", "statSync", "writeFileSync"]) assert.throws(() => fs[name]("/files"), { code: "ERR_ML_FS_UNSUPPORTED", message: /await ml\.fs\./ }, name);
     assert.throws(() => fs.readFile("/files/attached/h1/notes.txt", () => {}), { code: "ERR_ML_FS_UNSUPPORTED", message: /promise form/ });
     assert.throws(() => fs.stat("/files", "x", () => {}), { code: "ERR_ML_FS_UNSUPPORTED" });
-    for (const name of ["createWriteStream", "watch", "watchFile", "unwatchFile", "chmod", "chown", "lchown", "utimes", "lutimes", "fchmod", "symlink", "link", "readlink", "mkdtemp", "statfs"])
+    for (const name of ["createWriteStream", "watch", "watchFile", "unwatchFile", "fchmod", "mkdtemp", "statfs"])
         assert.throws(() => fs[name]("/files"), { code: "ERR_ML_FS_UNSUPPORTED" }, name);
+});
+
+test("a mode or times: no change and no error on a writable node, EROFS on a read-only one; an owner: EPERM; ENOENT first", T, async () => {
+    const { fs } = await withAgent();
+    const before = await fs.stat("/files/agent/report.csv");
+    for (const [name, syscall] of [["chmod", "chmod"], ["utimes", "utime"], ["lutimes", "lutime"], ["chown", "chown"], ["lchown", "lchown"]]) {
+        const owner = name.endsWith("chown");
+        for (const [p, ro] of [["/files/agent/report.csv", false], ["report.csv", false], ["/files/agent", false], ["/files/attached/h1/notes.txt", true], ["/files/attached", true], ["/files", true], ["/", true]]) {
+            const args = owner ? [p, 0, 0] : name === "chmod" ? [p, 0o444] : [p, 1, 1];
+            if (!ro && !owner) { assert.equal(await fs[name](...args), undefined, `${name} ${p}`); continue; }
+            const e = await fails(fs[name](...args));
+            assert.deepEqual([e.code, e.syscall, e.path], [ro ? "EROFS" : "EPERM", syscall, p], `${name} ${p}`);
+        }
+        for (const p of ["/files/agent/nope", "/etc/passwd"]) assert.deepEqual((({ code, syscall }) => [code, syscall])(await fails(fs[name](p, 0, 0))), ["ENOENT", syscall], `${name} ${p}`);
+    }
+    const after = await fs.stat("/files/agent/report.csv");
+    assert.deepEqual([after.mtimeMs, after.size], [before.mtimeMs, before.size], "chmod and utimes changed nothing");
+});
+
+test("no links: readlink of what exists is EINVAL; symlink and link are EPERM, EROFS in a read-only folder, EEXIST or ENOENT as Node's", T, async () => {
+    const { fs } = await withAgent();
+    for (const p of ["/files/agent/report.csv", "/files/agent", "/", "/files/attached/h1/notes.txt"])
+        assert.deepEqual((({ code, syscall, path }) => [code, syscall, path])(await fails(fs.readlink(p))), ["EINVAL", "readlink", p]);
+    assert.equal((await fails(fs.readlink("/files/agent/nope"))).code, "ENOENT");
+    const T0 = "/files/agent/report.csv";
+    for (const [dest, code] of [["/files/agent/l", "EPERM"], ["l", "EPERM"], ["/files/attached/h1/l", "EROFS"], ["/files/l", "EROFS"], ["/files/agent/report.csv", "EEXIST"], ["/files/agent/nope/l", "ENOENT"], ["/files/agent/report.csv/l", "ENOTDIR"], ["/filesx/l", "ENOENT"]]) {
+        for (const name of ["symlink", "link"]) {
+            const e = await fails(fs[name](T0, dest));
+            assert.deepEqual([e.code, e.syscall, e.path, e.dest], [code, name, T0, dest], `${name} -> ${dest}`);
+            assert.equal(e.message, `${code}: ${e.message.split(": ")[1].split(",")[0]}, ${name} '${T0}' -> '${dest}'`);
+        }
+    }
+    const e = await fails(fs.link("/files/agent/nope", "/files/agent/l"));
+    assert.deepEqual([e.code, e.path, e.dest], ["ENOENT", "/files/agent/nope", "/files/agent/l"], "link of a missing file is ENOENT first");
+    assert.deepEqual(await fs.readdir("/files/agent"), ["report.csv"], "nothing was made");
 });
 
 test("an encoding outside the list is refused by name, with the list", T, async () => {
