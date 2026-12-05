@@ -8,8 +8,8 @@ a page change (#1751, bf6c7f3e); rule 4b slices A to D: a task outlives its turn
 table and the cap setting (#1854, 43f88825), a finished task starts a turn (#1929, a9bca8b2), the lifetimes in the
 prompt (#1942, 642b4691), and slice E, the HUD task mark (#2082); the chat page's no-tab state and task mark; the
 release of a run whose tab closed (points 1 to 7, the last #2232); and pieces 1 and 3 of the sign-in flow, a running task's
-tail gets a pointer and the worked example in `agent_api_docs` (2026-12-02). How each works: [`docs/dev/async-calls.md`](../dev/async-calls.md). Not built: mode 1
-on `exec` and on a fetch, modes 2 and 3, the task list and its cancel, and piece 2 of the sign-in flow
+tail gets a pointer and the worked example in `agent_api_docs` (2026-12-02); mode 1 on a worker-built run's isolated `exec` (#2263, "Mode 1 on `exec`"). How each works: [`docs/dev/async-calls.md`](../dev/async-calls.md). Not built: mode 1
+on a fetch, modes 2 and 3, the task list and its cancel, and piece 2 of the sign-in flow
 ("A detached call that asks the person to sign in"). This is the one place the design lives. The memories, the
 open-topics map and the specs that touch a piece of it point here, and a build of any mode starts from this file.
 

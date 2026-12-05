@@ -180,6 +180,20 @@ test("holdDebugger: a release from before releaseDebugger leaves a hold taken af
     assert.deepEqual(detaches, [107, 107]);
 });
 
+test("a touch during a pending cdpEval (another CDP op on the tab) arms no idle timer under the hold", async () => {
+    const { detaches, evals, touchDebugger, cdpEval } = await setup(116);
+    const p = cdpEval(116, "doc-7", "1+1");
+    await flush();
+    assert.equal(evals.length, 1, "the evaluate is pending");
+    touchDebugger(116);   // what a CDP click on the tab ends with, mid-exec
+    await tick(25_000);
+    assert.equal(detaches.length, 0, "the touch left the hold's stopped timer stopped");
+    evals[0](WRAPPED);
+    assert.equal((await p).value, "42");
+    await tick(20_000);
+    assert.deepEqual(detaches, [116], "the release's own touch armed it");
+});
+
 // --- runInCdpWorld holds the attachment too ---
 
 const ISO_WRAPPED = { result: { value: { __mlWrapped: true, v: "42", logs: [] } } };

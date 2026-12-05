@@ -19,8 +19,10 @@ const session = {};
 /** What the mocked debugger was sent, in order: [method, params]. */
 const sent = [];
 const listeners = new Set();
-/** How the mock answers: where a pause lands (a frame URL, or null for none), and whether the enable answers. */
-const dbg = { pauseIn: null, enableHangs: false, scripts: [], onTerminate: null };
+/** How the mock answers: where a pause lands (a frame URL, or null for none; `pauseQueue` gives each pause its own, in
+ *  order, before `pauseIn`), whether the enable answers, and whether the verify's evaluate confirms. A pause lands only
+ *  while the Debugger domain is enabled, as in Chrome. */
+const dbg = { pauseIn: null, pauseQueue: [], enableHangs: false, enabled: false, verifies: true, scripts: [], onTerminate: null };
 const emit = (tabId, method, params) => { for (const fn of [...listeners]) fn({ tabId }, method, params); };
 globalThis.chrome = {
     runtime: { id: "ext-id", lastError: undefined, onMessage: { addListener() {} }, getURL: (p) => `chrome-extension://ext-id/${p}`, sendMessage: async () => ({}) },
@@ -44,15 +46,18 @@ globalThis.chrome = {
             sent.push([method, params]);
             if (method === "Debugger.enable") {
                 if (dbg.enableHangs) return new Promise(() => {});
+                dbg.enabled = true;
                 for (const s of dbg.scripts) emit(target.tabId, "Debugger.scriptParsed", s);
                 return {};
             }
+            if (method === "Debugger.disable") { dbg.enabled = false; return {}; }
             if (method === "Debugger.pause") {
-                if (dbg.pauseIn !== null) setTimeout(() => emit(target.tabId, "Debugger.paused", { reason: "other", callFrames: [{ url: "inner.js", location: { scriptId: "9" } }, { url: dbg.pauseIn, location: { scriptId: "1" } }] }), 5);
+                const url = dbg.pauseQueue.length ? dbg.pauseQueue.shift() : dbg.pauseIn;
+                if (url !== null && dbg.enabled) setTimeout(() => emit(target.tabId, "Debugger.paused", { reason: "other", callFrames: [{ url: "inner.js", location: { scriptId: "9" } }, { url, location: { scriptId: "1" } }] }), 5);
                 return {};
             }
             if (method === "Runtime.terminateExecution") dbg.onTerminate?.();
-            if (method === "Runtime.evaluate") return { result: { value: 1 } };
+            if (method === "Runtime.evaluate") return { result: { value: dbg.verifies ? 1 : 2 } };
             return {};
         },
     },
@@ -60,8 +65,8 @@ globalThis.chrome = {
 
 const X = await import("../src/sw/sw-exec-task.ts");
 const { leaseExec, execDetachedText, execCancelText, execCapText, withExecLease, EXEC_EXPECT_IGNORED_NOTE, EXEC_DETACH_DESC, EXEC_EXPECT_PARAM, EXEC_LEASE_MS, EXEC_LEASE_MAX_MS, EXEC_DETACHED_MAX_MS, ExecTail } = X;
-const { taskAction, endTurnTasks, turnTasksRunning, cancelPageTasks, openTasks, closeTurnTasks, dropAllTaskMemory } = await import("../src/sw/sw-tasks.ts");
-const { runInboxes, runControllers } = await import("../src/sw/sw-runs.ts");
+const { taskAction, endTurnTasks, turnTasksRunning, cancelPageTasks, openTasks, closeTurnTasks, dropAllTaskMemory, detachTask, setTaskTurnHost } = await import("../src/sw/sw-tasks.ts");
+const { runInboxes, runControllers, bgRuns } = await import("../src/sw/sw-runs.ts");
 const { withoutWorld } = await import("../src/sw/exec-routing.ts");
 const { offersTask } = await import("../src/tools/task-tool.ts");
 const { lifetimesClause } = await import("../src/agent/prompts.ts");
@@ -71,7 +76,7 @@ let n = 0;
 function fresh() {
     n++;
     sent.length = 0;
-    Object.assign(dbg, { pauseIn: null, enableHangs: false, scripts: [], onTerminate: null });
+    Object.assign(dbg, { pauseIn: null, pauseQueue: [], enableHangs: false, enabled: false, verifies: true, scripts: [], onTerminate: null });
     const runId = `run-x${n}`;
     runInboxes.set(runId, { tabId: 900 + n, queue: [] });
     return { runId, tabId: 900 + n };
@@ -302,6 +307,54 @@ test("armed, no pause within the wait: idle, and the pending pause is taken back
     assert.ok(!methods().includes("Runtime.terminateExecution"));
 });
 
+test("armed, a terminate the verify does not confirm settles the task orphaned, never cancelled", T, async () => {
+    const { runId, tabId } = fresh();
+    const x = leased({ runId, tabId });
+    dbg.pauseIn = `wml-exec-${x.ctl().tag}`;
+    dbg.verifies = false;
+    const r = await x.p;
+    const c = await taskAction(runId, { op: "cancel", id: r.detached.id });
+    assert.equal(c, `task ${r.detached.id}: ${execCancelText("not-confirmed")}`);
+    assert.ok(methods().includes("Runtime.terminateExecution"), "positive control: the terminate was sent");
+    await wait(20);
+    assert.match(runInboxes.get(runId).queue[0].text, new RegExp(`^\\[task ${r.detached.id} orphaned after \\d+ s: `), "a stop sent and not confirmed is orphaned (confirmedVerdict)");
+});
+
+// --- two tasks on one tab share its armed domain ---
+
+test("two detached execs on one tab: the first one ending leaves the domain armed for the second, whose cancel still terminates", T, async () => {
+    const { runId, tabId } = fresh();
+    const a = leased({ runId, tabId }), b = leased({ runId, tabId });
+    const [ra, rb] = await Promise.all([a.p, b.p]);
+    a.settle({ result: "first" });
+    await wait(20);
+    dbg.pauseIn = `wml-exec-${b.ctl().tag}`;
+    assert.equal(await taskAction(runId, { op: "cancel", id: rb.detached.id }), `task ${rb.detached.id}: ${execCancelText("terminated")}`, "the first task's disarm counted its user, not the tab's");
+    assert.ok(ra.detached.id !== rb.detached.id);
+});
+
+test("two cancels at once on one tab run one at a time: each pause is taken by its own cancel, and both terminate", T, async () => {
+    const { runId, tabId } = fresh();
+    const a = leased({ runId, tabId }), b = leased({ runId, tabId });
+    const [ra, rb] = await Promise.all([a.p, b.p]);
+    dbg.pauseQueue = [`wml-exec-${a.ctl().tag}`, `wml-exec-${b.ctl().tag}`];
+    const [ca, cb] = await Promise.all([taskAction(runId, { op: "cancel", id: ra.detached.id }), taskAction(runId, { op: "cancel", id: rb.detached.id })]);
+    assert.equal(ca, `task ${ra.detached.id}: ${execCancelText("terminated")}`);
+    assert.equal(cb, `task ${rb.detached.id}: ${execCancelText("terminated")}`, "the cancels were serialised on the tab's lock");
+});
+
+test("an idle cancel with another task on the tab enables the domain again, so the other's cancel still pauses and terminates", T, async () => {
+    const { runId, tabId } = fresh();
+    const a = leased({ runId, tabId }), b = leased({ runId, tabId });
+    const [ra, rb] = await Promise.all([a.p, b.p]);
+    sent.length = 0;
+    assert.equal(await taskAction(runId, { op: "cancel", id: ra.detached.id }), `task ${ra.detached.id}: ${execCancelText("idle")}`);
+    const m = methods();
+    assert.ok(m.lastIndexOf("Debugger.enable") > m.indexOf("Debugger.disable"), `the pending pause was taken back and the domain enabled again: ${m.join(", ")}`);
+    dbg.pauseQueue = [`wml-exec-${b.ctl().tag}`];
+    assert.equal(await taskAction(runId, { op: "cancel", id: rb.detached.id }), `task ${rb.detached.id}: ${execCancelText("terminated")}`);
+});
+
 test("a real result that arrives while the cancel verifies wins over the verdict", T, async () => {
     const { runId, tabId } = fresh();
     const x = leased({ runId, tabId });
@@ -343,6 +396,40 @@ test("the turn's end cancels a running exec task and parks what the cancel did f
     assert.match(q[0].text, new RegExp(`^\\[task ${r.detached.id} orphaned after \\d+ s: it was still running when your turn ended: It is no longer awaited`));
 });
 
+test("the turn's end starts no turn even with a turn host, a worker-built run and its tab there", T, async () => {
+    const { runId, tabId } = fresh();
+    const starts = [];
+    const tabsGet = globalThis.chrome.tabs.get;
+    globalThis.chrome.tabs.get = async (id) => ({ id, url: "https://site.example/page" });
+    bgRuns.set(runId, { p: { runId, builtBy: "worker" }, tabId, messages: [] });
+    setTaskTurnHost({ start: async (id, task) => { starts.push({ id, task }); return true; }, say: () => {} });
+    try {
+        const x = leased({ runId, tabId, canDebug: false });
+        const r = await x.p;
+        runInboxes.delete(runId);
+        closeTurnTasks(runId);
+        await endTurnTasks(runId);
+        await wait(50);
+        assert.deepEqual(starts, [], "the turn's end parked the cancel and started nothing");
+        // Positive control: the same world's host does start a turn for a task that finishes on its own.
+        const id = detachTask(runId, { tool: "ml.sh", startedMs: Date.now(), leaseMs: 1, expectMs: null, exec: { cancel: async () => ({ confirmed: true, text: "" }), tail: () => null, tailAbsent: "", settled: Promise.resolve({ status: "done", text: "built", result: null }) } });
+        await wait(50);
+        assert.deepEqual(starts.map((s) => s.task), [id], `the host was wired: ${JSON.stringify(starts)} (exec task ${r.detached.id})`);
+    } finally { setTaskTurnHost(null); bgRuns.delete(runId); globalThis.chrome.tabs.get = tabsGet; }
+});
+
+test("a page change and the turn's end at once cancel a task once: the first claims it", T, async () => {
+    const { runId } = fresh();
+    let cancels = 0;
+    const id = detachTask(runId, { tool: "exec", startedMs: Date.now(), leaseMs: 1, expectMs: null, exec: { pageBound: true, turnBound: true, tail: () => "", tailAbsent: "", settled: new Promise(() => {}),
+        cancel: async () => { cancels++; await wait(30); return { confirmed: true, text: "stopped." }; } } });
+    await Promise.all([cancelPageTasks(runId), cancelPageTasks(runId), endTurnTasks(runId)]);
+    assert.equal(cancels, 1, "one cancel for one task");
+    const q = runInboxes.get(runId).queue;
+    assert.equal(q.length, 1);
+    assert.equal(q[0].text, `[task ${id} cancelled: it ran in the page this run left]`);
+});
+
 test("the turn's end owns the cancel it starts: an executor that ends itself before its cancel returns still parks the turn-end line, never its own end", T, async () => {
     const { runId } = fresh();
     const { detachTask } = await import("../src/sw/sw-tasks.ts");
@@ -357,6 +444,19 @@ test("the turn's end owns the cancel it starts: an executor that ends itself bef
     const q = runInboxes.get(runId).queue;
     assert.equal(q.length, 1);
     assert.match(q[0].text, new RegExp(`^\\[task ${id} cancelled after \\d+ s: it was still running when your turn ended: stopped\\.\\]$`));
+});
+
+test("a page change owns the cancel it starts: an executor that ends itself before its cancel returns still parks the page's line, never its own end", T, async () => {
+    const { runId } = fresh();
+    let end;
+    const settled = new Promise((r) => { end = r; });
+    const id = detachTask(runId, { tool: "exec", startedMs: Date.now(), leaseMs: 1, expectMs: null, exec: { pageBound: true, turnBound: true, tail: () => "", tailAbsent: "", settled,
+        cancel: async () => { end({ status: "cancelled", text: "the executor's own end", result: null }); await wait(60); return { confirmed: true, text: "stopped." }; } } });
+    await cancelPageTasks(runId);
+    await wait(20);
+    const q = runInboxes.get(runId).queue;
+    assert.equal(q.length, 1);
+    assert.equal(q[0].text, `[task ${id} cancelled: it ran in the page this run left]`);
 });
 
 test("a turn's end leaves a runtime-bound task alone", T, async () => {
