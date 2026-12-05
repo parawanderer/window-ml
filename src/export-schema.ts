@@ -203,6 +203,9 @@ export interface ExportResume {
     dropped: string[];
     /** The run's policies the session carried across the resume, by label. Absent when it carried none. */
     kept?: string[];
+    /** What the run's Python namespace kept, as the divider says it ("Python: kept 12 names", "Python: started fresh at
+     *  <ISO>, because …"). Absent when the run has no Python, or the resume was recorded before this was. */
+    python?: string;
 }
 
 export interface ExportPage {

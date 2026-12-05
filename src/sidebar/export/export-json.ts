@@ -9,6 +9,7 @@
  * `docs/spec/PROGRAMMATIC_EXPORT.md`.
  */
 
+import { pythonResumeText } from "../../python/ns-reset";
 import type { Session, Turn, AgentStep } from "../store";
 import { turnsRun } from "../store";
 import type { TokenUsage } from "../../contract/contract-chat";
@@ -387,6 +388,7 @@ export function sessionToJson(s: Session, prov?: ExportProvenance | string): Exp
                 url: r.url || undefined, fromUrl: r.fromUrl || undefined,
                 at: iso(r.ts) || new Date(0).toISOString(), afterMs: r.afterMs, dropped: [...r.dropped],
                 kept: r.kept?.length ? [...r.kept] : undefined,
+                python: r.python ? pythonResumeText(r.python) : undefined,
             }))
             : undefined,
     });
