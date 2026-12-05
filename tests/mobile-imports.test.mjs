@@ -60,25 +60,25 @@ test("the phone app imports values only from the folders Metro watches", () => {
 // release bundle failed on main for two days, because `mobile-android` is skipped on a PR that touches none of
 // the watched paths. So: walk the graph the phone actually reaches, and demand every package it lands on be one
 // `mobile/` declares.
-test("nothing the phone reaches imports a package mobile/ does not depend on", () => {
-    const ok = watched().map((d) => join(ROOT, "src", d));
-    const mobilePkg = JSON.parse(readFileSync(join(ROOT, "mobile/package.json"), "utf8"));
-    const have = new Set([...Object.keys(mobilePkg.dependencies ?? {}), ...Object.keys(mobilePkg.devDependencies ?? {})]);
+/** Resolve a relative specifier the way Metro does: the file itself, a `.ts`/`.tsx` extension, or its index. */
+function resolveLike(fromFile, spec) {
+    const base = join(fromFile, "..", spec);
+    for (const c of [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")]) {
+        try { if (statSync(c).isFile()) return c; } catch { /* not this one */ }
+    }
+    return null;
+}
 
-    /** Resolve a relative specifier the way Metro does: the file itself, a `.ts`/`.tsx` extension, or its index. */
-    const resolve = (fromFile, spec) => {
-        const base = join(fromFile, "..", spec);
-        for (const c of [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")]) {
-            try { if (statSync(c).isFile()) return c; } catch { /* not this one */ }
-        }
-        return null;
-    };
-
+/**
+ * Walk every VALUE import the phone's bundle reaches, from the app's own files into shared `src/` modules, and call
+ * `visit(file, target, next)` for each: `target` the specifier, `next` the file a relative one resolves to (null for a
+ * bare package or one that resolves to nothing). Type-only imports are erased before Metro sees them, so not walked.
+ */
+function walkPhone(visit) {
     // Seeded with the app's own files; the walk then follows only into shared `src/` modules, which is where a
     // dependency the phone has never heard of can hide.
     const seen = new Set();
     const queue = [join(ROOT, "mobile/App.tsx"), ...sources(join(ROOT, "mobile/src"))];
-    const bad = [];
     while (queue.length) {
         const file = queue.pop();
         if (seen.has(file)) continue;
@@ -90,19 +90,58 @@ test("nothing the phone reaches imports a package mobile/ does not depend on", (
             const target = spec ?? bareSideEffect;
             if (typeOnly) continue;
             if (clause && /^\s*\{\s*(type\s+[^,}]+,?\s*)+\}$/.test(clause)) continue;   // every member marked `type`
-            if (target.startsWith(".")) {
-                const next = resolve(file, target);
-                // Only shared `src/` modules are followed: the app's own tree is already fully seeded above.
-                if (next && (next.startsWith(join(ROOT, "src")) || next.startsWith(join(ROOT, "mobile")))) queue.push(next);
-                continue;
-            }
-            // A bare specifier: `@scope/name` or `name`, with any subpath dropped.
-            const pkg = target.startsWith("@") ? target.split("/").slice(0, 2).join("/") : target.split("/")[0];
-            if (have.has(pkg) || pkg.startsWith("node:")) continue;
-            // Only a SHARED module is a finding here; the app's own files are the first test's business, and a
-            // missing dep of its own would fail its build loudly rather than silently.
-            if (ok.some((d) => file.startsWith(d))) bad.push(`${file.slice(ROOT.length + 1)} → ${pkg}`);
+            const next = target.startsWith(".") ? resolveLike(file, target) : null;
+            visit(file, target, next);
+            // Only shared `src/` modules are followed: the app's own tree is already fully seeded above.
+            if (next && (next.startsWith(join(ROOT, "src")) || next.startsWith(join(ROOT, "mobile")))) queue.push(next);
         }
     }
+}
+
+test("nothing the phone reaches imports a package mobile/ does not depend on", () => {
+    const ok = watched().map((d) => join(ROOT, "src", d));
+    const mobilePkg = JSON.parse(readFileSync(join(ROOT, "mobile/package.json"), "utf8"));
+    const have = new Set([...Object.keys(mobilePkg.dependencies ?? {}), ...Object.keys(mobilePkg.devDependencies ?? {})]);
+    const bad = [];
+    walkPhone((file, target) => {
+        if (target.startsWith(".")) return;
+        // A bare specifier: `@scope/name` or `name`, with any subpath dropped.
+        const pkg = target.startsWith("@") ? target.split("/").slice(0, 2).join("/") : target.split("/")[0];
+        if (have.has(pkg) || pkg.startsWith("node:")) return;
+        // Only a SHARED module is a finding here; the app's own files are the first test's business, and a
+        // missing dep of its own would fail its build loudly rather than silently.
+        if (ok.some((d) => file.startsWith(d))) bad.push(`${file.slice(ROOT.length + 1)} → ${pkg}`);
+    });
     assert.deepEqual(bad, [], "Metro resolves a module-scope import whether or not the phone uses what it binds; move this out of the shared module, or add it to mobile/package.json");
+});
+
+// --- and every shared module it reaches stays inside the folders Metro watches ---
+// The package walk above follows a relative import wherever it lands and checks only bare specifiers, so a watched
+// module that takes a VALUE from an unwatched `src/` folder passed it. `src/archive/db.ts` imported `folderRecordFits`
+// from `src/shell/session-folder.ts` (#2264): every check here was green, and main's `mobile-bundle` failed with
+// "Unable to resolve module ../shell/session-folder". The first test is one hop from the app; this is every hop after.
+test("every value import a shared module the phone reaches makes resolves inside the folders Metro watches", () => {
+    const ok = watched().map((d) => join(ROOT, "src", d));
+    const inWatched = (f) => ok.some((d) => f.startsWith(`${d}/`));
+    const bad = [];
+    walkPhone((file, target, next) => {
+        if (!target.startsWith(".") || !inWatched(file)) return;
+        if (!next) bad.push(`${file.slice(ROOT.length + 1)} → ${target} (resolves to nothing)`);
+        else if (!inWatched(next)) bad.push(`${file.slice(ROOT.length + 1)} → ${next.slice(ROOT.length + 1)}`);
+    });
+    assert.deepEqual(bad, [], `Metro resolves only under mobile/ and ${ok.map((d) => d.slice(ROOT.length + 1)).join(", ")}: move what is imported into one of them (move-symbols), or make the import type-only`);
+});
+
+// --- and CI builds the bundle whenever one of those folders changes ---
+// `mobile-bundle` runs on a PR only when the `changes` job's phone filter matches; it named src/native, src/pairing
+// and src/chat after archive and contract were watched, so #2264 (src/archive/, src/shell/) skipped the bundle and
+// only main, where the filter is forced on, built it.
+test("the CI phone filter names every folder Metro watches", () => {
+    const yml = readFileSync(join(ROOT, ".github/workflows/tests.yml"), "utf8");
+    const line = yml.split("\n").find((l) => l.includes("grep -qE '^(mobile/|src/("));
+    assert.ok(line, "tests.yml still filters the phone's inputs with one grep starting ^(mobile/|src/(…)/");
+    const m = line.match(/src\/\(([^)]*)\)\//);
+    assert.ok(m, "the phone filter lists its src/ folders as src/(a|b|…)/");
+    const named = m[1].split("|").sort();
+    assert.deepEqual(named, [...watched()].sort(), "the phone filter in tests.yml and watchFolders in mobile/metro.config.js must name the same src/ folders");
 });
