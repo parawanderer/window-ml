@@ -46,7 +46,8 @@ const { bringHere } = await import("../src/sw/bring-here.ts");
 const { startUserRun } = await import("../src/sw/sw-run-start.ts");
 
 const KEY = P.PRIVACY_KEY;
-const flush = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setImmediate(r)); };
+/** Wait for the worker's queued writes (a new cover's hash, an async digest), then let the listeners run. */
+const flush = async () => { await P.privacyState(); for (let i = 0; i < 3; i++) await new Promise((r) => setImmediate(r)); await P.privacyState(); };
 const setSwitch = async (v) => {
     L[KEY] = structuredClone(v);
     for (const f of listeners.changed) f({ [KEY]: { newValue: v } }, "local");
@@ -60,7 +61,9 @@ const ALL_TABS = "Privacy mode is on for all tabs: no run can use a tab until it
 const sheet = "https://docs.google.com/spreadsheets/d/abc/export?format=csv";
 const refusal = (e) => e?.message;
 
-beforeEach(() => {
+beforeEach(async () => {
+    // A write the last test queued (a cover's hash) must land before the reset, or it re-fills the copy under this one.
+    await P.privacyState().catch(() => undefined);
     L = {}; S = { [P.PRIVACY_SESSION_KEY]: true }; openTabs = [{ id: 7, url: BANK, title: "Balance", active: true, windowId: 1 }];
     calls = { attach: [], detach: [], sendCommand: [], executeScript: [], configureWorld: [], usExecute: [], tabsGet: [], getFrame: [], send: [], create: [], fetch: [] };
     P.__resetPrivacyCopy();

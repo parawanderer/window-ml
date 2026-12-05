@@ -62,7 +62,10 @@ const on = (tabs, extra = {}) => ({ all: false, tabs, urls: {}, pending: [], ...
 const stored = () => P.parsePrivacy(L[KEY]);
 const BANK = "https://bank.example/account?id=123";
 
-beforeEach(() => {
+beforeEach(async () => {
+    // A write the last test queued (a cover's hash) must land before the reset, or it re-fills the copy under this one.
+    getGate = null;
+    await P.privacyState().catch(() => undefined);
     L = {}; S = { [MARK]: true }; writes = []; getGate = null; getFails = false; sessionFails = false; openTabs = [];
     calls = { attach: [], detach: [], tabsGet: [], send: [], onSend: null };
     P.__resetPrivacyCopy();
