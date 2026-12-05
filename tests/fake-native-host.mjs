@@ -45,7 +45,7 @@ export function fakeNativeHost(opts = {}) {
         /** Close the port from the host's side, as an exit does. */
         exit: (why = "host exited") => end?.close(why),
         onNative: (name, e) => {
-            if (name !== "com.parawanderer.window_ml_host") return null;
+            if (name !== "dev.wander.window_ml_host") return null;
             end = e;
             return (msg) => {
                 calls.push(msg);
