@@ -19,7 +19,7 @@ import type { AgentStep } from "../store";
 import { resolveTokenStep, codeRanges, inCode } from "../../pointers/answer-tokens";
 import { mdInline } from "../format";
 import { scrollToStepSeq } from "./step-scroll";
-import { cursorTipOn } from "../ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../ui-kit";
 import { linkTipFor, onAddressClick } from "../links";
 
 /** `[label](@tool:<id>)` — the LINK form of a citation. The id charset matches the pointer forms elsewhere
@@ -66,7 +66,7 @@ export function Prose({ md, steps, hash }: { md: string; steps?: readonly AgentS
         return (
             <button key={i} class="tok-link prose-link"
                 onClick={() => scrollToStepSeq(step.seq, hash, p.slot)}
-                {...cursorTipOn(`Go to step ${step.localStep ?? step.step} · ${step.tool || "tool"} — the call that produced this.`)}
+                {...cursorTipPlain(`Go to step ${step.localStep ?? step.step} · ${step.tool || "tool"} — the call that produced this.`)}
                 dangerouslySetInnerHTML={{ __html: mdInline(p.label) }} />
         );
     })}</span>;

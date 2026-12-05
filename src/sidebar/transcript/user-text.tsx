@@ -8,7 +8,7 @@
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { IconChevron, IconCheck, IconCompose, IconCopy, IconFile, IconInfo } from "../icons";
-import { clearHighlight, ClickableImg, cursorTipOn, highlightEl, openCtxMenu } from "../ui-kit";
+import { clearHighlight, ClickableImg, cursorTipOn, cursorTipPlain, highlightEl, openCtxMenu } from "../ui-kit";
 import { useCopy } from "../copy-hash";
 import type { ElementContext } from "../../contract";
 import type { PromptContext } from "../../contract/contract-run";
@@ -113,7 +113,7 @@ export function redactedTip(name: string, canOpen: boolean): string {
 export function RedactedMark({ name }: { name: string }) {
     const openAddress = name === API_KEY_MARK ? null : services().openAddress;
     const open = openAddress ? (): void => { secretAsked.value = name; openAddress({ tab: "advanced", section: "secrets" }); } : null;
-    const tip = cursorTipOn(redactedTip(name, !!open));
+    const tip = cursorTipPlain(redactedTip(name, !!open));
     if (!open) return <span class="utext-mark" role="img" aria-label={`Stripped secret ${name}`} tabIndex={0} {...tip}>{name}</span>;
     return <button type="button" class="utext-mark utext-mark-open" aria-label={`Stripped secret ${name}`} onClick={open} {...tip}>{name}</button>;
 }
@@ -178,7 +178,7 @@ export function UserActions({ text, editable = true }: { text: string; /** false
             <button type="button" class="icon-btn" aria-label="Copy this message" {...cursorTipOn("Copy")} onClick={() => copy(text)}>
                 {copied ? <IconCheck /> : <IconCopy />}
             </button>
-            {editable ? <button type="button" class="icon-btn off" aria-label="Edit this message" aria-disabled="true" {...cursorTipOn(EDIT_SOON)}>
+            {editable ? <button type="button" class="icon-btn off" aria-label="Edit this message" aria-disabled="true" {...cursorTipPlain(EDIT_SOON)}>
                 <IconCompose />
             </button> : null}
         </span>
@@ -228,7 +228,7 @@ export function FilePill({ summary, tip, refusal, onRemove, scan }: { summary: s
             {/* A refused file shows its reason INSTEAD of its summary: the reason names the file already. */}
             <span class="el-pill-txt">{refusal || summary}</span>
             {scan && !refusal ? <FileScanButton scan={scan} /> : null}
-            {tip ? <span class="file-pill-info" role="img" aria-label={tip} tabIndex={0} {...cursorTipOn(tip)}><IconInfo /></span> : null}
+            {tip ? <span class="file-pill-info" role="img" aria-label={tip} tabIndex={0} {...cursorTipPlain(tip)}><IconInfo /></span> : null}
             {onRemove ? <button type="button" class="el-pill-x" onClick={onRemove} aria-label={`Remove ${summary.split(" · ")[0]}`} {...cursorTipOn("Remove")}>×</button> : null}
         </span>
     );

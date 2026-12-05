@@ -7,7 +7,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { SCRIPT_RUNS_CODE_WARNING, scriptLacksRunsCode } from "../../shell/program-manifest";
 import type { StoredManifest } from "../../shell/stored-manifests";
-import { cursorTipOn } from "../ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../ui-kit";
 
 /** What the worker's `MANIFESTS` answers (`manifestView`, src/sw/sw-manifests.ts), with why B3 forced an add's scope. */
 export interface ManifestView { global: StoredManifest[]; workspace: { root: string; manifests: StoredManifest[] }[]; shipped: string[]; forced?: string }
@@ -82,7 +82,7 @@ export function ManifestRow({ entry, onRemove }: { entry: StoredManifest; onRemo
                 <span class={`pol-effect pol-${ev.tone}`}>{ev.label}</span>
                 <span class="pol-label"><code>{name}</code></span>
                 <span class="pol-tag">{entry.origin === "proposed" ? "proposed by the model" : "yours"}</span>
-                <button class="perm-x" aria-label={`Remove the manifest for ${name}`} {...cursorTipOn(`Remove the manifest for ${name}`)} onClick={onRemove}>✕</button>
+                <button class="perm-x" aria-label={`Remove the manifest for ${name}`} {...cursorTipPlain(`Remove the manifest for ${name}`)} onClick={onRemove}>✕</button>
             </div>
             <div class="set-hint">{pinText(entry)}. A changed program file describes nothing until it is registered again.</div>
             {ev.detail ? <div class={ev.tone === "deny" ? "set-err pol-broken" : "set-hint"}>{ev.detail}</div> : null}

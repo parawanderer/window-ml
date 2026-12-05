@@ -4,7 +4,7 @@
 // A detection never blocks a send and never adds a click to it: the chips are information, and "send as is" is opt-in.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { services } from "../services";
-import { cursorTipOn } from "../ui-kit";
+import { cursorTipOn, cursorTipPlain } from "../ui-kit";
 import type { PendingFile } from "./composer";
 import { asIsFor, chipsOf, fileScanOf, noScan, pruneChosen, readScan, textsToScan, toggleFile, toggleToken, type FileScan, type TurnChip, type TurnScan } from "./turn-scan";
 
@@ -99,7 +99,7 @@ export function TurnChips({ chips, onToggle, unreadable }: { chips: (TurnChip & 
             {chips.map((c) => (
                 <span key={c.token} class={`tchip${c.on ? " on" : ""}`}>
                     <span class="tchip-name">{c.name}{c.count > 1 ? ` ×${c.count}` : ""}</span>
-                    <button type="button" class="tchip-as" aria-pressed={c.on} onClick={() => onToggle(c.token)} {...cursorTipOn(chipTip(c.name, c.on))}>
+                    <button type="button" class="tchip-as" aria-pressed={c.on} onClick={() => onToggle(c.token)} {...cursorTipPlain(chipTip(c.name, c.on))}>
                         {c.on ? "sent as is" : "send as is"}
                     </button>
                 </span>
@@ -113,7 +113,7 @@ export function TurnChips({ chips, onToggle, unreadable }: { chips: (TurnChip & 
 export function FileScanButton({ scan }: { scan: FileScanView }) {
     const tip = `${scan.names.join(", ")}: ${scan.on ? "sent as is. Click to take them out again." : "taken out before the model reads the file. Click to send them as is."}`;
     return (
-        <button type="button" class={`tchip-as file-scan${scan.on ? " on" : ""}`} aria-pressed={scan.on} onClick={scan.onToggle} {...cursorTipOn(tip)}>
+        <button type="button" class={`tchip-as file-scan${scan.on ? " on" : ""}`} aria-pressed={scan.on} onClick={scan.onToggle} {...cursorTipPlain(tip)}>
             {scan.count} registered {scan.count === 1 ? "value" : "values"} · {scan.on ? "sent as is" : "send as is"}
         </button>
     );
