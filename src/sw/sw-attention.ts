@@ -59,8 +59,11 @@ export function recomputeAttention(): void {
         else if (folder === "none") next.push("archive-folder-none");
     } else if (archive === false) next.push("archive-off");
     if (deps.pythonMissing?.()) next.push("python-packages-missing");
-    if (deps.hostMissing?.()) next.push("host-not-connected");
-    if (deps.hostOutdated?.()) next.push("host-outdated");
+    // A host known to be behind the pin that no longer answers is one to UPDATE (it may answer under an older name), not
+    // one to connect: one item, the update, never both.
+    const outdated = !!deps.hostOutdated?.();
+    if (deps.hostMissing?.() && !outdated) next.push("host-not-connected");
+    if (outdated) next.push("host-outdated");
     if (cfg && cfg.priceSnapshotUrl.trim() && !(cfg.electricityPerKwh > 0)) next.push("spend-no-electricity-price");
     if (next.join() === codes.join()) return;
     codes = next;

@@ -37,6 +37,16 @@ here instead. Decided with Shane on 2026-09-19; the design and the probe behind 
   marked dirty, and a folder sync follows. A PNG the encoder keeps (not opaque, no smaller) goes in `image_kept`, which
   is created on first use and only in the archive, never in a month file. Only the events' images: the row's
   `history`, what a resume sends the model, stays as stored.
+- **A session's folder on disk is a TABLE, `session_folder`, not a column of `sessions`.** `writeSession`,
+  `readArchived`, `copyMonth` and `importSessions` copy `sessions` rows with `SELECT *`, so a new column would break
+  every month file and backup written before it, and every one written after it for an older install. A table an old
+  file lacks is simply absent (`importSessions` checks for it), and an old install never reads it; `ARCHIVE_SCHEMA`
+  stays 1, as when `removed` was added. A row is written and read back only when `folderRecordFits` (session-folder.ts)
+  takes it for that session's hash, because a month file or a backup is outside the extension and the record names the
+  folder a mount uses (FILE_ATTACHMENTS.md, "Sessions and mounts"). One folder, one session: an import skips a row
+  naming a folder another hash already holds, `readArchived` hands back none for a folder two rows hold, and
+  `writeSession` (the live store's own record) removes another hash's row for the same folder. Unarchive does the same
+  against the live rows (`SessionStore.restoreSession`).
 - **A failed move KEEPS the session.** Deleting what someone asked to have archived is the one outcome that cannot be
   undone. It is logged as `sessions/archive-failed` and not retried for an hour (`ARCHIVE_RETRY_MS`).
 - **Nothing starts SQLite unless the archive is on.** A delete, and the Storage report, ask the archive only then.

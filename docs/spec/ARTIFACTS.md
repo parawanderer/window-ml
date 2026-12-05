@@ -107,8 +107,16 @@ pipe says what is drawn FROM it; a trailing attribute block (the Pandoc / kramdo
 says WHERE it goes. It applies to every embed, not only artifacts.
 
 - **A hint is a request, never a command.** A surface that cannot honour one draws the default: `side` is inline plus
-  an "open beside" control wherever there is no side pane (the sidebar, the phone, exports). An unknown or malformed
-  block is dropped: never shown as text, never an error. Exports keep the raw text.
+  an "open beside" control wherever there is no Dock (the sidebar, the DevTools panel, exports), and on the phone,
+  where the Dock draws an open panel full screen, so nothing sits beside the answer. An unknown or malformed block is
+  dropped: never shown as text, never an error. Exports keep the raw text.
+- **`side` means the CANVAS PANEL** (NOT BUILT). Where there is a Dock (the chat page, `docs/dev/chat-page.md`,
+  "Panels dock to an edge"), `side` asks for the artifact to be drawn in the canvas panel. That is an ordinary Dock
+  panel, not a pane of its own: the person moves it to any edge, tabs it with other panels, splits and resizes it,
+  and the Dock remembers where they put it, as for every other Dock panel. The hint never picks the edge and never
+  moves a panel the person placed. It only asks that the embed be shown in that panel. Confirmed by Shane in the
+  coordinator's session, 2026-12-05; their reason, relayed from the Chat Page session: "since it's such a general
+  purpose UI rendering component". Nothing else here changes: the hint stays a request, and exports keep the raw text.
 - **First vocabulary:** `side`, perhaps `collapsed`. The parser accepts `{side}`, `{.side}` and `{placement=side}`;
   the spelling the prompt teaches is chosen by a panel of models.
 - **Rejected:** a `| side` pipe stage (a pipe goes value to value, and order would start to matter); the image's
@@ -122,6 +130,11 @@ says WHERE it goes. It applies to every embed, not only artifacts.
 - **References** take the three forms `@tool:` has, told apart by shape (`docs/dev/pointers.md`): a quoted label, a
   minted id, a bare word for the latest. `ml.answer.add("@artifact:<id>")` and the `answer` tool resolve it through
   the same path.
+
+Dock panels carry a CATEGORY (confirmed by Shane, 2026-12-05; NOT BUILT): user (Files, Pinned messages, the canvas) or
+dev (Resources, the bench, the run log, run state). The category decides three things only: where a panel is opened
+from, whether the calm view offers it, and the tab order in a shared group. Moving, resizing and remembering are the
+same for both. A panel with no category reads as dev.
 
 ## The artifact realm
 

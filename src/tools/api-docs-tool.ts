@@ -22,6 +22,7 @@ import { runPipe, pipeHint, PIPE_REF } from "../pointers/text-pipe";
 import { toolDetailsSection } from "./tool-details";
 import { queryApiDocs, isDefaultQuery, withoutMembers, type ApiDocsQuery } from "./api-docs-query";
 import { hiddenMlMembers } from "../ml/ml-member-tools";
+import { secretsSectionInBuild, SECRETS_GLOSS } from "./secrets-docs-arm";
 import { DEFAULT_CONFIG, PANEL_LAYOUT, SETTING_PLACES, publicConfig } from "../contract/contract-config";
 
 /**
@@ -345,6 +346,8 @@ export function apiDocsTool(define: typeof defineTool, src: DocsSource): MlTool 
                     { name: "Your settings", body: settingsLinksSection(), gloss: "the person's settings and how to link to one" },
                     { name: "Running programs", body: programsSetupSection(), gloss: "running programs on the person's machine" },
                     { name: "Sign-in prompts", body: signInPromptsSection(), gloss: "how to show a sign-in prompt" },
+                    // Only in a bench variant (secrets-docs-arm.ts): empty, so dropped, in what ships.
+                    { name: "Secrets", body: secretsSectionInBuild(), gloss: SECRETS_GLOSS },
                 ].filter(e => e.body)
                 : [];
             // Within-burst dedup: this call IS the docs streak, so reset the leniency counter; `fresh`

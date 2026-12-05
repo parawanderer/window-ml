@@ -15,7 +15,7 @@ One interface, `SessionHost`, between a client that shows and drives sessions an
 - later, an **agent client**: an orchestrator uses the same interface to watch and drive its subagents.
 
 The UI depends on this interface and nothing else, so a phone (a plain web page with no `chrome.*`) and the chat page
-run the same code. The hub encodes the same shapes as its `Command`, `SessionEvent` and `Capability` messages.
+run the same code. The hub's protos do not yet have `Command`, `SessionEvent` or `Capability` messages for these shapes: capabilities ride inside the sealed payload the hub does not read.
 
 ## Identity
 
@@ -130,6 +130,11 @@ Both are optional, and ABSENT MEANS UNKNOWN: no current page is "still on the pa
 `forkedFrom` is "not a fork, or not known", never "not a fork". An older client ignores both, and an older runtime
 never sends them.
 
+`pins` (proposed, PINNED_REPLIES.md, not built): the session's pinned replies, `{ seq, turn, pinnedTs, preview }` each,
+sorted by `seq`, absent when there are none; set only by `session.pinReply`. In the summary rather than read from
+events, so a client holding only the newest window still lists a pin on an older reply. Additive: an older client
+ignores it.
+
 `status` is one of `running`, `waiting` (on an approval), `done`, `error`, `cancelled`, `capped` (continuable), and
 `interrupted` (the runtime restarted under it).
 
@@ -224,6 +229,7 @@ runtime answers a type or option it does not offer with `unsupported`.
 | `sessions.search`: the same rows and paging, matching a query: an archived session by every word its events hold (FTS5), a live one by title, task and page title; `match.snippet` is plain text with the match in «guillemets» | view | | nothing |
 | `session.unarchive`: bring an archived session back into the live store, to be opened, resumed, pinned or deleted like any other; `session.resume` does it first on its own | drive | | nothing |
 | `session.pin`: keep a session whatever the caps and retention say, or stop; the row's `pinned` changes by `upsert`; bounded, `conflict` past it | drive | `persistence` | nothing |
+| `session.pinReply`: pin or unpin one final reply (`agent-result` or `chat-result`) by its event `seq`, `{ session, seq, pinned }`; only a person's surface (a principal of kind `local` or `device`), else `forbidden`; at most 64 per session, `conflict` past it; an archived session is `conflict`; answers `{ pins }` and the row's `pins` changes by `upsert` (PINNED_REPLIES.md). Proposed, not built | drive | `pinReplies` | nothing |
 | `approval.answer`: by the pending step's `seq`, and `ask` for a nested ask inside it (a step's `asks[]`); `persist`, `feedback` | approve | | `approval` → `SET_APPROVAL` → `resolveApproval` |
 | `chat.start` | drive | `chat` | nothing background-hosted |
 | `agent.start`: on a tab, a blank tab, or (reserved) headless | drive | `agent`, `tabs`, `headless` | `startRun` → the page → `START_RUN` |
@@ -345,7 +351,10 @@ command because `session.send` would reach a page that no longer holds the sessi
   `persistence` and `tabs` but not `agent` can hold a saved run and cannot continue one, so resuming it is
   `unsupported` — the capability is `agent` or `chat` by the resumed session's kind.
 - **The runtime says what was lost, in the transcript.** `session-resumed` is the first event of the new turn: the
-  page it is resuming on, the page it was on, how long it had been idle, and what did not survive. It is a fact
+  page it is resuming on, the page it was on, how long it had been idle, what did not survive, and, for a run with
+  `python_exec`, what its Python namespace kept (`python`: `kept` with a count of names, `reset` with when, why and
+  which names, or `gone`; absent for a run with no Python and on events older code wrote, never "nothing kept";
+  TABLESS_RUN.md, "As built, part 6"). It is a fact
   about the session rather than something anybody said, so a client draws it as a divider and never as a message.
 - **It is the one SESSION-level event kind**, because a chat and a run resume for the same reasons and lose the
   same things. It never creates a session: a note about a session a client does not hold is not a session.
@@ -376,11 +385,12 @@ It reaches the contract as one additive member of an open enumeration, so nothin
   so a stale row's first send never pulls a run off its tab. **`capabilities.detachTab`** says the runtime honours it; a
   client draws the row only then. A runtime without it reads the unknown field as a plain detached resume, which answers
   `conflict` for a run on a tab: the older runtime refuses rather than detaching.
+- **`capabilities.releaseGraceMin`**: minutes a run with no tab is held before its Python names and saved values are let go. `0` means at once. Absent means not reported.
 - **A detached session's rows**: `SessionSummary.page` is absent for one that started with no page, and keeps its
   last `url` and `title`, without `tabId`, for one whose tab closed. `background.noTab` (async's `TaskBackground`)
   says the run is still held with no tab, so a list can mark it alive; it is not a second field for the same fact.
 - **The `session-resumed` divider** for a detached resume has no new page: `page` is absent, the page it was on is
-  `from` as today, and the kernel line (TABLESS_RUN.md, §Resuming with no page) rides in the same event.
+  `from` as today, and the kernel line (`python`, above) rides in the same event, as it does on a resume onto a tab.
 - **A tab later** is `session.resume` with a `tab` target on the same session, as today; the person picked the tab, so
   the runtime asks no approval for it. The model's own way to a page, `navigate`, is not a contract command.
 

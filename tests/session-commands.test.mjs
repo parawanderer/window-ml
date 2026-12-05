@@ -561,6 +561,17 @@ test("session.resume refuses what cannot be resumed, each for its own reason", a
     chat.index.ingest(chatStart("c0ffee09"), { trusted: true });
     assert.equal((await chat.run({ type: "session.resume", session: sid("c0ffee09"), target: { kind: "tab", tabId: TAB } })).error.code, "unsupported");
     assert.equal(chat.named("adoptSession").length, 0);
+
+    // A saved chat with a page: a chat never becomes an agent run under its own id, so it never gets a run's folder
+    // (FILE_ATTACHMENTS.md, "A chat continued as an agent run").
+    const paged = world({ history: async () => ({ kind: "chat", messages: [{ role: "user", content: "hi" }] }) });
+    paged.index.ingest(chatStart("c0ffee10"), { tabId: TAB, trusted: true, page: { url: "https://old.example/" } });
+    paged.index.ingest(ev("c0ffee10", "chat-result", { id: "c0ffee10-1", text: "hello" }), { tabId: TAB, trusted: true });
+    paged.index.markSaved("c0ffee10");
+    const refused = await paged.run({ type: "session.resume", session: sid("c0ffee10"), target: { kind: "tab", tabId: TAB } });
+    assert.equal(refused.error.code, "unsupported");
+    assert.match(refused.error.message, /only a run resumes onto a page/);
+    assert.equal(paged.named("adoptSession").length, 0);
 });
 
 test("session.resume picks a target the way agent.start does, including a blank tab", async () => {

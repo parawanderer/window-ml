@@ -5006,6 +5006,32 @@ test("FETCH_URL: a page's fetch follows a hop that stays on the same site, and a
     assert.match(JSON.stringify(u.data), /secure/);
 });
 
+test("FETCH_URL: a page's fetch whose hop goes to a loopback address is refused, and the loopback target is never requested", async () => {
+    // SITE_ACCESS.md, "A fetch of your machine or local network": a hop is judged like any other, so a public URL the
+    // page may read cannot carry its fetch to 127.0.0.1.
+    const bg = redirectingWorker({ "https://start.example/go": "http://127.0.0.1:8080/admin", "http://127.0.0.1:8080/admin": { body: "LOCAL ADMIN" } });
+    const r = await bg.send({ type: "FETCH_URL", payload: { url: "https://start.example/go" } }, SELF_PAGE);
+    assert.match(r.error ?? "", /redirected to a different origin on another site, which hasn't been approved, so the redirect was not followed/, JSON.stringify(r));
+    assert.ok(!/127\.0\.0\.1|LOCAL ADMIN/.test(JSON.stringify(r)), "the page learns nothing of the target");
+    assert.deepEqual(fetchedUrls(bg), ["https://start.example/go"], "the loopback target was never requested");
+});
+
+test("FETCH_URL: a self-approving site's fetch follows a hop to a loopback address (a stated limit: it is not made to ask)", async () => {
+    // No judge, so the worker's fetch follows on its own (`redirect: "follow"`): the browser requests both and answers
+    // with the last. The stub plays that.
+    const bg = loadBackground({
+        config: baseConfig(), local: { ml_site_schema: 2, ml_site_selfapprove: ["https://start.example"] },
+        onFetch: (call) => {
+            assert.equal(call.opts?.redirect, "follow", "a self-approving site's fetch is not judged hop by hop");
+            return { type: "basic", redirected: true, ...fetchResponse("LOCAL ADMIN", { contentType: "text/plain", url: "http://127.0.0.1:8080/admin" }) };
+        },
+    });
+    const r = await bg.send({ type: "FETCH_URL", payload: { url: "https://start.example/go" } }, SELF_PAGE);
+    assert.ok(!r.error, r.error);
+    assert.equal(r.data?.url, "http://127.0.0.1:8080/admin", "the answer names the URL it came from, which the In render draws");
+    assert.match(JSON.stringify(r.data), /LOCAL ADMIN/);
+});
+
 /**
  * A worker whose tab 8 has approved `approvedUrl` through a run's fetch_url, the only way a tab's consent grows (as in
  * the consent-boundary test above), with `https://start.example/go` a 302 to it.

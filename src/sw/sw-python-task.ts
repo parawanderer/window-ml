@@ -16,7 +16,7 @@ import { runControllers } from "./sw-runs";
 import { forModel } from "./sw-scrub";
 import { shiftCuts, type RedactionCut } from "../secret-registry";
 import { storeText } from "./sw-values";
-import { clampDetachedMs, PY_DETACHED_MAX_MS, PY_INTERRUPT_KILL_MS, PY_LEASE_MAX_MS, PY_LEASE_MS, type CellCancel } from "../python/py-lease";
+import { clampDetachedMs, PY_DETACHED_MAX_MS, PY_INTERRUPT_KILL_MS, PY_LEASE_MAX_MS, PY_LEASE_MS, type CellCancel, type CellCancelAnswer } from "../python/py-lease";
 import { OUTPUT_CAP } from "../contract/contract-pointers";
 import { ASKED_TAIL_CHARS } from "../shell/sh-tail";
 
@@ -45,13 +45,20 @@ const secs = (ms: number): string => `${Math.round(ms / 1000)} s`;
 const capText = (ms: number): string => (ms % 60_000 === 0 ? `${ms / 60_000} min` : secs(ms));
 
 /**
- * What a cancel did, in words: a fact, never a promise.
- * @param how the sandbox's answer
+ * What a cancel did, in words: a fact, never a promise. A kill names WHY the interrupt did not end the cell only when
+ * the sandbox reported one (`CellCancelWhy`): the interpreter never looked at the interrupt (a C call held the thread),
+ * the helper read it and the cell kept running (it caught KeyboardInterrupt, or handles SIGINT itself — the flag cannot
+ * tell those apart), or there was no channel to write. A bare "killed" names no cause, because the sandbox said none.
+ * @param a the sandbox's answer
  */
-export function pyCancelText(how: CellCancel): string {
+export function pyCancelText(a: CellCancel | CellCancelAnswer): string {
+    const how = typeof a === "string" ? a : a.how, why = typeof a === "string" ? undefined : a.why;
     if (how === "interrupted") return "interrupted (KeyboardInterrupt); its names are kept.";
-    if (how === "killed") return `it did not stop within ${secs(PY_INTERRUPT_KILL_MS)} of its interrupt (most likely inside a C function), so the sandbox was terminated; this run's names are lost.`;
-    return "it had already ended.";
+    if (how !== "killed") return "it had already ended.";
+    if (why === "unread") return `it did not stop within ${secs(PY_INTERRUPT_KILL_MS)} of its interrupt (the interpreter never reached it: a C call held the thread), so the sandbox was terminated; this run's names are lost.`;
+    if (why === "kept-running") return "it took the interrupt and kept running (the cell caught KeyboardInterrupt, or handles SIGINT itself), so the sandbox was terminated; this run's names are lost.";
+    if (why === "no-channel") return "the sandbox has no way to interrupt a cell, so it was terminated; this run's names are lost.";
+    return `it did not stop within ${secs(PY_INTERRUPT_KILL_MS)} of its interrupt, so the sandbox was terminated; this run's names are lost.`;
 }
 
 /**
@@ -130,7 +137,7 @@ function pyTail(cell: string): TaskExecutor["tail"] {
 export const rehydratePyTask: TaskRehydrator = (runId, row) => {
     if (row.ref?.kind !== "py") return null;
     const cell = row.ref.cell;
-    let cancelled: CellCancel | null = null;
+    let cancelled: CellCancelAnswer | null = null;
     let settle!: (o: TaskOutcome) => void;
     const settled = new Promise<TaskOutcome>((done) => {
         settle = (out) => done(cancelled ? { ...out, status: "cancelled", text: `${pyCancelText(cancelled)} ${out.text}` } : out);
@@ -139,7 +146,7 @@ export const rehydratePyTask: TaskRehydrator = (runId, row) => {
     return { settle, exec: {
         pageBound: false,   // runs in the offscreen document
         // The cell has ended once its cancel is answered, so the kernel is free even before its end message settles the row.
-        cancel: async () => { const how = await cancelPyCell(cell); if (how !== "ended") cancelled = how; release(); return { confirmed: true, text: pyCancelText(how) }; },
+        cancel: async () => { const answer = await cancelPyCell(cell); if (answer.how !== "ended") cancelled = answer; release(); return { confirmed: true, text: pyCancelText(answer) }; },
         tail: pyTail(cell), tailAbsent: "", settled,
     } };
 };
@@ -189,7 +196,7 @@ export function leaseCell<R>(o: LeasedCell<R>): Promise<R | PyDetached> {
     return new Promise<R | PyDetached>((resolve, reject) => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         let settleTask: ((r: { ok: R } | { err: unknown }) => void) | undefined;
-        let cancelled: CellCancel | null = null;
+        let cancelled: CellCancelAnswer | null = null;
         const signal = runControllers.get(o.runId)?.signal;
         // A Stop while the cell is attached: its interrupt (the tool call then answers with the KeyboardInterrupt). The
         // listener is removed when it detaches: a detached cell is the turn end's to cancel.
@@ -210,7 +217,7 @@ export function leaseCell<R>(o: LeasedCell<R>): Promise<R | PyDetached> {
             });
             const task = detachTask(o.runId, { tool: "python_exec", startedMs, leaseMs, expectMs: o.expectMs, ref: { kind: "py", cell: o.cell, capMs: clampDetachedMs(capMs) }, exec: {
                 pageBound: false,   // runs in the offscreen document
-                cancel: async () => { const how = await cancelPyCell(o.cell); if (how !== "ended") cancelled = how; return { confirmed: true, text: pyCancelText(how) }; },
+                cancel: async () => { const answer = await cancelPyCell(o.cell); if (answer.how !== "ended") cancelled = answer; return { confirmed: true, text: pyCancelText(answer) }; },
                 tail: pyTail(o.cell),
                 tailAbsent: "", settled,
             } });

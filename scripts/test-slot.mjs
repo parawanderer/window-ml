@@ -485,6 +485,10 @@ export function enforceCap(j, { now = Date.now(), graceMs = KILL_GRACE_MS, kill 
     }
 }
 
+/** Who wrote a record's end, so the next silent abandon has an author: this process, and the script copy it is running
+ *  (a clone can hold a stale copy, and it is that copy's reap which has to be named). */
+const reaper = (at) => ({ pid: process.pid, script: SELF, at });
+
 /** Mark what has died: a running job whose process is gone is `lost` (`timedout` when its cap stopped it), a queued
  *  attached one whose runner is gone is `abandoned`. A running job past its cap is stopped first (`enforceCap`); one
  *  granted with no cap (by a copy from before the cap, in this clone or an older one) gets its kind's default. Then
@@ -505,9 +509,9 @@ export function reap(state, probe, deps = {}, dir = slotDir()) {
         }
         if (j.state === "running") enforceCap(j, { graceMs: deps.killGraceMs, kill: deps.kill, cap: j.capMs ? null : (deps.timeCap ?? timeCapFor)(j.kind, dir) });
         if (j.state === "running" && !(j.termAt ? remains(j, probe) : procLive(j.pid, j.started, probe, j.startedKey, j.startedUtcKey))) {
-            Object.assign(j, { state: j.termAt ? "timedout" : "lost", endedAt: now, exit: null });
+            Object.assign(j, { state: j.termAt ? "timedout" : "lost", endedAt: now, exit: null, reapedBy: reaper(now) });
         }
-        else if (j.state === "queued" && j.mode === "attached" && !procLive(j.by.pid, j.by.started, probe, j.by.startedKey, j.by.startedUtcKey)) Object.assign(j, { state: "abandoned", endedAt: now, exit: null });
+        else if (j.state === "queued" && j.mode === "attached" && !procLive(j.by.pid, j.by.started, probe, j.by.startedKey, j.by.startedUtcKey)) Object.assign(j, { state: "abandoned", endedAt: now, exit: null, reapedBy: reaper(now) });
         else continue;
         reaped.push(j);
     }
@@ -565,9 +569,11 @@ export function startNext(state, dir, deps = {}) {
 function spawnJob(job, dir) {
     const child = spawn(process.execPath, [SELF, "__job", job.ticket], { cwd: job.cwd, env: { ...job.env, TEST_SLOT_DIR: dir, ...(process.env.TEST_SLOT_MAX_RUNS ? { TEST_SLOT_MAX_RUNS: process.env.TEST_SLOT_MAX_RUNS } : {}) }, detached: true, stdio: "ignore" });
     child.unref();
-    const started = startTime(child.pid);
-    // `startedKey` stays the LOCAL read, the one every copy before this compares; the pin's key rides beside it.
-    return { pid: child.pid, started, startedKey: startKey(startTimeLocal(child.pid)), startedUtcKey: startKey(started) };
+    // `started` and `startedKey` are the INHERITED-zone read: a copy from before #2207 compares `started` as text with
+    // its own read, and one from #2207 on compares `startedKey` with its local read, so the writer's zone must be the
+    // one written. The pin's key rides beside them, and is the only one a copy that has it compares.
+    const local = startTimeLocal(child.pid);
+    return { pid: child.pid, started: local, startedKey: startKey(local), startedUtcKey: startKey(startTime(child.pid)) };
 }
 
 /**
@@ -604,12 +610,13 @@ export function submit({ cmd, cwd = process.cwd(), kind = "unit", workers = 1, m
     const ticket = `${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}-${randomBytes(3).toString("hex")}`;
     // The class is read from the WHOLE command: the shape is capped, and its tail may hold the test paths.
     const shape = shapeOf(cmd, tree.clone), cls = classOf(shapeOf(cmd, tree.clone, Infinity));
-    // `startedKey` is the start time already parsed, so a later reader of this record never compares locale text, and
-    // it is the LOCAL read: a copy from before this one compares its own local read with it. `startedUtcKey` is the same
-    // instant under the pin, for copies that have it; one without must fall back to its inherited zone's read.
+    // `started` and `startedKey` are the INHERITED-zone read: a copy from before #2207 compares `started` as text with
+    // its own local read, and one from #2207 on compares `startedKey` with its local read, so the writer's zone must be
+    // the one written. `startedUtcKey` is the same instant under the pin, for copies that have it; one without falls
+    // back to its inherited zone's read.
     const byStarted = (deps.startTime ?? startTime)(process.pid);
     const byLocal = (deps.startTimeLocal ?? startTimeLocal)(process.pid);
-    const by = { pid: process.pid, started: byStarted, startedKey: startKey(byLocal), startedUtcKey: startKey(byStarted) };
+    const by = { pid: process.pid, started: byLocal, startedKey: startKey(byLocal), startedUtcKey: startKey(byStarted) };
     const { out, reaped } = withQueue(dir, (state) => {
         const same = mode === "detached" && state.jobs.find((j) => j.state === "queued" && j.mode === "detached" && j.key === key);
         if (same) { if (maxTimeMs) same.maxTimeMs = Math.max(same.maxTimeMs ?? 0, maxTimeMs); return { job: same, shared: true }; }

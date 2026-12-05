@@ -18,6 +18,7 @@
 import { backgroundOf, type MlDebugEvent, type TaskBackground } from "../contract/contract-debug";
 import { HASH_RE, promptLine } from "../contract/contract-run";
 import { SESSION_CONTRACT_VERSION, type RuntimeId, type SessionId, type SessionKind, type SessionStatus, type SessionStreamMessage, type SessionSummary, type StreamPosition } from "./session-host";
+import { isResumePython } from "../python/ns-reset";
 
 /** Where one event came from. */
 export interface IngestSource {
@@ -189,12 +190,13 @@ export class SessionIndex {
         // this module's own rules (a page-forwarded event, accepted for a session its tab owns), and the divider that
         // reads it would meet `undefined` where the contract promises a non-empty list.
         if (ev.kind === "session-resumed") {
-            const note = ev as { url?: unknown; dropped?: unknown; kept?: unknown };
+            const note = ev as { url?: unknown; dropped?: unknown; kept?: unknown; python?: unknown };
             // `url` absent is a resume with NO tab (TABLESS_RUN.md); present, it names a page.
             if ((note.url !== undefined && (typeof note.url !== "string" || !note.url))
                 || !Array.isArray(note.dropped) || !note.dropped.length
                 || !note.dropped.every((d: unknown) => typeof d === "string")
-                || (note.kept !== undefined && (!Array.isArray(note.kept) || !note.kept.every((d: unknown) => typeof d === "string")))) return { accepted: false, reason: "invalid" };
+                || (note.kept !== undefined && (!Array.isArray(note.kept) || !note.kept.every((d: unknown) => typeof d === "string")))
+                || (note.python !== undefined && !isResumePython(note.python))) return { accepted: false, reason: "invalid" };
         }
 
         let s = this.sessions.get(hash);

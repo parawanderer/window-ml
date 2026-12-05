@@ -16,13 +16,13 @@ const PACKED = `let o=[];${Array.from({ length: 14 }, (_, i) => `o.push({k:${i},
  * Run one agent that writes PACKED, held at its approval card, with the chat page watching, and say whether characters flew.
  * `call` is how the fake model delivers the call; `stream` is the run's own option.
  */
-async function flew({ call, stream, delay = 200 }) {
+async function flew({ call, stream, delay = 200, emit }) {
     const fake = await startFakeLlm({ model: "fake-model", streamDelayMs: delay });
     const site = await startPageServer({});
     const ext = await launchExtension();
     try {
         await configureExtension(ext.sw, { chatUrl: fake.url, apiKey: "", apiFormat: "openai", model: "fake-model", debugMode: "off", autoApproveReadonly: false });
-        fake.setScript([{ tool: "exec", args: { js: PACKED }, ...(call === "fragments" ? { emit: Array.from({ length: 14 }, () => ({ kind: "call" })) } : call === "two" ? { emit: [{ kind: "call" }, { kind: "call" }] } : {}) }, { content: "done" }]);
+        fake.setScript([{ tool: "exec", args: { js: PACKED }, ...(emit ? { emit } : call === "fragments" ? { emit: Array.from({ length: 14 }, () => ({ kind: "call" })) } : call === "two" ? { emit: [{ kind: "call" }, { kind: "call" }] } : {}) }, { content: "done" }]);
         const chat = await ext.context.newPage();
         const errors = [];
         chat.on("pageerror", (e) => errors.push(e.message));
@@ -60,6 +60,17 @@ test("a call written QUICKLY (inside the minimum a live call stays up) is held, 
     // 14 fragments 40 ms apart: written in about half a second, well inside the 1.2 s the reading view keeps a live call. The step waits for
     // the live block to go, and the flight starts from it; a step that mounted first left the flight nothing to start from.
     expect(await flew({ call: "fragments", stream: true, delay: 40 }), "the characters flew after the hold").toBe(true);
+});
+
+test("a call written in fragments FASTER than the live view is drawn still flies: the runtime counts the pieces, not the page's renders", async () => {
+    test.setTimeout(120_000);
+    // 13 fragments 5 ms apart arrive inside one 90 ms throttle window of the live stream (sw-run-host.ts STREAM_EMIT_MS), then the
+    // writer stalls and sends the last one, then stalls again: the page draws the live call twice, the second time with all 14
+    // pieces counted and 400 ms to draw it before the step lands. Counted by renders, that read as a call sent whole and nothing
+    // flew. The stalls keep the count off the race between the stream's final flush and the step: with no gap, a loaded runner
+    // drew both in one frame and the page only ever saw the first piece's count.
+    const emit = [...Array.from({ length: 13 }, () => ({ kind: "call" })), { kind: "pause", ms: 400 }, { kind: "call" }, { kind: "pause", ms: 400 }];
+    expect(await flew({ call: "fragments", stream: true, delay: 5, emit }), "the characters flew though the page drew the call only twice").toBe(true);
 });
 
 test("a call a provider sends as ONE block never flies, though the run streams", async () => {

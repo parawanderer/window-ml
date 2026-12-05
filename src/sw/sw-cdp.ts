@@ -33,6 +33,9 @@ const DEBUGGER_IDLE_MS = 20_000;   // detach a tab's debugger after this long wi
  *  end (a cap on the main-world fallback, the run's end otherwise). Tokens, not a count: `releaseDebugger` drops the
  *  tab's set, so a release from before it (an exec on the old attachment) cannot drop a hold on the next one. */
 const debuggerHolds = new Map<number, Set<symbol>>();   // state: plumbing
+/** Each tab's count of `ensureDebuggerAttached` calls: a release that waited (`releaseDebuggerAfter`) acts only when the
+ *  count has not moved, so it never detaches under a turn that started using the debugger in the meantime. */
+const debuggerUses = new Map<number, number>();   // state: plumbing
 /** How long a main-world exec through the debugger (a strict page's fallback) is awaited before the call ends. */
 export const CDP_EXEC_CAP_MS = 120_000;
 /** What the model is told when that cap ends the call: the script was never stopped, only no longer awaited. */
@@ -48,6 +51,7 @@ export async function ensureDebuggerAttached(tabId: number): Promise<{ ok: true 
     // Privacy mode (PRIVACY_MODE.md, gate 2): first, so a covered tab is told apart from nothing else (a permission, a
     // DevTools client already on it). Every CDP click, type, eval, screenshot and the CDP world attach here.
     if (await tabCovered(tabId)) return { error: privacyRefusal("cdp", { tabId }) };
+    debuggerUses.set(tabId, (debuggerUses.get(tabId) ?? 0) + 1);
     if (!(await hasDebuggerPermission())) {
         noteRunMechanic(tabId, { subsystem: "cdp", kind: "refused", level: "error", reason: "permission", detail: { tab: tabId } });
         return { error: "The `debugger` permission isn't granted — enable \"Debugger-based actions (CDP)\" in window.ml Settings → Advanced.", needsPermission: true };
@@ -95,6 +99,27 @@ const releaseOnPrivacy = (): void => {
     onPrivacyChange((s) => { for (const tabId of [...attachedDebuggees]) if (coveredBy(s, tabId)) releaseDebugger(tabId); });
 };
 
+/**
+ * Release `tabId`'s debugger once `work` settles, or at `boundMs` at the latest: a turn's end that must first cancel its
+ * exec tasks over the attachment (sw-exec-task.ts). If anything used the debugger meanwhile (a new turn on the tab), the
+ * attachment is now that user's: it is not detached, only touched, so its idle timer or its own turn's end ends it.
+ * @param tabId the tab
+ * @param work what must finish over the attachment first
+ * @param boundMs the longest it is waited for
+ */
+export function releaseDebuggerAfter(tabId: number, work: Promise<unknown>, boundMs: number): void {
+    const uses = debuggerUses.get(tabId) ?? 0;
+    let done = false;
+    const go = (): void => {
+        if (done) return;
+        done = true;
+        clearTimeout(bound);
+        if ((debuggerUses.get(tabId) ?? 0) !== uses) { touchDebugger(tabId); return; }
+        releaseDebugger(tabId);
+    };
+    const bound = setTimeout(go, boundMs);
+    void work.then(go, go);
+}
 /** Reset the idle-detach timer after a CDP op — a run detaches eagerly in its finally, but a standalone
  *  CDP_CLICK (no run) relies on this so the debugger doesn't stay attached forever. */
 export function touchDebugger(tabId: number): void {

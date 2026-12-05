@@ -116,8 +116,17 @@ offscreen document:
   not run late.
 - **Cancel is the interrupt first** (`interruptCell`, offscreen.ts): SIGINT into the cell's worker's buffer, and the
   worker killed after `PY_INTERRUPT_KILL_MS` (1 s) if it has not answered. The cancel says which (`pyCancelText`): names
-  kept, or the sandbox restarted and the names lost. A cancel that arrives before the cell started is done when it starts,
-  since the worker clears the buffer before each cell.
+  kept, or the sandbox restarted and the names lost. A kill also carries WHY the interrupt did not end the cell
+  (`CellCancelWhy`), read from the flag at kill time: `unread` (still 2 — a C call held the thread, so the
+  KeyboardInterrupt can only come when it returns), `kept-running` (read to 0 and the cell kept running — it caught
+  KeyboardInterrupt, or handles SIGINT itself, signalmodule.c:1898; the flag cannot tell those apart), or `no-channel`
+  (no SharedArrayBuffer, so the kill is the only cancel there is). The text names what the flag showed and does not
+  guess beyond it; an answer without a `why` names none. The channel's second slot tells the ending that looks like
+  `kept-running` apart from it: a run that ends with its SIGINT still pending clears the slot in `endInterrupt` and
+  notes the ending there first, so the kill timer finds nothing to kill, answers the cancel as ended, and lets the
+  result — already on its way — arrive. What that does not cover is the few synchronous JS lines between the cell's
+  last bytecode and `endInterrupt`'s read: a kill timer firing there still reads 2 and answers `unread`. A cancel
+  that arrives before the cell started is done when it starts, since the worker clears the buffer before each cell.
 - **Stop reaches an attached cell.** The run's abort interrupts it by the same `interruptCell`. Before this, nothing on
   the Python path read the abort and a runaway cell ran to its 15 s kill. Once detached, neither a Stop nor the
   turn's end touches the cell: the model cancels it with `task cancel`, and `endTasks` does at session release. The
@@ -146,6 +155,31 @@ offscreen document:
 - **The messages are the service worker's alone.** `PY_STARTED`, `PY_CANCEL`, `PY_TAIL`, `PY_RESULT` and `PY_DONE` are not in `HANDLE_MAP`, are
   answered only for our own id with no tab, and name a cell by an id only the worker made. A `cell` on a `PY_RUN` is
   honoured only from the worker and only for the wire's own `run:<id>` principal.
+
+## Mode 1 on `exec`
+
+`src/sw/sw-exec-task.ts` (`leaseExec`), wrapped around `runIsolatedExec` in the exec branch of `delegateTool`
+(`sw-run-host.ts`); the figures are in `src/agent/exec-lease.ts`, so the prompt's lifetimes list can read the cap. The
+rules and the measurements behind them: docs/spec/ASYNC_CALLS.md, "Mode 1 on `exec`".
+
+- Only the isolated routes are leased; a page's-world exec gets `EXEC_EXPECT_IGNORED_NOTE` when it was given an estimate,
+  and `withoutWorld` drops `expect_ms` with `world` before anything goes to the page. `withExecLease` adds the parameter
+  and the description's sentence beside `withExecWorld`, so only a run the worker drives is told of either.
+- The lease gives the run its controls (`ExecLeaseCtl`): the console tap, present only while the run streams tool output
+  (the tail ring, and the step's sink only while attached; `redteam-isolated` pins that a call opens no messaging or
+  binding it would not otherwise, so with streaming off `task tail` answers `EXEC_TAIL_ABSENT`), `guard` over the call's server (every served call refused once a cancel began), `inner` around each `ml.sh`
+  call (its time is not charged), the sourceURL tag, and `onContext` for the CDP world.
+- The task is `pageBound` and `turnBound`. `settle` calls `endTurnTasksThenRelease`: with a turn-bound task running it
+  cancels first and releases the debugger after (at most `EXEC_CANCEL_BOUND_MS`, through `releaseDebuggerAfter`, which
+  leaves the attachment alone when anything called `ensureDebuggerAttached` meanwhile: a new turn's), otherwise it
+  releases at once as before. A Stop while the exec is still attached sets the guard, so its served calls fail, and the
+  lease never detaches once the turn's inbox is gone. A cancel verdict of not-confirmed or orphaned settles the task
+  `orphaned` (`confirmedVerdict`).
+  `endTurnTasks` and `cancelPageTasks` CLAIM the task before they cancel it, and `finish` drops an executor's own end on
+  a claimed task: an exec's cancel settles its task at once, and that end would otherwise park a result with no turn
+  live and start a turn.
+- The tab's Debugger domain is shared by its tasks (`armExecTask`, a count; the last `disarm` disables it), and its
+  cancels run one at a time, so a second pause never lands while the first is read.
 
 ## A finished task starts a turn (rule 4b, slice C)
 
@@ -329,3 +363,6 @@ character the model reads; evaluating it as a JS string would turn `\|` into `|`
   detaches. It made the first lease bench invalid (`docs/spec/SHELL.md`).
 - **An `ml.sh` task's `tail` is null only where the host cannot `peek`** (no `hello.peek`: an older host, or the hub),
   said in the tool's answer, never a fake empty string.
+- **Never send `Runtime.terminateExecution` for an exec that is not paused in its own frame.** It stops "the current or
+  next" script on the thread: sent while ours waits at an await, it kills whatever runs next, possibly the page's own.
+  An unarmed task's cancel therefore sends nothing at all (`cancelExecTask`, docs/spec/ASYNC_CALLS.md "Mode 1 on `exec`").

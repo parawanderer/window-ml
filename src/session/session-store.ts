@@ -533,14 +533,21 @@ export class SessionStore {
      * Put a whole session back: an archived one brought back to be opened. Its row, every event and its history, as
      * one write. Retention and the budget measure it from `touchedTs`, not its last activity: a session someone just
      * brought back must not be archived again by the next sweep. Nothing happens when the store already holds it.
+     * @param folder the session's own folder as the archive kept it, so its next mount finds that folder again. Dropped
+     *   when another session here already records the same folder: one folder, one session, and that one's record is
+     *   the live store's own. The session then makes its own next name.
      */
-    async restoreSession(summary: SessionSummary, events: MlDebugEvent[], history: SessionHistory | null, touchedTs: number): Promise<void> {
+    async restoreSession(summary: SessionSummary, events: MlDebugEvent[], history: SessionHistory | null, touchedTs: number, folder?: { root: string; name: string } | null): Promise<void> {
         await this.open();
         const hash = summary.id.hash;
         if (this.rows.has(hash)) return;
-        this.rows.set(hash, { hash, summary: { ...summary, saved: true }, lastTs: touchedTs, createdTs: summary.createdTs ?? touchedTs, bytes: 0, count: 0 });
+        const f = folder;
+        if (f && [...this.rows.values()].some((r) => r.folder?.root === f.root && r.folder?.name === f.name)) folder = null;
+        this.rows.set(hash, { hash, summary: { ...summary, saved: true }, lastTs: touchedTs, createdTs: summary.createdTs ?? touchedTs, bytes: 0, count: 0,
+            ...(folder ? { folder: { root: folder.root, name: folder.name } } : {}) });
         this.pending.set(hash, [...events]);
-        if (history) { this.queuedHistory.set(hash, history); this.dirty.add(hash); }
+        if (history || folder) this.dirty.add(hash);
+        if (history) this.queuedHistory.set(hash, history);
         await this.flush();
     }
 
@@ -555,6 +562,25 @@ export class SessionStore {
         await this.flushing;
         const row = this.rows.get(hash);
         return row ? this.readHistory(row) : null;
+    }
+
+    /**
+     * The session's {@link NsDropped} record alone, without reading its messages: what each Python cell of a run asks
+     * (sw-python.ts `setPythonLossSource`). A queued or row history without one does not mean none: the record is
+     * written to `runmeta` apart from them and carried forward when they are written ({@link carryNsDropped}).
+     * Undefined when there is none or the store does not hold the session.
+     */
+    async nsDropped(hash: string): Promise<NsDropped | undefined> {
+        await this.open();
+        if (!this.rows.has(hash)) return undefined;
+        await this.flushing;
+        const row = this.rows.get(hash);
+        if (!row) return undefined;
+        const near = this.queuedHistory.get(hash) ?? row.history;
+        if (near?.kind === "agent" && near.nsDropped) return near.nsDropped;
+        if (!row.form) return undefined;
+        const meta = await this.backend.runMeta(hash);
+        return meta?.kind === "agent" ? meta.nsDropped : undefined;
     }
 
     /** {@link history} without the lock, for what already runs inside it (an eviction moving a session to the archive). */

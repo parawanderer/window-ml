@@ -577,6 +577,28 @@ test("UPGRADE: a resume divider with a page (the old form) and one with no tab (
     assert.doesNotMatch(divs[1].textContent, /undefined/);
 });
 
+test("a resume divider says what the run's Python kept, under the seam, and a name stays text", async () => {
+    const w = await loadSidebarWorld();
+    const t0 = Date.now();
+    await w.dispatch({ ...agentStart("res7", "t"), ts: t0 });
+    await w.dispatch({ ...agentResult("res7", "Done.", 1), ts: t0 + 2 });
+    const note = (id, ts, python) => ({ kind: "session-resumed", id, ts, save: false, session: { hash: "res7", turn: 0 }, afterMs: 60_000, dropped: ["approval grants"], ...(python ? { python } : {}) });
+    await w.dispatch(note("res7-r1", t0 + 60_000, { kept: { count: 12 } }));
+    await w.dispatch(note("res7-r2", t0 + 120_000, { reset: { at: t0 + 90_000, reason: "tab-closed", names: ["<img src=x onerror=1>", "df"], total: 2 } }));
+    await w.dispatch(note("res7-r3", t0 + 180_000, { gone: true }));
+    await w.dispatch(note("res7-r4", t0 + 240_000));
+    w.shadow.querySelector(".row").click();
+    await w.tick();
+    const lines = [...w.shadow.querySelectorAll(".resume-python")];
+    assert.equal(w.shadow.querySelectorAll(".resume-divider").length, 4);
+    assert.equal(lines.length, 3, "a note with no `python` (older code, or no python_exec) draws no line");
+    assert.equal(lines[0].textContent, "Python: kept 12 names");
+    assert.match(lines[1].textContent, /^Python: started fresh at .+, because it had no tab and no one came back to it in time \(<img src=x onerror=1>, df\)$/);
+    assert.ok(lines[1].querySelector(".time"), "the reset's time is the transcript's own stamp");
+    assert.equal(lines[1].querySelector("img"), null, "a name is never parsed");
+    assert.equal(lines[2].textContent, "Python: started fresh; why is not recorded");
+});
+
 test("agent run: two resumes are two dividers, and a repeat of one is not", async () => {
     const w = await loadSidebarWorld();
     const t0 = Date.now();

@@ -99,8 +99,8 @@ and the row becomes small.
 - `events`: unchanged, `[hash, seq]`. Reads become ranged: `getAll(IDBKeyRange.bound([hash, a], [hash, b - 1]))`, or
   a cursor that stops at a byte budget.
 - `history`, NEW, `[hash, pos]` → one `NeutralMessage`. Append-only in the ordinary case. A message the loop REPLACED
-  (the in-place scrub of a resumed history, `sw-scrub.ts:71`) is a put at its own position, so a write costs what
-  changed and never the array.
+  (the in-place scrub of a resumed history, `forModelHistory`, `sw-scrub.ts:533`) is a put at its own position, so a
+  write costs what changed and never the array.
 - `runmeta`, NEW, `[hash]` → `{ payload, sub }`. Written when its fingerprint changes (a new turn's `stepBase`), not per
   step.
 - `marks`, NEW, `[hash, seq]` → `{ pos, ts, turn, bytesBefore }`, one per turn start. This is the index a range is
@@ -116,12 +116,13 @@ are appended; a position whose object changed is put again; nothing else is writ
 
 **RULE: a message object is never mutated after it enters `messages`; a change replaces it.** Identity comparison is
 correct only under this rule, and the code today follows it: the resume scrub replaces (`messages[i] = { ...m, content
-}`, `sw-scrub.ts:71`), and the archive and move notes are pushed as new objects (`sw-run-host.ts:1162-1165`). The
-test that enforces it: in the test build, at each checkpoint, the writer also keeps a content hash of every position
-it has written and recomputes it for each position whose identity is unchanged; a hash that differs under an
-unchanged identity fails the test, naming the position. Image compaction (`session-store.ts:445-497`) is outside this
-rule's reach: it rewrites EVENTS, never `history` (`:445-447`), and copy-on-write: `replaceImages` returns new objects
-along a changed path and the originals untouched (`image-compact.ts:39-56`).
+}`, `sw-scrub.ts:539` and `:544`), and the archive and move notes are pushed as new objects
+(`sw-run-host.ts:1342-1353`). The test that enforces it: in the test build, at each checkpoint, the writer also keeps a
+content hash of every position it has written and recomputes it for each position whose identity is unchanged; a hash
+that differs under an unchanged identity fails the test, naming the position. Image compaction
+(`SessionStore.compactImages`, `session-store.ts:823`) is outside this rule's reach: it rewrites EVENTS, never `history`
+(`:810`, the rewrite at `:860`), and copy-on-write: `replaceImages` returns new objects along a changed path and the
+originals untouched (`image-compact.ts:39-57`).
 
 The `chrome.storage.local` resume snapshot (`persistRun`) stops carrying `messages` and names the store instead:
 `{ hash, historyCount }`.
@@ -181,6 +182,91 @@ The upgrade test is a fixture written by today's code (a version-1 database with
 `indexedDbBackend` over `fake-indexeddb`, as `tests/background-sessions.test.js` already uses it), opened by the new code, asserting: the list is unchanged;
 `session.resume` sends the model the same messages; the row in memory has no `history`; a worker stopped after the
 first session's transaction resumes at the second.
+
+## 3a. The log and the register (Shane, 2026-12-05)
+
+A session holds two things, and they are formally distinct:
+
+- **The log** is what happened: `events` (what the person sees, in the transcript and the exports) and `history` (the
+  messages as the model wrote them and as the tools answered). The person reads the log.
+- **The register** is what the model works from: the messages the next request is built from. `views` stores it
+  (§3); with no view stored, the register is the whole `history`.
+
+**RULE: the register is a function of the log. The log changes only by append, by secret redaction and by shrinking
+a stored image; compaction, forks and resume produce new views.** Every compaction strategy (COMPACTION.md,
+AGENT_COMPACTION.md) manages the register only. Nothing that shortens, summarises, rewrites or repairs what the model
+is sent writes to `events` or `history`; it writes a view, or it is computed when a request is built.
+
+**The rule binds the machinery. A person may delete a session or move it to the archive, and their storage settings
+(the budget, retention) may remove a WHOLE session on their behalf. Nothing the model, a tool, a page or housekeeping
+does removes or rewrites an entry of a session that is kept.** Moving a session to the archive and back moves its log
+whole; it does not change it.
+
+**The log is defined on its content, never its storage form.** A change of form (an upgrade of the store) is not a
+change to the log, on one condition: it is checked content-identical by an upgrade fixture of what the old code wrote.
+
+**An image in the log is the picture, not its bytes** (Shane, 2026-12-05). A stored image may be re-encoded to take
+less space, and the log does not promise the exact pixels the model was sent. Today's rewrites are checked
+pixel-identical (`src/session/image-worker.ts`): that is what the code does, not what the rule requires. Text, tool
+results and every entry that is not an image keep the full rule. Keeping each original beside a smaller copy was
+considered and not taken. A change that makes stored images lossy is still an ordinary PR, and says so in its body.
+
+**A fork starts a new log.** Its prefix is a copy of the source's log, and the source's log is untouched: "forks
+produce new views" means the fork's register is built from the fork's own log, never a view over the source's.
+
+**A view may be computed instead of stored.** The first view is computed: the **cut-call projection** (move-run, with
+the resume repair; docs/dev/architecture.md). When each request to the model is built, a tool call with no result
+anywhere after it is left out of what the model is sent, and the assistant message is left out too when nothing of it
+remains. It is a pure function of `history`: it builds new objects, never mutates a message (the identity rule
+above), and writes nothing to `history`, `events` or `views`. Every request builder passes through it: the agent
+turn, a resume, a fork and a compaction's input. The stored reply keeps the never-started calls as the model wrote
+them. The call that WAS in flight when the run stopped gets a synthetic result appended to `history` ("[no result:
+this call was in flight when the run stopped and may or may not have taken effect: check before repeating it]"): that
+is an append to the log, not part of the projection. When slice 5 writes `views`, the projection is either folded into
+the stored view or stays computed; that is slice 5's call.
+
+**A pin is beside the log, not in it.** It is a mark keyed `[hash, seq]` that names a log entry; setting or clearing
+it writes the mark and never the entry ([the pinned-replies spec](PINNED_REPLIES.md)).
+
+### Every writer of the log that is not an append
+
+Read on main at 44c2cd8a. The store's one write (`backend.append`, `session-store.ts`) appends `events` at the row's
+count, and puts `history` positions as `planHistory` decides: a position whose message changed is put again, and a
+history that came back shorter is cut (`write.cut`, `:736`). Every path that reaches a non-append, by class (append,
+redaction, image shrinking, form change, finding, the person's own act):
+
+| Writer | What it does to the log | Class |
+| --- | --- | --- |
+| Resume scrub: `forModelHistory` (`sw-scrub.ts:533`, called at `sw-run-host.ts:1337`), saved by the next step's checkpoint (`saveRunHistory`, `sw-run-host.ts:2381`, and at turn end, `:2450`) | Replaces each `history` position whose text held a secret with the placeholder | redaction |
+| Image compaction: `SessionStore.compactImages` (`session-store.ts:823`, the rewrite at `:860`) | Rewrites `events` in place, each PNG data URL as a lossless WebP | image shrinking |
+| The archive's backfill: `replacePngs` (`src/archive/db.ts:471`) | Replaces the archive's stored PNGs with lossless WebPs; every event pointing at one reads the WebP | image shrinking |
+| Budget eviction (`sessionStoreBudgetMB`) and retention expiry (`sessionRetentionDays`, off by default) with the archive off: `SessionStore.drop` (`session-store.ts:406`) | Removes WHOLE sessions, never part of one (`forget`); with the archive on they are moved instead. Each one is a housekeeping record, subsystem `sessions`, kind `evict`, `reason` `budget` or `retention` naming the setting, `outcome` `deleted` or `archived` (`sw-sessions.ts:679-682`) | the person's own act, by a standing setting |
+| The v1→v2 upgrade: `SessionStore.migrate` (`session-store.ts:747`) | Moves each old row's `history` field into `history` and `runmeta` records and rewrites the row without it; the content is unchanged | form change, checked by `tests/session-store-upgrade.test.mjs` (a version-1 database as the old code wrote it: the list and every history read the same before and after) |
+| `SAVE_SESSION` from a page | Saves under a hash the page names, so an approved page can write into a saved session's log (a reading, not reproduced) | finding, open: page saves get their own namespace (small-fixes) |
+| `session.delete` (the sidebar, the chat page, a paired device's command) | Removes the session's row, `events`, `history` and `runmeta` (`forget`) | the person's own act |
+| Archive and unarchive | Moves the whole log to the archive and back (`archive.move`, `unarchiveSession`); `restoreSession` writes only into an absent row | the person's own act (a move) |
+| A delete travelling by a month file (`removed`, `mergeFrom`) | Removes an archived session that was deleted or unarchived on another machine | the person's own act, made elsewhere |
+| Import from a backup or a month file (`importSessions`) | Adds only sessions the archive does not hold; a local `removed` entry blocks a hash | append (a new session) |
+| Retry of a failed turn (agent-detail.tsx, hud-card.tsx) | A resume of the run: the next turn is appended, and the failed one stays | append |
+| An unsaved run's `ml_bgrun_` snapshot deleted at hydrate (move-run, PR B) | None: an unsaved session has no stored log, and the snapshot is resume state, not the log | not a log writer |
+| The in-memory ring trimmed past its bound | None: the ring is a cache of the stored events | not a log writer |
+| Pinning (`pinSession`, `sw-sessions.ts:1177`) | None: the row's `pinned` and, with pinned replies, a mark beside the log | not a log writer |
+
+There is no edit-and-resend on main: nothing replaces a person's turn.
+
+**Where an image's pixels change before it enters the log.** Three paths, each before the image is first stored, so the
+log holds the changed copy from the start:
+
+- A command sent over the hub with images over the relay's limit is re-encoded as JPEG (quality 0.85) at a longest
+  side from 2048 down to 512 px on the sending device (`fitImages`, `src/chat/fit-images.ts:22`, called at
+  `src/chat/hub-connection.ts:336`). The runtime's log records the copy it received.
+- A full-page `look` stitches the page and downscales it before the vision model is sent it
+  (`src/tools/builtin-tools.ts:293`).
+- `locate` resizes a screenshot to a square for the grounding model (`resizeToSquare`, `src/dom/locate.ts:491`).
+
+**What the store does with it.** `history` is append-only except the redaction put (§3, "The writer"), and the
+identity test (above) is what enforces it. A view never needs `history` changed: it names position ranges and
+interleaves stubs. A computed view needs nothing stored. Nothing in this section changes the stored form.
 
 ## 4. The model reads its own older history
 

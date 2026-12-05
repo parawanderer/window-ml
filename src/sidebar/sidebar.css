@@ -2506,6 +2506,8 @@ a.out-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px
 .cap-divider .nav-label { cursor: help; }
 /* What a resume did NOT carry over, listed in the divider's tooltip — a list, so it is not on the seam itself. */
 .resume-lost { margin: 4px 0 0; padding-left: 16px; }
+/* What a resumed run's Python kept: one quiet line under the resume seam. */
+.resume-python { margin: -10px 2px 14px; text-align: center; color: var(--fg-faint); font-size: .92em; overflow-wrap: anywhere; }
 .resume-lost li { margin: 1px 0; }
 /* The run's policies a resume carried across, listed after what it lost; styled like `.resume-lost`. */
 .resume-kept { margin: 4px 0 0; padding-left: 16px; }
@@ -3010,15 +3012,29 @@ html[data-surface="card"] ::-webkit-scrollbar-thumb:hover { background: var(--pa
 .card-cmp-err { margin-top: 8px; color: var(--err); font-size: .85em; line-height: 1.4;
     border-left: 3px solid var(--err); padding-left: 8px; }
 /* The HUD composer's "bring a session here" list (card-bring.tsx): a session per row, its site and age on the right. */
-.card-bring { display: flex; flex-direction: column; gap: 6px; }
-.card-bring-list { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; }
+/* The bring view scrolls in ONE place: the list. The body does not scroll (so "Back to a new task" stays in view when the
+   shell caps the card), and the list takes the room that is left; card-fit.ts counts what it clips (data-fit-scroller). */
+.card-body-bring { display: flex; flex-direction: column; overflow-y: hidden; }
+.card-bring { display: flex; flex-direction: column; gap: 6px; flex: 0 1 auto; min-height: 0; }   /* 0 1: never grown to the body, or the card measures its own stretch as content and climbs (card-fit.ts) */
+.card-bring-list { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.card-bring-back { flex: 0 0 auto; }
+.card-bring-search { flex: 0 0 auto; margin-bottom: 0; }
+/* The composer's header as two tabs (New task, Move session): the chosen one reads as the title, the other is faint. */
+.card-mode { display: flex; align-items: baseline; gap: 2px; min-width: 0; }
+.card-mode-tab { background: transparent; border: none; font: inherit; font-size: 1.05em; font-weight: 650; color: var(--fg-faint);
+    padding: 2px 6px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.card-mode-tab.on { color: var(--fg); }
+.card-mode-tab:not(.on):hover { color: var(--fg); background: var(--panel-2); }
+.card-bring-row b { font-weight: 650; color: var(--fg); }
+/* A running session's dot, as the chat list draws it: three pulses, then still; its meaning is the row's tooltip. */
+.card-bring-dot { animation-iteration-count: 3; align-self: center; }
 .card-bring-row { width: 100%; text-align: left; background: transparent; border: none; color: inherit; font: inherit; }
 .card-bring-row:disabled { opacity: .6; cursor: progress; }
 .card-bring-meta { flex: 0 0 auto; color: var(--fg-faint); font-size: .78em; font-variant-numeric: tabular-nums; }
 .card-bring-empty { color: var(--fg-faint); font-size: .85em; padding: 6px 2px; }
-.card-bring-open, .card-bring-back { background: transparent; border: none; color: var(--fg-faint); font: inherit;
+.card-bring-back { background: transparent; border: none; color: var(--fg-faint); font: inherit;
     font-size: .82em; cursor: pointer; padding: 2px 4px; border-radius: 4px; align-self: flex-start; }
-.card-bring-open:hover, .card-bring-back:hover { color: var(--fg); background: var(--panel-2); }
+.card-bring-back:hover { color: var(--fg); background: var(--panel-2); }
 /* Step-budget segmented control — a pretty pill selector (macOS-style raised selected), NOT a bare select. */
 .card-cmp-budget { display: flex; align-items: center; gap: 8px; }
 .card-cmp-budget-label { color: var(--fg-faint); font-size: .82em; }

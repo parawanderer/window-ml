@@ -430,8 +430,8 @@ function loadBackground({ config = {}, local = {}, session = {}, onFetch, onCapt
                     if (msg?.type === "PY_INSTALL_TEST") { pyInstallTests.push(msg); return onPyInstallTest ? onPyInstallTest(msg) : { ok: true }; }
                     if (msg?.type === "PY_INSTALL_STOP") { pyInstallTests.push(msg); return { ok: true, stopped: false }; }
                     if (msg?.type === "PY_END_TURN") { pyEnds.push(msg); return { ok: true }; }
-                    // Whether a run's namespace is still held (offscreen.ts `PY_HAS_RUN`): `pyHeld(run)` answers; none by default.
-                    if (msg?.type === "PY_HAS_RUN") return { held: !!pyHeld?.(msg.run) };
+                    // Whether a run's namespace is still held (offscreen.ts `PY_HAS_RUN`): `pyHeld(run)` answers (true, or `{ count }` for a held namespace of that many names); none by default.
+                    if (msg?.type === "PY_HAS_RUN") { const h = pyHeld?.(msg.run); return { held: !!h, ...(h && typeof h === "object" && "count" in h ? { count: h.count } : {}) }; }
                     if (msg?.type === "PY_DROP_LIBRARIES") { pyDrops.push(msg); return { ok: true, restarted: 1 }; }
                     if (msg?.type === "PY_PREWARM") { pyRuns.push(msg); return onPyRun ? onPyRun(msg) : { ok: true, prewarm: "started" }; }
                     // The session archive's worker, behind the offscreen document: `onArchiveOp(msg)` answers for it.

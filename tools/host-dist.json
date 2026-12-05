@@ -1,27 +1,27 @@
 {
   "repo": "wanderdev0/window-ml-host",
-  "tag": "v0.10.0",
-  "commit": "7cdd2c3cca9163ba964bd86110f99fe560ad548a",
+  "tag": "v0.12.1",
+  "commit": "9139866e4c7d48d280b2b24f59f0f5c8bab79c82",
   "assets": {
     "x86_64-unknown-linux-gnu": {
-      "file": "wmlhost-v0.10.0-x86_64-unknown-linux-gnu.tar.gz",
-      "sha256": "4d868394e19a1d74f1a6508e8e0cde65097aa4305a4544dab7ae972c9eb0310c"
+      "file": "wmlhost-v0.12.1-x86_64-unknown-linux-gnu.tar.gz",
+      "sha256": "075d36ef7db16e0292c90077b7e449f2d6adfdf907416da989961fcab7aa6477"
     },
     "aarch64-unknown-linux-gnu": {
-      "file": "wmlhost-v0.10.0-aarch64-unknown-linux-gnu.tar.gz",
-      "sha256": "4f04ad852f863c370b98feab0e9f3da1b397d6d113dada1caa0e525c0cc10024"
+      "file": "wmlhost-v0.12.1-aarch64-unknown-linux-gnu.tar.gz",
+      "sha256": "459eda69dfd15958327ee7897ac95506677a4f5affbc9549a892885d6d01c174"
     },
     "aarch64-apple-darwin": {
-      "file": "wmlhost-v0.10.0-aarch64-apple-darwin.tar.gz",
-      "sha256": "03d8ce2e0be1e1bd55dfa553130feb5e6efa976b2df15b367e8b6c55b4379cf1"
+      "file": "wmlhost-v0.12.1-aarch64-apple-darwin.tar.gz",
+      "sha256": "2adc16a7513b5fd728395689932f3fccc933a224f8b14642f692c78e83d3789f"
     },
     "x86_64-apple-darwin": {
-      "file": "wmlhost-v0.10.0-x86_64-apple-darwin.tar.gz",
-      "sha256": "54bda6dfaa80ef9539aa3315eaf3223acdf61cc3a09cf5ad9b36a72c57724e42"
+      "file": "wmlhost-v0.12.1-x86_64-apple-darwin.tar.gz",
+      "sha256": "c12731b3f0c58a4f663f499b7a175f346080091a453cae4cac0e3126f01e8067"
     }
   },
   "installer": {
     "file": "install.sh",
-    "sha256": "78da07ceb3af9984a88788323f0cbaa542bf606b063f468b298ab0d0636c259e"
+    "sha256": "c345533bd7e32757f9cf8e5ac655984a0563bed95e461b5bd3826cd1aef18cae"
   }
 }
