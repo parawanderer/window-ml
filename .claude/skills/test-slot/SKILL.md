@@ -145,8 +145,13 @@ suites `lost`, three waiting tickets `abandoned`, a run granted while both suite
 `pgrep -f 'node --import tsx --test'` and wait if another run is going. A current copy names such a writer once per
 queue folder, and `grep -c sameStart scripts/test-slot.mjs` is 0 on a clone that must pull.
 
-The zone does not travel in a record. A copy that has only a local key compares its own inherited zone with it, so any
-record read from a different zone than its writer's reads live as dead: a running job is marked `lost` and restored by
-the next read whose zones match (a flap between sessions), but a queued attached ticket is marked `abandoned`, which
+The zone does not travel in a record's `started` or its key: both are the writer's INHERITED-zone `ps` read (what every
+copy before 2026-12-03 compares them as — `started` as text before #2207, `startedKey` after), and `startedUtcKey`
+rides beside them as the same instant under the pin. A copy that has `startedUtcKey` compares under the pin only, so
+it reads a record from any zone correctly; one that does not compares its own inherited-zone read with the record, so
+a record read from a different zone than its writer's reads live as dead: a running job is marked `lost` and restored
+by the next read whose zones match (a flap between sessions), but a queued attached ticket is marked `abandoned`, which
 nothing restores — its waiting runner throws "ticket … was abandoned before it ran". This copy's records are exposed to
-an unpulled copy in another zone the same way; while such a job is not running, its planned memory counts as free.
+an unpulled copy in another zone the same way; while such a job is not running, its planned memory counts as free. A
+record a reap ends carries `reapedBy` (`pid`, `script`, `at`): the process and the copy whose read made the call, so
+the next silent abandon has an author.
