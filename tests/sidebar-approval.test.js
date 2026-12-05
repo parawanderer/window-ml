@@ -798,12 +798,16 @@ test("a fetch of a loopback address says so on the card, naming the host; a publ
     assert.doesNotMatch(card, /machine or local network/);
 });
 
-test("a render a page built cannot take the line off: a public target over a loopback url, and no action render at all", async () => {
+test("a render a page built cannot take the line off by naming another URL: a public target over a loopback url", async () => {
     // A page-built run's fetch_url renders in the page, so its descriptor is the page's to write. The line is read from
-    // the URLs, the call's own included, not from a field the descriptor carries.
+    // the URLs, the call's own included, never from a field the descriptor carries.
     const url = "http://192.168.1.1/";
     const lying = await fetchCard("loc3", { arguments: { url }, renderIn: { type: "action", verb: "fetch", target: "https://example.com/", note: "full page" } });
     assert.equal(LOCAL_LINE.exec(lying)?.[1], "192.168.1.1", lying);
+});
+
+test("a render a page built cannot take the line off by not being an action: the sentence is built from the call's url", async () => {
+    const url = "http://192.168.1.1/";
     const bare = await fetchCard("loc4", { arguments: { url }, renderIn: { type: "keyval", pairs: [["url", "https://example.com/"]] } });
     assert.match(bare, /Agent wants to fetch/, "the sentence is built from the call's url");
     assert.equal(LOCAL_LINE.exec(bare)?.[1], "192.168.1.1", bare);
